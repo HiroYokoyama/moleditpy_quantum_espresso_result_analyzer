@@ -145,6 +145,9 @@ class ConvergenceGraphDialog(QDialog):
         if not rows:
             QMessageBox.warning(self, "No Data", "No convergence data to export.")
             return
+        # pw.x prints no step sizes or thresholds: leave out columns that stay empty.
+        fields = [k for k in rows[0] if any(r[k] != "" for r in rows)]
+        rows = [{k: r[k] for k in fields} for r in rows]
 
         path, _ = QFileDialog.getSaveFileName(
             self, "Export Convergence CSV", "convergence.csv", "CSV Files (*.csv)"
@@ -234,8 +237,9 @@ class ConvergenceGraphDialog(QDialog):
             "rms step",
             "max step",
             "energy change",
+            "cell gradient",
         ]
-        COLORS = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd"]
+        COLORS = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b"]
         color_map = {k: COLORS[i % len(COLORS)] for i, k in enumerate(ALL_KEYS)}
 
         is_multi = selection == "All" and len(keys_with_data) > 1

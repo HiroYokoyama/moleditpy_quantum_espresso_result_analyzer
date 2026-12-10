@@ -42,9 +42,13 @@ from .results import cell_changes
 from .utils import (
     attach_cell_to,
     determine_bonds_without_dummies,
+    document_handoff,
     get_default_export_path,
+    lsv_open_path,
     normalize_atom_symbol,
     notify,
+    path_not_open,
+    same_path,
     trajectory_hub,
     write_extxyz,
 )
@@ -364,8 +368,12 @@ class TrajectoryResultDialog(QDialog):
             return
         frames = [s for s in self.all_steps if s.get("atoms")]
         stem = os.path.splitext(os.path.basename(self.output_path or "pwscf"))[0]
-        default = get_default_export_path(
-            self.output_path, suffix="_steps", extension=".xyz"
+        open_path = lsv_open_path(hub)
+        default = path_not_open(
+            get_default_export_path(
+                self.output_path, suffix="_steps", extension=".xyz"
+            ),
+            open_path,
         )
         path, _ = QFileDialog.getSaveFileName(
             self,
@@ -378,11 +386,18 @@ class TrajectoryResultDialog(QDialog):
         try:
             write_extxyz(path, frames, title=stem)
         except OSError as e:
+            hint = (
+                "\n\nThe Large System Viewer has this file open; choose another name."
+                if same_path(path, open_path)
+                else ""
+            )
             QMessageBox.critical(
-                self, "Large System Viewer", f"Could not write {path}: {e}"
+                self, "Large System Viewer", f"Could not write {path}: {e}{hint}"
             )
             return
-        if not hub.open(path):
+        with document_handoff():
+            opened = hub.open(path)
+        if not opened:
             QMessageBox.warning(
                 self,
                 "Large System Viewer",

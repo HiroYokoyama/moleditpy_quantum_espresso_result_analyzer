@@ -12,6 +12,7 @@ import sys
 import tempfile
 import types
 import unittest
+import warnings
 from unittest.mock import MagicMock, patch
 
 _SRC_DIR = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
@@ -191,3 +192,43 @@ class TestCanDecline(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDocumentReset(unittest.TestCase):
+    """File->New closes the analyzer; handing the steps to LSV does not."""
+
+    def _context_with_window(self):
+        window = MagicMock()
+        ctx = MagicMock()
+        ctx.get_window.return_value = window
+        return ctx, window
+
+    def setUp(self):
+        # The test loads __init__.py under another module name, which Python
+        # notes on a relative import; that is the loader, not the plugin.
+        self._warnings = warnings.catch_warnings()
+        self._warnings.__enter__()
+        warnings.simplefilter("ignore", DeprecationWarning)
+        self.addCleanup(self._warnings.__exit__, None, None, None)
+
+    def _utils(self, handing_off):
+        utils = types.ModuleType("quantum_espresso_result_analyzer.utils")
+        utils.in_document_handoff = lambda: handing_off
+        package = types.ModuleType("quantum_espresso_result_analyzer")
+        package.__path__ = []
+        return {
+            "quantum_espresso_result_analyzer": package,
+            "quantum_espresso_result_analyzer.utils": utils,
+        }
+
+    def test_reset_closes_the_analyzer(self):
+        ctx, window = self._context_with_window()
+        with patch.dict(sys.modules, self._utils(False)):
+            M._on_document_reset(ctx)
+        window.close.assert_called_once()
+
+    def test_reset_during_the_lsv_handoff_keeps_it_open(self):
+        ctx, window = self._context_with_window()
+        with patch.dict(sys.modules, self._utils(True)):
+            M._on_document_reset(ctx)
+        window.close.assert_not_called()

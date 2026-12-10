@@ -67,11 +67,13 @@ def band_series(bands, use_distance=True, shift=0.0):
     for channel, per_k in bands["eigenvalues"].items():
         if not per_k:
             continue
-        n_bands = min(len(v) for v in per_k)
-        lines = [
-            [per_k[k][b] - shift for k in range(len(per_k))] for b in range(n_bands)
-        ]
-        series[channel] = (xs[: len(per_k)], lines)
+        # A cut-off output can leave a channel with fewer k points (or bands).
+        n_k = min(len(xs), len(per_k))
+        n_bands = min(len(v) for v in per_k[:n_k]) if n_k else 0
+        if not n_bands:
+            continue
+        lines = [[per_k[k][b] - shift for k in range(n_k)] for b in range(n_bands)]
+        series[channel] = (xs[:n_k], lines)
     return series
 
 

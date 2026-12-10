@@ -6,6 +6,7 @@ import math
 import os
 import stat
 import time
+from contextlib import contextmanager
 
 # Known dummy / pseudo-atom labels used in quantum-chemistry output files.
 _DUMMY_SYMBOLS: frozenset[str] = frozenset(
@@ -298,6 +299,57 @@ def write_extxyz(path, steps, title=""):
             f.write(f"{len(atoms)}\n{' '.join(fields)}\n")
             for sym, (x, y, z) in zip(atoms, coords):
                 f.write(f"{sym:<3s} {x:16.8f} {y:16.8f} {z:16.8f}\n")
+
+
+def same_path(a, b):
+    """Whether two paths name the same file (case-insensitive where the OS is)."""
+    if not a or not b:
+        return False
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def path_not_open(path, open_path):
+    """*path*, or ``<stem>_2<ext>`` when the viewer has *path* itself open.
+
+    The Large System Viewer keeps the file it shows open, so Windows refuses to
+    write over it; alternating between the two names avoids that.
+    """
+    if not same_path(path, open_path):
+        return path
+    stem, ext = os.path.splitext(path)
+    return f"{stem}_2{ext}"
+
+
+def lsv_open_path(hub):
+    """The file the Large System Viewer has open, or None."""
+    try:
+        info = hub.current() or {}
+    except (AttributeError, RuntimeError, TypeError):
+        return None
+    return info.get("topology") if isinstance(info, dict) else None
+
+
+_HANDOFF = {"depth": 0}
+
+
+@contextmanager
+def document_handoff():
+    """Mark a document reset as our own doing (opening the steps in LSV).
+
+    The Large System Viewer clears the document before it loads a file, which
+    the host reports as a document reset; inside this block the analyzer keeps
+    its windows open instead of treating it as File->New.
+    """
+    _HANDOFF["depth"] += 1
+    try:
+        yield
+    finally:
+        _HANDOFF["depth"] -= 1
+
+
+def in_document_handoff():
+    """Whether a reset now comes from :func:`document_handoff`."""
+    return _HANDOFF["depth"] > 0
 
 
 def trajectory_hub(mw):

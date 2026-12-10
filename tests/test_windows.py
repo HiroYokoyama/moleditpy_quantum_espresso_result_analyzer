@@ -83,6 +83,52 @@ class TestBandSeries(unittest.TestCase):
     def test_band_path_has_no_reference(self):
         self.assertEqual(BANDS.reference_level(parsed("si_bands.out").data), (None, ""))
 
+    def test_cut_off_output_with_fewer_k_points_in_one_channel(self):
+        bands = {
+            "kpoints": [[0, 0, 0], [0.5, 0, 0]],
+            "eigenvalues": {
+                "up": [[1.0, 2.0], [1.5, 2.5], [9.0, 9.0]],
+                "down": [[1.1]],
+            },
+        }
+        series = BANDS.band_series(bands, use_distance=True)
+        xs, lines = series["up"]
+        self.assertEqual(xs, [0.0, 0.5])
+        self.assertEqual(lines, [[1.0, 1.5], [2.0, 2.5]])
+        self.assertEqual(series["down"], ([0.0], [[1.1]]))
+
+
+class TestLsvFileName(unittest.TestCase):
+    def test_the_file_lsv_has_open_gets_the_other_name(self):
+        path = os.path.join("runs", "si_md_steps.xyz")
+        self.assertEqual(U.path_not_open(path, None), path)
+        self.assertEqual(
+            U.path_not_open(path, os.path.join("runs", "si_md_steps_2.xyz")), path
+        )
+        self.assertEqual(
+            U.path_not_open(path, os.path.abspath(path)),
+            os.path.join("runs", "si_md_steps_2.xyz"),
+        )
+
+    def test_handoff_flag_nests_and_clears(self):
+        self.assertFalse(U.in_document_handoff())
+        with U.document_handoff():
+            with U.document_handoff():
+                self.assertTrue(U.in_document_handoff())
+            self.assertTrue(U.in_document_handoff())
+        self.assertFalse(U.in_document_handoff())
+        with self.assertRaises(RuntimeError):
+            with U.document_handoff():
+                raise RuntimeError
+        self.assertFalse(U.in_document_handoff())
+
+    def test_open_path_from_the_hub(self):
+        hub = MagicMock()
+        hub.current.return_value = {"topology": "/x/a.xyz", "trajectory": None}
+        self.assertEqual(U.lsv_open_path(hub), "/x/a.xyz")
+        hub.current.return_value = None
+        self.assertIsNone(U.lsv_open_path(hub))
+
 
 class TestLargeSystemViewerFile(unittest.TestCase):
     def test_every_frame_carries_its_cell(self):
@@ -296,3 +342,27 @@ class TestEnergyTermsTab(unittest.TestCase):
 
     def test_none_for_md(self):
         self.assertEqual(ENERGY.energy_rows(parsed("si_md.out").data), [])
+
+
+try:
+    import matplotlib  # noqa: F401
+    import numpy  # noqa: F401
+
+    HAS_PLOT = True
+except ImportError:
+    HAS_PLOT = False
+
+
+@unittest.skipUnless(HAS_PLOT, "matplotlib and numpy are needed to draw")
+class TestConvergenceGraph(unittest.TestCase):
+    def test_vc_relax_draws_the_cell_gradient(self):
+        from matplotlib.figure import Figure
+
+        forces = gui_harness.load_isolated("force_analysis")
+        graph = object.__new__(forces.ConvergenceGraphDialog)
+        graph.figure = Figure()
+        steps = parsed("si_vcrelax.out").data["scan_steps"]
+        graph.plot_data(steps, None)
+        labels = [line.get_label() for ax in graph.figure.axes for line in ax.lines]
+        self.assertIn("Cell Grad (kbar)", labels)
+        self.assertIn("Max Force (Ry/Bohr)", labels)

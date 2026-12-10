@@ -201,7 +201,13 @@ class DOSDialog(QDialog):
             with open(path, "w", newline="", encoding="utf-8") as f:
                 writer = csv.writer(f)
                 writer.writerow(
-                    ["Energy (eV)"] + [f"DOS {c} (states/eV/cell)" for c in channels]
+                    ["Energy (eV)"]
+                    + [
+                        "DOS (states/eV/cell)"
+                        if c == "none"
+                        else f"DOS spin {c} (states/eV/cell)"
+                        for c in channels
+                    ]
                 )
                 for i, e in enumerate(self.energies):
                     writer.writerow([e] + [self.dos[c][i] for c in channels])
