@@ -1,0 +1,6 @@
+<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<!-- Band structure: a valence and a conduction band across a k path, a high-symmetry line between -->
+<path d="M12 3V21" stroke="#333333" stroke-width="1.2" stroke-dasharray="2 2"/>
+<path d="M3 4C7 12 17 12 21 4" stroke="#333333" stroke-width="2" stroke-linecap="round"/>
+<path d="M3 20C7 13 17 13 21 20" stroke="#333333" stroke-width="2" stroke-linecap="round"/>
+</svg>

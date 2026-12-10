@@ -519,7 +519,7 @@ class QEResultAnalyzerDialog(QDialog):
                 # The order pw.x prints them, as in the Gaussian analyzer:
                 # SCF, eigenvalues, forces, then the optimization or MD step.
                 ("btn_scf", "SCF Trace", "icon_scf.svg", self.show_scf_trace),
-                ("btn_bands", "Bands", "icon_mo.svg", self.show_bands),
+                ("btn_bands", "Bands", "icon_bands.svg", self.show_bands),
                 ("btn_dos", "DOS", "icon_dos.svg", self.show_dos),
                 ("btn_forces", "Forces", "icon_forces.svg", self.show_forces),
                 (

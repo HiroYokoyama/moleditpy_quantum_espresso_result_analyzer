@@ -1,12 +1,14 @@
 # Changelog
 
-Compiled from the git history; dates are those of the releases. Bugs that gave wrong results are marked **Wrong results**, with the
-versions they affected.
+Compiled from the git history; dates are those of the releases. Bugs that
+gave wrong results are marked **Wrong results**, with the versions they
+affected.
 
 ## 0.1.1 — 2026-12-11
 
-- The Post-processing button has its own icon (a file with bands drawn on
-  it) instead of the DOS button's.
+- Hub icons: Bands shows a band structure (a valence and a conduction band
+  across a k path) instead of an orbital, and Post-processing has its own
+  icon (a result file with a chart) instead of the DOS button's.
 
 ## 0.1.0 — 2026-12-10
 
