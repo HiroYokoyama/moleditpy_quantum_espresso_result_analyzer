@@ -43,7 +43,12 @@ dynmat.x and epsilon.x write.
 
 | Phonons (matdyn.x) | Gamma-point modes, IR and Raman (ph.x, dynmat.x) |
 |---|---|
-| ![Silicon phonon dispersion along Γ-X-W-L-Γ with the phonon DOS](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/phonons.png) | ![3C-SiC modes with IR and Raman activities](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/modes.png) |
+| ![Silicon phonon dispersion along Γ-X-W-L-Γ with the phonon DOS](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/phonons.png) | ![3C-SiC modes with IR and Raman activities, the optical mode drawn with arrows](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/modes.png) |
+
+**Modes along the q path (matdyn.x `flvec`)**: click a branch to pick a mode;
+the 3D view shows it across a supercell with arrows, or moving.
+
+![Silicon's optical mode at X on a 2 x 2 x 1 supercell, neighbouring cells in opposite phase](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/modes_path.png)
 
 | Band symmetry (bands.x) | Dielectric function (epsilon.x) |
 |---|---|
@@ -94,8 +99,13 @@ All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
   - matdyn.x: phonon dispersion, named along the path from the `!` comments
     of its `q_in_band_form` input, with the phonon DOS beside it, in cm⁻¹,
     THz or meV;
-  - ph.x / dynmat.x at Γ: frequencies, IR and Raman activities, a broadened
-    spectrum, and the selected mode moving in the 3D view;
+  - ph.x / dynmat.x at Γ: frequencies, IR and Raman activities and a
+    broadened spectrum;
+  - matdyn.x `flvec` (modes at every q of the path): the dispersion, where a
+    click picks the q point and branch;
+  - for either, the selected mode in the 3D view, with an arrow on each atom
+    or moving, on a supercell where each cell moves with its phase
+    exp(iq·R), and saved as a GIF;
   - epsilon.x: real and imaginary dielectric function, EELS.
 
   E_F comes from the same run, matched by the `prefix` in the inputs beside

@@ -5,7 +5,7 @@ Gaussian, GAMESS and ORCA result analyzers show theirs: one hub window that
 loads the result, puts the structure in the main 3D view, and opens one window
 per kind of result.
 
-Status: under development. 0.0.8 reads every result a pw.x output holds: status,
+Status: under development. 0.0.9 reads every result a pw.x output holds: status,
 structure and cell, optimization and MD steps, forces, stress, cell changes,
 SCF trace (with magnetization), eigenvalues and DOS, energy terms, run
 settings, k points, symmetry and timing.
@@ -132,7 +132,8 @@ listed by its `pdos_tot`; an epsilon.x run by its `epsr_` file).
 | `dos` | dos.x `fildos` | DOS + integrated DOS |
 | `filband` | bands.x `filband`, `.rap`, standard output | bands with representations |
 | `freq` / `phdos` | matdyn.x `flfrq`, `fldos` | dispersion + phonon DOS |
-| `dyn` | ph.x `fildyn`, dynmat.x output | Gamma modes, IR / Raman, 3D animation |
+| `dyn` | ph.x `fildyn`, dynmat.x output | Gamma modes, IR / Raman, 3D |
+| `modes` | matdyn.x `flvec` (+ `flfrc` for the structure) | modes along the path, 3D |
 | `eps` | epsilon.x `epsr_`/`epsi_`/`eels_`/`ieps_` | dielectric function |
 
 - A file's Fermi level comes from its own run: `prefix_for` finds the pw.x
@@ -141,8 +142,11 @@ listed by its `pdos_tot`; an epsilon.x run by its `epsr_` file).
   pw.x output (nscf before scf). A file never borrows another run's level.
 - Path labels reuse `klabels.py`: matdyn's `q_in_band_form` comments, the
   cubic names from the force-constant file's ibrav, or the hub's run.
-- Modes: the dyn file's eigenvectors divided by sqrt(mass) are the
-  displacements. dynmat.x's table (acoustic sum rule applied) is preferred to
+- Modes: ph.x's dyn file and matdyn's `flvec` hold displacements (already
+  divided by sqrt(mass), the pattern normalized), not eigenvectors; the
+  SiC optical mode's C/Si ratio equals the mass ratio. In 3D a cell at R moves
+  by Re(u exp(i(2 pi q.R/alat + phase))), so q != 0 shows its wave across a
+  supercell; arrows are that at phase 0. dynmat.x's table (acoustic sum rule applied) is preferred to
   the raw ph.x frequencies. Imaginary modes are negative numbers; every mode
   is listed with Quantum ESPRESSO's numbers.
 

@@ -1,5 +1,7 @@
 
-     Program MATDYN v.7.4.1 starts on 10Dec2026 at 22:51:27 
+
+
+     Program MATDYN v.7.4.1 starts on 10Dec2026 at 23:11:30 
 
      This program is part of the open-source Quantum ESPRESSO suite
      for quantum simulation of materials; please cite
@@ -13,7 +15,7 @@
      Parallel version (MPI), running on     1 processors
 
      MPI processes distributed on     1 nodes
-     115573 MiB available memory on the printing compute node when the environment starts
+     94714 MiB available memory on the printing compute node when the environment starts
 
  mass for atomic type   1 not given; uses mass from file si444.fc                                                                                                                                                                                                                                                        
  Norm of the difference between old and new effective charges:    0.00000000000000000000
@@ -21,10 +23,10 @@
  Norm of the difference between old and new force-constants:   0.00000017320502658463
 
 
-     MATDYN       :      0.01s CPU      0.01s WALL
+     MATDYN       :      0.02s CPU      0.02s WALL
 
 
-   This run was terminated on:  22:51:27  10Dec2026            
+   This run was terminated on:  23:11:30  10Dec2026            
 
 =------------------------------------------------------------------------------=
    JOB DONE.

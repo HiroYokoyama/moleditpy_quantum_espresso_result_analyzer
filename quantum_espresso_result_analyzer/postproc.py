@@ -12,6 +12,7 @@ dos.x              ``fildos`` (DOS, integrated DOS, E_F)       ``dos``
 bands.x            ``filband`` (+ ``.rap``), standard output   ``filband``
 matdyn.x           ``flfrq`` (frequencies along the q path)    ``freq``
 matdyn.x           ``fldos`` (phonon DOS, per atom)            ``phdos``
+matdyn.x           ``flvec`` (displacements at each q)         ``modes``
 ph.x / dynmat.x    ``fildyn`` at Gamma, dynmat.x output        ``dyn``
 epsilon.x          ``epsr_*.dat``, ``epsi_*.dat``, ...         ``eps``
 =================  ==========================================  ============
@@ -41,6 +42,7 @@ KIND_TITLES = {
     "freq": "Phonon dispersion (matdyn.x)",
     "phdos": "Phonon DOS (matdyn.x)",
     "dyn": "Gamma-point modes, IR / Raman (ph.x, dynmat.x)",
+    "modes": "Phonon modes along the q path (matdyn.x flvec)",
     "eps": "Dielectric function (epsilon.x)",
 }
 
@@ -98,6 +100,8 @@ def detect_kind(path):
     stripped = head.lstrip()
     if stripped.startswith("Dynamical matrix file"):
         return "dyn"
+    if stripped.startswith("diagonalizing the dynamical matrix"):
+        return "modes"
     if stripped.startswith("#") and "Int dos" in head.splitlines()[0]:
         return "dos"
     if stripped.startswith("#") and "Frequency" in head.splitlines()[0]:
@@ -566,9 +570,8 @@ def matdyn_input_for(freq_path):
     return None, ""
 
 
-def matdyn_labels(freq_path, n_qpoints):
-    """{q index: label} from the comments of matdyn's q path (``q_in_band_form``)."""
-    _path, text = matdyn_input_for(freq_path)
+def _qpath_labels(text, n_qpoints):
+    """{q index: label} from the q list after a matdyn namelist (``q_in_band_form``)."""
     if not text or not re.search(r"q_in_band_form\s*=\s*\.t", text, re.IGNORECASE):
         return {}
     lines = text.splitlines()
@@ -576,6 +579,24 @@ def matdyn_labels(freq_path, n_qpoints):
     if end is None:
         return {}
     return klabels._labels_from_block(lines[end + 1 :], n_qpoints)  # pylint: disable=protected-access
+
+
+def matdyn_labels(freq_path, n_qpoints):
+    """{q index: label} from the comments of matdyn's q path (``q_in_band_form``)."""
+    _path, text = matdyn_input_for(freq_path)
+    return _qpath_labels(text, n_qpoints)
+
+
+def modes_labels(modes_path, n_qpoints):
+    """{q index: label} from the q path of the matdyn input that wrote *modes_path*."""
+    directory, name = os.path.split(modes_path)
+    for text in _inputs(directory).values():
+        if (
+            "&input" in text.lower()
+            and (_namelist_value(text, "flvec") or "matdyn.modes") == name
+        ):
+            return _qpath_labels(text, n_qpoints)
+    return {}
 
 
 def read_fc_header(path):
@@ -635,108 +656,211 @@ _FREQ = re.compile(
 AMU_RY = 911.444243096  # ph.x masses are in Rydberg atomic units
 
 
-def read_dyn(path):
-    """Structure and modes of a ph.x dynamical-matrix file (one q point).
+def read_structure_header(lines, start=0):
+    """The structure at the head of a ph.x dyn or q2r.x force-constant file.
 
-    Returns {"ibrav", "celldm", "lattice" (Angstrom rows or None), "species":
-    {type: (name, mass amu)}, "atoms": [(element, [x,y,z] Angstrom)], "q",
-    "modes": [{"index", "thz", "cm1", "vector": [[complex x,y,z] per atom]}],
-    "epsilon": 3x3 or None}. The vectors are the dynamical matrix's
-    eigenvectors; divide by sqrt(mass) for displacements.
+    Returns ({"ibrav", "celldm", "alat" (Angstrom), "lattice" (Angstrom rows
+    or None), "atoms": [(element, [x,y,z] Angstrom)], "masses" (amu)}, index of
+    the first line after it).
     """
-    lines = _read(path).splitlines()
-    if not lines or not lines[0].strip().startswith("Dynamical matrix file"):
-        raise ValueError("Not a ph.x dynamical-matrix file")
-    i = 1
-    while i < len(lines) and (_floats(lines[i]) is None or len(_floats(lines[i])) != 9):
+    i = start
+    while i < len(lines):
+        values = _floats(lines[i])
+        if values and len(values) == 9:
+            break
         i += 1
     if i == len(lines):
-        raise ValueError("No header in the dynamical-matrix file")
+        raise ValueError("No ntyp/nat/ibrav/celldm header found")
     head = _floats(lines[i])
     ntyp, nat, ibrav = int(head[0]), int(head[1]), int(head[2])
     celldm = head[3:9]
     alat = celldm[0] * BOHR_ANGSTROM
     i += 1
-    axes = None
     if ibrav == 0:
-        while i < len(lines) and "Basis vectors" not in lines[i]:
-            i += 1
-        axes = [_floats(lines[i + 1 + n]) for n in range(3)]
-        i += 4
+        while i < len(lines) and _floats(lines[i]) is None:
+            i += 1  # "Basis vectors"
+        axes = [_floats(lines[i + n]) for n in range(3)]
+        i += 3
     else:
         axes = cubic_axes(ibrav, celldm)
     species = {}
     for _n in range(ntyp):
         match = re.match(r"\s*(\d+)\s+'([^']*)'\s+(" + _FLOAT + ")", lines[i])
         if not match:
-            raise ValueError("Unexpected species line in the dynamical-matrix file")
+            raise ValueError("Unexpected species line")
         species[int(match.group(1))] = (
             match.group(2).strip(),
             float(match.group(3).replace("D", "E")) / AMU_RY,
         )
         i += 1
-    atoms = []
-    types = []
+    atoms, masses = [], []
     for _n in range(nat):
         values = _floats(lines[i])
-        types.append(int(values[1]))
-        atoms.append((species[int(values[1])][0], [v * alat for v in values[2:5]]))
+        name, mass = species[int(values[1])]
+        atoms.append((name, [v * alat for v in values[2:5]]))
+        masses.append(mass)
         i += 1
-    q = None
-    modes = []
-    epsilon = None
-    text = lines[i:]
-    for n, line in enumerate(text):
-        if q is None and line.strip().startswith("q = ("):
-            q = [float(v) for v in re.findall(_FLOAT, line.split("(", 1)[1])[:3]]
-        if "Dielectric Tensor" in line and epsilon is None:
-            rows = [_floats(t) for t in text[n + 1 : n + 6] if _floats(t)]
-            epsilon = rows[:3] if len(rows) >= 3 else None
-        match = _FREQ.search(line)
-        if match:
-            vector = []
-            for row in text[n + 1 : n + 1 + nat]:
-                v = _floats(row.replace("(", " ").replace(")", " ")) or []
-                vector.append(
-                    [complex(v[2 * c], v[2 * c + 1]) for c in range(3)]
-                    if len(v) >= 6
-                    else [0j] * 3
-                )
-            modes.append(
-                {
-                    "index": int(match.group(1)),
-                    "thz": float(match.group(2)),
-                    "cm1": float(match.group(3)),
-                    "vector": vector,
-                }
-            )
-    if not modes:
-        raise ValueError("No diagonalized modes in the dynamical-matrix file")
     lattice = [[v * alat for v in row] for row in axes] if axes else None
-    masses = [species[t][1] for t in types]
-    return {
+    structure = {
         "ibrav": ibrav,
         "celldm": celldm,
+        "alat": alat,
         "lattice": lattice,
-        "species": species,
         "atoms": atoms,
         "masses": masses,
-        "q": q,
-        "modes": modes,
-        "epsilon": epsilon,
     }
+    return structure, i
 
 
-def displacements(dyn, mode):
-    """Real cartesian displacement of each atom for *mode*, largest set to 1."""
-    out = []
-    for vec, mass in zip(mode["vector"], dyn["masses"]):
-        scale = 1.0 / math.sqrt(mass) if mass > 0 else 0.0
-        out.append([c.real * scale for c in vec])
-    largest = max((math.sqrt(sum(c * c for c in d)) for d in out), default=0.0)
-    if largest > 0:
-        out = [[c / largest for c in d] for d in out]
+def _mode_blocks(lines, nat=None):
+    """[{"q", "modes": [{"index", "thz", "cm1", "vector"}]}] from "q = (" / "freq (" blocks.
+
+    *vector* is the displacement of each atom (complex x, y, z) as ph.x and
+    matdyn.x print it: already divided by the square root of the mass, the
+    whole pattern normalized to 1.
+    """
+    blocks = []
+    for n, line in enumerate(lines):
+        text = line.strip()
+        if text.startswith("q =") or text.startswith("q = ("):
+            q = [float(v) for v in re.findall(_FLOAT, text.split("=", 1)[1])[:3]]
+            blocks.append({"q": q, "modes": []})
+            continue
+        match = _FREQ.search(line)
+        if not match or not blocks:
+            continue
+        vector = []
+        for row in lines[n + 1 :]:
+            if not row.strip().startswith("("):
+                break
+            v = _floats(row.replace("(", " ").replace(")", " ")) or []
+            vector.append(
+                [complex(v[2 * c], v[2 * c + 1]) for c in range(3)]
+                if len(v) >= 6
+                else [0j] * 3
+            )
+            if nat and len(vector) == nat:
+                break
+        blocks[-1]["modes"].append(
+            {
+                "index": int(match.group(1)),
+                "thz": float(match.group(2)),
+                "cm1": float(match.group(3)),
+                "vector": vector,
+            }
+        )
+    return [b for b in blocks if b["modes"]]
+
+
+def read_dyn(path):
+    """Structure and modes of a ph.x dynamical-matrix file (one q point).
+
+    Returns the structure (see read_structure_header) with "q", "modes" (see
+    _mode_blocks) and "epsilon" (3x3 or None).
+    """
+    lines = _read(path).splitlines()
+    if not lines or not lines[0].strip().startswith("Dynamical matrix file"):
+        raise ValueError("Not a ph.x dynamical-matrix file")
+    out, i = read_structure_header(lines, 1)
+    rest = lines[i:]
+    out["epsilon"] = None
+    for n, line in enumerate(rest):
+        if "Dielectric Tensor" in line:
+            rows = [_floats(t) for t in rest[n + 1 : n + 6] if _floats(t)]
+            out["epsilon"] = rows[:3] if len(rows) >= 3 else None
+            break
+    diag = next(
+        (n for n, l in enumerate(rest) if "Diagonalizing the dynamical matrix" in l),
+        None,
+    )
+    blocks = _mode_blocks(rest[diag:], len(out["atoms"])) if diag is not None else []
+    if not blocks:
+        raise ValueError("No diagonalized modes in the dynamical-matrix file")
+    out["q"] = blocks[0]["q"]
+    out["modes"] = blocks[0]["modes"]
     return out
+
+
+def read_modes_file(path):
+    """matdyn.x's ``flvec`` file: {"qpoints": [{"q", "modes"}], "structure" or None}.
+
+    The structure comes from the force constants (``flfrc``) of the matdyn
+    input that wrote this file, when it is beside it.
+    """
+    blocks = _mode_blocks(_read(path).splitlines())
+    if not blocks:
+        raise ValueError("No modes in this matdyn.x file")
+    return {"qpoints": blocks, "structure": modes_structure(path)}
+
+
+def modes_structure(path):
+    """The structure of the force constants behind a matdyn modes file, or None."""
+    directory, name = os.path.split(path)
+    for text in _inputs(directory).values():
+        if "&input" not in text.lower() or "flfrc" not in text.lower():
+            continue
+        if (_namelist_value(text, "flvec") or "matdyn.modes") != name:
+            continue
+        fc = os.path.join(directory, _namelist_value(text, "flfrc"))
+        try:
+            structure, _i = read_structure_header(_read(fc).splitlines())
+        except (OSError, ValueError, IndexError, KeyError):
+            return None
+        return structure
+    return None
+
+
+def displacements(mode):
+    """Displacement of each atom (complex x, y, z), the largest scaled to 1."""
+    largest = max(
+        (math.sqrt(sum(abs(c) ** 2 for c in d)) for d in mode["vector"]), default=0.0
+    )
+    scale = 1.0 / largest if largest > 0 else 0.0
+    return [[c * scale for c in d] for d in mode["vector"]]
+
+
+def supercell_translations(lattice, repeats):
+    """The lattice vectors (Angstrom) of an a x b x c block of cells."""
+    out = []
+    for i in range(repeats[0]):
+        for j in range(repeats[1]):
+            for k in range(repeats[2]):
+                out.append(
+                    [
+                        i * lattice[0][c] + j * lattice[1][c] + k * lattice[2][c]
+                        for c in range(3)
+                    ]
+                )
+    return out
+
+
+def mode_frame(structure, mode, q, phase, amplitude, repeats=(1, 1, 1)):
+    """(elements, coords, lattice) of the structure moved along *mode*.
+
+    The atom of a cell at R moves by amplitude * Re(u exp(i(2 pi q.R/alat + phase))),
+    so a mode at q != 0 shows its wave across a supercell. *q* is cartesian in
+    2pi/alat, *amplitude* in Angstrom, *phase* in radians.
+    """
+    lattice = structure["lattice"] or [[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]]
+    if not structure["lattice"]:
+        repeats = (1, 1, 1)
+    shifts = displacements(mode)
+    alat = structure["alat"]
+    elements, coords = [], []
+    for t in supercell_translations(lattice, repeats):
+        arg = 2 * math.pi * sum(qc * tc for qc, tc in zip(q, t)) / alat + phase
+        factor = complex(math.cos(arg), math.sin(arg))
+        for (element, pos), u in zip(structure["atoms"], shifts):
+            elements.append(element)
+            coords.append(
+                [pos[c] + t[c] + amplitude * (u[c] * factor).real for c in range(3)]
+            )
+    big = (
+        [[v * n for v in row] for row, n in zip(lattice, repeats)]
+        if structure["lattice"]
+        else []
+    )
+    return elements, coords, big
 
 
 def read_dynmat_out(path):

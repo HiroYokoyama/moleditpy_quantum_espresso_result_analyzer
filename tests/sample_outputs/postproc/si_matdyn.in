@@ -2,6 +2,7 @@
   asr = 'crystal'
   flfrc = 'si444.fc'
   flfrq = 'si.freq'
+  flvec = 'si.modes'
   q_in_band_form = .true.
 /
  5

@@ -20,11 +20,14 @@ from matplotlib.figure import Figure
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
+    QDialogButtonBox,
     QDoubleSpinBox,
     QFileDialog,
+    QFormLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -32,6 +35,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPushButton,
+    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -40,6 +44,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import klabels, postproc
+from .gif_export import HAS_PIL, Image, encode_frames_to_gif
 from .bands_analysis import path_distances, reference_level
 from .utils import get_default_export_path, notify
 
@@ -847,26 +852,73 @@ class PhononDialog(PlotDialog):
 
 
 class ModesDialog(PlotDialog):
-    """Gamma-point modes: table, IR / Raman spectra, a mode moving in 3D."""
+    """Phonon modes: a table, a spectrum or the dispersion, and the mode in 3D.
+
+    Opened on a ph.x dyn file or dynmat.x output (Gamma, with IR and Raman
+    when dynmat.x computed them) or on matdyn.x's ``flvec`` file (every q of
+    the path). In 3D the selected mode moves, or stands still with an arrow
+    on each atom; a mode at q != 0 is shown across a supercell, each cell
+    moving with its phase exp(i q.R).
+    """
 
     export_suffix = "_modes"
+    FRAMES = 16
 
     def __init__(self, parent, path):
-        super().__init__(parent, path, "Gamma-point modes")
-        dyn_path, dynmat_path = postproc.dyn_companion(path)
-        self.dyn = postproc.read_dyn(dyn_path) if dyn_path else None
-        self.table_data = (
-            postproc.read_dynmat_out(dynmat_path)["modes"] if dynmat_path else []
-        )
-        if not self.dyn and not self.table_data:
-            raise ValueError("No ph.x dynamical-matrix file or dynmat.x output found")
-        rows = self.table_data or [
-            {"index": m["index"], "cm1": m["cm1"], "thz": m["thz"]}
-            for m in self.dyn["modes"]
-        ]
-        self.rows = rows
-        has_ir = any("ir" in r for r in rows)
-        has_raman = any("raman" in r for r in rows)
+        super().__init__(parent, path, "Phonon modes")
+        self.kind = postproc.detect_kind(path)
+        self.ir_raman = []
+        self.freq_labels = {}
+        if self.kind == "modes":
+            data = postproc.read_modes_file(path)
+            self.qpoints = data["qpoints"]
+            self.structure = data["structure"]
+            self.freq_labels = postproc.modes_labels(path, len(self.qpoints))
+            info = [f"{len(self.qpoints)} q points from {os.path.basename(path)}"]
+            if self.structure is None:
+                info.append("no force-constant file of its matdyn input here, so no 3D")
+        else:
+            dyn_path, dynmat_path = postproc.dyn_companion(path)
+            dyn = postproc.read_dyn(dyn_path) if dyn_path else None
+            self.ir_raman = (
+                postproc.read_dynmat_out(dynmat_path)["modes"] if dynmat_path else []
+            )
+            if dyn is None and not self.ir_raman:
+                raise ValueError(
+                    "No ph.x dynamical-matrix file or dynmat.x output found"
+                )
+            self.structure = dyn
+            self.qpoints = [
+                {
+                    "q": dyn["q"] if dyn else [0.0, 0.0, 0.0],
+                    "modes": dyn["modes"] if dyn else [],
+                }
+            ]
+            info = []
+            if dyn_path:
+                info.append(f"modes from {os.path.basename(dyn_path)}")
+            if dynmat_path:
+                info.append(
+                    f"frequencies, IR and Raman from {os.path.basename(dynmat_path)} "
+                    "(acoustic sum rule applied)"
+                )
+            if dyn and dyn.get("epsilon"):
+                eps = dyn["epsilon"]
+                info.append("ε∞ = " + ", ".join(f"{eps[i][i]:.3f}" for i in range(3)))
+        self.lbl_info.setText("; ".join(info))
+        self.dispersion_xs = path_distances([b["q"] for b in self.qpoints])
+
+        # Top: q point (matdyn) or IR / Raman (Gamma).
+        self.combo_q = QComboBox()
+        for n, block in enumerate(self.qpoints):
+            name = self.freq_labels.get(n)
+            q = ", ".join(f"{v:.3f}" for v in block["q"])
+            self.combo_q.addItem(f"{n + 1}: ({q})" + (f"  {name}" if name else ""), n)
+        self.combo_q.currentIndexChanged.connect(self.on_q_changed)
+        self.add_control("q point:" if len(self.qpoints) > 1 else "", self.combo_q)
+        self.combo_q.setVisible(len(self.qpoints) > 1)
+        has_ir = any("ir" in r for r in self.ir_raman)
+        has_raman = any("raman" in r for r in self.ir_raman)
         self.chk_ir = self.check("IR", True, self.update_plot, enabled=has_ir)
         self.chk_raman = self.check("Raman", True, self.update_plot, enabled=has_raman)
         self.spin_width = QDoubleSpinBox()
@@ -874,13 +926,132 @@ class ModesDialog(PlotDialog):
         self.spin_width.setValue(10)
         self.spin_width.setSuffix(" cm⁻¹")
         self.spin_width.valueChanged.connect(self.update_plot)
-        self.add_control("Width:", self.spin_width)
+        lbl_width = QLabel("Width:")
+        self.controls.addWidget(lbl_width)
+        self.controls.addWidget(self.spin_width)
+        for widget in (self.chk_ir, self.chk_raman, lbl_width, self.spin_width):
+            widget.setVisible(self.kind != "modes")
         self.controls.addStretch()
 
-        self.grid = QTableWidget(len(rows), 6)
+        self.grid = QTableWidget(0, 6)
         self.grid.setHorizontalHeaderLabels(
             ["Mode", "cm⁻¹", "THz", "IR (D/Å)²/amu", "Raman Å⁴/amu", "Depol."]
         )
+        self.grid.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.grid.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.grid.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.grid.itemSelectionChanged.connect(self.on_mode_changed)
+        self.layout_main.insertWidget(2, self.grid)
+
+        # 3D: supercell, arrows, animation, GIF.
+        row3d = QHBoxLayout()
+        row3d.addWidget(QLabel("3D cells:"))
+        self.cell_spins = []
+        for axis in "abc":
+            spin = QSpinBox()
+            spin.setRange(1, 6)
+            spin.setPrefix(f"{axis} ")
+            spin.setToolTip(
+                f"Copies of the cell along {axis}. A mode at q != 0 needs several "
+                "to show its wave (2 for a zone-boundary point)."
+            )
+            spin.valueChanged.connect(self.show_static)
+            row3d.addWidget(spin)
+            self.cell_spins.append(spin)
+        self.chk_arrows = QCheckBox("Arrows")
+        self.chk_arrows.setChecked(True)
+        self.chk_arrows.setToolTip("An arrow on each atom along its displacement")
+        self.chk_arrows.toggled.connect(self.show_static)
+        row3d.addWidget(self.chk_arrows)
+        self.spin_arrow = QDoubleSpinBox()
+        self.spin_arrow.setRange(0.2, 5.0)
+        self.spin_arrow.setSingleStep(0.2)
+        self.spin_arrow.setValue(1.0)
+        self.spin_arrow.setToolTip(
+            "Arrow length; the largest displacement gets 2 Å times this"
+        )
+        self.spin_arrow.valueChanged.connect(self.show_static)
+        row3d.addWidget(self.spin_arrow)
+        row3d.addWidget(QLabel("Amplitude (Å):"))
+        self.spin_amp = QDoubleSpinBox()
+        self.spin_amp.setRange(0.05, 2.0)
+        self.spin_amp.setSingleStep(0.05)
+        self.spin_amp.setValue(0.4)
+        self.spin_amp.valueChanged.connect(self.show_static)
+        row3d.addWidget(self.spin_amp)
+        self.btn_play = QPushButton("Animate")
+        self.btn_play.setCheckable(True)
+        self.btn_play.toggled.connect(self.toggle_animation)
+        row3d.addWidget(self.btn_play)
+        self.btn_gif = QPushButton("Save GIF...")
+        self.btn_gif.clicked.connect(self.save_gif)
+        row3d.addWidget(self.btn_gif)
+        row3d.addStretch()
+        self.layout_main.insertLayout(3, row3d)
+        self.can_3d = bool(self.structure and self.structure.get("atoms")) and hasattr(
+            parent, "load_structure_3d"
+        )
+        if not HAS_PIL:
+            self.btn_gif.setEnabled(False)
+            self.btn_gif.setToolTip("Pillow is not installed")
+        for widget in [
+            *self.cell_spins,
+            self.chk_arrows,
+            self.spin_arrow,
+            self.spin_amp,
+            self.btn_play,
+            self.btn_gif,
+        ]:
+            if not self.can_3d:
+                widget.setEnabled(False)
+                widget.setToolTip(
+                    "Needs the structure: the ph.x dyn file or matdyn's force constants"
+                )
+
+        self.arrow_names = []
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._frame)
+        self.phase = 0
+        self._fitted = False
+        self.ax = self.figure.add_subplot(111)
+        self.canvas.mpl_connect("button_press_event", self.on_plot_click)
+        start = 0
+        if self.kind == "modes":
+            # The first q away from Gamma: its acoustic modes are not all zero.
+            start = 1 if len(self.qpoints) > 1 else 0
+        self.combo_q.setCurrentIndex(start)
+        self.on_q_changed()
+
+    # -- data of the current q
+
+    def current_block(self):
+        return self.qpoints[self.combo_q.currentData() or 0]
+
+    def current_rows(self):
+        """Table rows of the current q: dynmat.x's at Gamma when it is there."""
+        if self.ir_raman and self.kind != "modes":
+            return self.ir_raman
+        return [
+            {"index": m["index"], "cm1": m["cm1"], "thz": m["thz"]}
+            for m in self.current_block()["modes"]
+        ]
+
+    def selected_mode(self):
+        rows = self.current_rows()
+        selected = self.grid.selectionModel().selectedRows()
+        if not rows:
+            return None
+        index = rows[selected[0].row() if selected else len(rows) - 1]["index"]
+        return next(
+            (m for m in self.current_block()["modes"] if m["index"] == index), None
+        )
+
+    def on_q_changed(self, *_args):
+        rows = self.current_rows()
+        self.grid.blockSignals(True)
+        self.grid.setRowCount(len(rows))
         for r, row in enumerate(rows):
             values = [
                 str(row["index"]),
@@ -894,75 +1065,74 @@ class ModesDialog(PlotDialog):
                 item = QTableWidgetItem(text)
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 self.grid.setItem(r, c, item)
-        self.grid.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.grid.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.grid.horizontalHeader().setSectionResizeMode(
-            QHeaderView.ResizeMode.ResizeToContents
-        )
+        for c in (3, 4, 5):
+            self.grid.setColumnHidden(c, not self.ir_raman or self.kind == "modes")
         self.grid.resizeRowsToContents()
-        rows_height = sum(self.grid.rowHeight(r) for r in range(len(rows)))
-        # Short tables fit their rows; long ones scroll.
+        height = sum(self.grid.rowHeight(r) for r in range(len(rows)))
         self.grid.setFixedHeight(
-            min(240, self.grid.horizontalHeader().sizeHint().height() + rows_height + 6)
+            min(240, self.grid.horizontalHeader().sizeHint().height() + height + 6)
         )
-        self.layout_main.insertWidget(2, self.grid)
-
-        anim = QHBoxLayout()
-        self.btn_play = QPushButton("Animate selected mode")
-        self.btn_play.setCheckable(True)
-        self.btn_play.toggled.connect(self.toggle_animation)
-        anim.addWidget(self.btn_play)
-        anim.addWidget(QLabel("Amplitude (Å):"))
-        self.spin_amp = QDoubleSpinBox()
-        self.spin_amp.setRange(0.05, 1.5)
-        self.spin_amp.setSingleStep(0.05)
-        self.spin_amp.setValue(0.3)
-        anim.addWidget(self.spin_amp)
-        anim.addStretch()
-        self.layout_main.insertLayout(3, anim)
-        can_animate = bool(self.dyn and self.dyn["atoms"]) and hasattr(
-            parent, "load_structure_3d"
-        )
-        self.btn_play.setEnabled(can_animate)
-        if not can_animate:
-            self.btn_play.setToolTip(
-                "Needs the ph.x dynamical-matrix file (fildyn) beside the output"
-            )
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self._frame)
-        self.phase = 0
-        info = []
-        if dyn_path:
-            info.append(f"modes from {os.path.basename(dyn_path)}")
-        if dynmat_path:
-            info.append(
-                f"IR / Raman from {os.path.basename(dynmat_path)} (acoustic sum rule applied)"
-            )
-        if self.dyn and self.dyn.get("epsilon"):
-            eps = self.dyn["epsilon"]
-            info.append("ε∞ = " + ", ".join(f"{eps[i][i]:.3f}" for i in range(3)))
-        self.lbl_info.setText("; ".join(info))
-        self.ax = self.figure.add_subplot(111)
         if rows:
             self.grid.selectRow(len(rows) - 1)
-            self.grid.scrollToTop()
+        self.grid.blockSignals(False)
+        self.grid.scrollToTop()
         self.update_plot()
+        self.show_static()
+
+    def on_mode_changed(self):
+        self.update_plot()
+        self.show_static()
+
+    # -- plot
 
     def update_plot(self, *_args):
         ax = self.ax
         ax.clear()
+        if self.kind == "modes":
+            self._plot_dispersion(ax)
+        else:
+            self._plot_spectrum(ax)
+        self.figure.tight_layout()
+        self.canvas.draw()
+
+    def _plot_dispersion(self, ax):
+        xs = self.dispersion_xs
+        n_branch = min(len(b["modes"]) for b in self.qpoints)
+        headers, columns = ["Path length (2pi/alat)"], [xs]
+        for b in range(n_branch):
+            ys = [block["modes"][b]["cm1"] for block in self.qpoints]
+            ax.plot(xs, ys, color="#1f4e9c", linewidth=1.0)
+            headers.append(f"Mode {b + 1} (cm-1)")
+            columns.append(ys)
+        n = self.combo_q.currentData() or 0
+        mode = self.selected_mode()
+        ax.axvline(xs[n], color="#d62728", linewidth=0.8, linestyle="--")
+        if mode is not None:
+            ax.plot([xs[n]], [mode["cm1"]], "o", color="#d62728", markersize=8)
+        ticks = path_ticks(
+            [b["q"] for b in self.qpoints], xs, "names", self.freq_labels
+        )
+        draw_ticks(ax, ticks)
+        ax.axhline(0, color="#444444", linewidth=0.8)
+        ax.set_ylabel("Frequency (cm⁻¹)")
+        ax.set_title("Phonon dispersion: click a branch to pick its mode")
+        ax.grid(True, axis="y", linestyle="--", alpha=0.4)
+        self.table = (headers, columns)
+
+    def _plot_spectrum(self, ax):
+        rows = self.current_rows()
         width = self.spin_width.value()
-        top = max((r["cm1"] for r in self.rows), default=100.0)
+        top = max((r["cm1"] for r in rows), default=100.0)
         xs = [i * (top * 1.2 + 50) / 1000 for i in range(1001)]
         headers, columns = ["Frequency (cm-1)"], [xs]
-        centres = [r["cm1"] for r in self.rows]
+        centres = [r["cm1"] for r in rows]
         for key, check, colour, name in (
             ("ir", self.chk_ir, "#d62728", "IR"),
             ("raman", self.chk_raman, "#1f77b4", "Raman"),
         ):
             if not check.isChecked():
                 continue
-            heights = [r.get(key, 0.0) for r in self.rows]
+            heights = [r.get(key, 0.0) for r in rows]
             if not any(heights):
                 continue
             biggest = max(heights)
@@ -984,6 +1154,12 @@ class ModesDialog(PlotDialog):
             columns.append(ys)
         if len(headers) == 1:
             ax.vlines(centres, 0, 1, color="#555555")
+        mode = self.selected_mode()
+        if mode is not None:
+            chosen = next(
+                (r["cm1"] for r in rows if r["index"] == mode["index"]), mode["cm1"]
+            )
+            ax.axvline(chosen, color="#2ca02c", linestyle="--", linewidth=0.9)
         ax.set_xlabel("Frequency (cm⁻¹)")
         ax.set_ylabel("Intensity (normalized)")
         ax.set_title("Gamma-point spectrum")
@@ -991,44 +1167,198 @@ class ModesDialog(PlotDialog):
         if len(headers) > 1:
             ax.legend(loc="best", fontsize=8)
         self.table = (headers, columns)
-        self.figure.tight_layout()
-        self.canvas.draw()
 
-    def _selected_mode(self):
-        rows = self.grid.selectionModel().selectedRows()
-        index = self.rows[rows[0].row()]["index"] if rows else self.rows[-1]["index"]
-        return next((m for m in self.dyn["modes"] if m["index"] == index), None)
+    def on_plot_click(self, event):
+        """In the dispersion, pick the q point and branch nearest the click."""
+        if self.kind != "modes" or event.inaxes is not self.ax or event.xdata is None:
+            return
+        xs = self.dispersion_xs
+        n = min(range(len(xs)), key=lambda i: abs(xs[i] - event.xdata))
+        modes = self.qpoints[n]["modes"]
+        b = min(range(len(modes)), key=lambda i: abs(modes[i]["cm1"] - event.ydata))
+        self.combo_q.setCurrentIndex(n)  # rebuilds the table
+        self.grid.selectRow(b)
+
+    # -- 3D
+
+    def repeats(self):
+        return tuple(spin.value() for spin in self.cell_spins)
+
+    def _plotter(self):
+        context = getattr(self.hub, "context", None)
+        plotter = getattr(context, "plotter", None)
+        if plotter is None:
+            mw = getattr(self.hub, "mw", None)
+            plotter = getattr(getattr(mw, "view_3d_manager", None), "plotter", None)
+        return plotter
+
+    def _draw(self, phase, arrows):
+        mode = self.selected_mode()
+        if not self.can_3d or mode is None:
+            return
+        q = self.current_block()["q"]
+        amplitude = self.spin_amp.value()
+        moving = phase is not None
+        frame = postproc.mode_frame(
+            self.structure,
+            mode,
+            q,
+            phase if moving else 0.0,
+            amplitude if moving else 0.0,
+            self.repeats(),
+        )
+        self.hub.load_structure_3d(fit_camera=not self._fitted, structure=frame)
+        self._fitted = True
+        self.clear_arrows()
+        if arrows:
+            self.draw_arrows(mode, q)
+
+    def draw_arrows(self, mode, q):
+        plotter = self._plotter()
+        if plotter is None:
+            return
+        try:
+            import pyvista as pv  # pylint: disable=import-outside-toplevel
+
+            rest = postproc.mode_frame(
+                self.structure, mode, q, 0.0, 0.0, self.repeats()
+            )[1]
+            moved = postproc.mode_frame(
+                self.structure, mode, q, 0.0, 1.0, self.repeats()
+            )[1]
+            for i, (a, b) in enumerate(zip(rest, moved)):
+                vec = [b[c] - a[c] for c in range(3)]
+                length = math.sqrt(sum(v * v for v in vec))
+                if length < 0.02:
+                    continue
+                direction = [v / length for v in vec]
+                # From the centre, so a base length clears the atom's sphere.
+                arrow = pv.Arrow(
+                    start=a,
+                    direction=direction,
+                    scale=0.9 + 2.0 * self.spin_arrow.value() * length,
+                    shaft_radius=0.03,
+                    tip_radius=0.08,
+                    tip_length=0.25,
+                )
+                name = f"qe_mode_arrow_{i}"
+                plotter.add_mesh(arrow, color="#33cc33", name=name)
+                self.arrow_names.append(name)
+            plotter.render()
+        # C++ library boundary: VTK/pyvista exceptions do not map to Python types
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            logging.warning("Drawing the mode arrows failed: %s", e)
+
+    def clear_arrows(self):
+        plotter = self._plotter()
+        if plotter is not None:
+            for name in self.arrow_names:
+                try:
+                    plotter.remove_actor(name)
+                except (RuntimeError, AttributeError, KeyError, ValueError):
+                    pass
+        self.arrow_names = []
+
+    def show_static(self, *_args):
+        """The structure at rest, with the arrows when they are on."""
+        if self.timer.isActive() or not self.can_3d:
+            return
+        self._draw(None, self.chk_arrows.isChecked())
 
     def toggle_animation(self, on):
         if on:
             self.phase = 0
-            self.timer.start(80)
+            self.timer.start(70)
             self.btn_play.setText("Stop")
         else:
             self.timer.stop()
-            self.btn_play.setText("Animate selected mode")
-            self.hub.load_structure_3d()
+            self.btn_play.setText("Animate")
+            self.show_static()
 
     def _frame(self):
-        mode = self._selected_mode()
-        if mode is None:
+        self._draw(2 * math.pi * self.phase / self.FRAMES, False)
+        self.phase = (self.phase + 1) % self.FRAMES
+
+    def save_gif(self):
+        """One period of the selected mode, captured from the 3D view, as a GIF."""
+        if not HAS_PIL or not self.can_3d:
             return
-        shifts = postproc.displacements(self.dyn, mode)
-        factor = self.spin_amp.value() * math.sin(2 * math.pi * self.phase / 16)
-        self.phase = (self.phase + 1) % 16
-        elements = [a[0] for a in self.dyn["atoms"]]
-        coords = [
-            [x + factor * d for x, d in zip(atom[1], shift)]
-            for atom, shift in zip(self.dyn["atoms"], shifts)
-        ]
-        self.hub.load_structure_3d(
-            fit_camera=self.phase == 1,  # the first frame: the view takes in this cell
-            structure=(elements, coords, self.dyn["lattice"] or []),
+        plotter = self._plotter()
+        if plotter is None:
+            QMessageBox.warning(self, "Save GIF", "The 3D view is not available.")
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("GIF Settings")
+        form = QFormLayout(dialog)
+        spin_fps = QSpinBox()
+        spin_fps.setRange(1, 60)
+        spin_fps.setValue(15)
+        form.addRow("FPS:", spin_fps)
+        spin_frames = QSpinBox()
+        spin_frames.setRange(8, 64)
+        spin_frames.setValue(24)
+        form.addRow("Frames per period:", spin_frames)
+        chk_trans = QCheckBox()
+        chk_trans.setChecked(False)
+        form.addRow("Transparent:", chk_trans)
+        chk_hq = QCheckBox()
+        chk_hq.setChecked(True)
+        form.addRow("High Quality (Adaptive):", chk_hq)
+        btns = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
+        btns.accepted.connect(dialog.accept)
+        btns.rejected.connect(dialog.reject)
+        form.addRow(btns)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        mode = self.selected_mode()
+        default_path = get_default_export_path(
+            self.path, suffix=f"_mode{mode['index'] if mode else ''}", extension=".gif"
+        )
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save GIF", default_path, "GIF Files (*.gif)"
+        )
+        if not path:
+            return
+        if not path.lower().endswith(".gif"):
+            path += ".gif"
+        if self.btn_play.isChecked():
+            self.btn_play.setChecked(False)
+        frames = spin_frames.value()
+        images = []
+        self.setCursor(Qt.CursorShape.WaitCursor)
+        try:
+            for n in range(frames):
+                self._draw(2 * math.pi * n / frames, False)
+                QApplication.processEvents()
+                plotter.render()
+                img = plotter.screenshot(
+                    transparent_background=chk_trans.isChecked(), return_img=True
+                )
+                if img is not None:
+                    images.append(Image.fromarray(img))
+            if images:
+                encode_frames_to_gif(
+                    images,
+                    path,
+                    spin_fps.value(),
+                    chk_trans.isChecked(),
+                    chk_hq.isChecked(),
+                )
+                notify(self.hub, f"GIF saved to: {os.path.basename(path)}", 5000)
+        # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            QMessageBox.critical(self, "Error", f"Failed to save GIF:\n{e}")
+        finally:
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+            self.show_static()
 
     def closeEvent(self, event):  # pylint: disable=invalid-name
-        if self.timer.isActive():
-            self.btn_play.setChecked(False)
+        self.timer.stop()
+        self.clear_arrows()
+        if self.can_3d and self._fitted:
+            self.hub.load_structure_3d(fit_camera=True)
         super().closeEvent(event)
 
 
@@ -1128,6 +1458,7 @@ WINDOWS = {
     "freq": PhononDialog,
     "phdos": PhononDialog,
     "dyn": ModesDialog,
+    "modes": ModesDialog,
     "eps": EpsilonDialog,
 }
 
@@ -1141,7 +1472,7 @@ def open_postproc_file(hub, path):
             "Post-processing",
             f"{os.path.basename(path)} is not a file this analyzer reads.\n\n"
             "Supported: projwfc.x (PDOS files, output), dos.x, bands.x, matdyn.x "
-            "(frequencies, DOS), ph.x dyn files with dynmat.x output, epsilon.x.",
+            "(frequencies, DOS, modes), ph.x dyn files with dynmat.x output, epsilon.x.",
         )
         return False
     try:

@@ -189,11 +189,33 @@ class TestGammaModes(unittest.TestCase):
         self.assertAlmostEqual(dyn["epsilon"][0][0], 6.917842767461)
         # fcc vectors of 8.20 bohr.
         self.assertAlmostEqual(dyn["lattice"][0][0], -0.5 * 8.2 * 0.529177210903)
-        shifts = P.displacements(dyn, dyn["modes"][3])
-        # Optical mode: Si and C move against each other, the light C further.
-        dot = sum(a * b for a, b in zip(shifts[0], shifts[1]))
+        shifts = P.displacements(dyn["modes"][3])
+        # Optical mode: Si and C move against each other, the light C further,
+        # by the mass ratio: ph.x prints displacements, not eigenvectors.
+        dot = sum((a * b).real for a, b in zip(shifts[0], shifts[1]))
         self.assertLess(dot, 0)
-        self.assertAlmostEqual(max(sum(c * c for c in d) ** 0.5 for d in shifts), 1.0)
+        size = [sum(abs(c) ** 2 for c in d) ** 0.5 for d in shifts]
+        self.assertAlmostEqual(size[1], 1.0)
+        self.assertAlmostEqual(size[0], 12.011 / 28.086, places=3)
+
+    def test_gamma_frame(self):
+        dyn = P.read_dyn(path("sic.dynG"))
+        mode = dyn["modes"][3]
+        rest = P.mode_frame(dyn, mode, dyn["q"], 0.0, 0.0)
+        moved = P.mode_frame(dyn, mode, dyn["q"], 0.0, 0.5)
+        self.assertEqual(rest[0], ["Si", "C"])
+        step = [
+            sum((b - a) ** 2 for a, b in zip(p0, p1)) ** 0.5
+            for p0, p1 in zip(rest[1], moved[1])
+        ]
+        self.assertAlmostEqual(
+            step[1], 0.5, places=6
+        )  # the largest moves by the amplitude
+        elements, coords, lattice = P.mode_frame(
+            dyn, mode, dyn["q"], 0.0, 0.5, (2, 2, 1)
+        )
+        self.assertEqual(len(coords), 8)
+        self.assertAlmostEqual(lattice[0][0], 2 * dyn["lattice"][0][0])
 
     def test_dynmat_table(self):
         out = P.read_dynmat_out(path("sic_dynmat.out"))
@@ -211,6 +233,50 @@ class TestGammaModes(unittest.TestCase):
         ys = P.lorentzian_spectrum([0.0, 10.0], [10.0], [2.0], 4.0)
         self.assertAlmostEqual(ys[1], 2.0)
         self.assertLess(ys[0], 0.1)
+
+
+class TestModesAlongThePath(unittest.TestCase):
+    def setUp(self):
+        self.data = P.read_modes_file(path("si.modes"))
+
+    def test_file(self):
+        self.assertEqual(P.detect_kind(path("si.modes")), "modes")
+        qpoints = self.data["qpoints"]
+        self.assertEqual(len(qpoints), 91)
+        self.assertEqual([len(b["modes"]) for b in qpoints[:2]], [6, 6])
+        # The same frequencies as the dispersion file matdyn wrote with it.
+        freq = P.read_freq(path("si.freq"))
+        self.assertAlmostEqual(
+            qpoints[45]["modes"][5]["cm1"], freq["frequencies"][45][5], places=2
+        )
+        structure = self.data["structure"]
+        self.assertEqual([a[0] for a in structure["atoms"]], ["Si", "Si"])
+        self.assertEqual(P.modes_labels(path("si.modes"), 91)[30], "X")
+
+    def test_wave_across_cells(self):
+        # At X = (1, 0, 0) 2pi/a, cells a lattice vector apart along x move in
+        # opposite phase: exp(i 2pi q.R / alat) = -1 for R = (-a/2, 0, a/2).
+        structure = self.data["structure"]
+        block = self.data["qpoints"][30]
+        mode = block["modes"][5]
+        rest = P.mode_frame(structure, mode, block["q"], 0.0, 0.0, (2, 1, 1))[1]
+        moved = P.mode_frame(structure, mode, block["q"], 0.0, 0.3, (2, 1, 1))[1]
+        d0 = [b - a for a, b in zip(rest[0], moved[0])]
+        d2 = [b - a for a, b in zip(rest[2], moved[2])]
+        for a, b in zip(d0, d2):
+            self.assertAlmostEqual(a, -b, places=6)
+
+    def test_no_structure_without_force_constants(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "x.modes")
+            with (
+                open(path("si.modes"), encoding="utf-8") as src,
+                open(target, "w", encoding="utf-8") as dst,
+            ):
+                dst.write(src.read())
+            data = P.read_modes_file(target)
+            self.assertIsNone(data["structure"])
+            self.assertEqual(len(data["qpoints"]), 91)
 
 
 class TestRunMatching(unittest.TestCase):
