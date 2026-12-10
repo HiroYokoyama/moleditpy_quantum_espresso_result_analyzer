@@ -44,13 +44,19 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
             "atoms": [],
             "coords": [],  # Angstrom
             "lattice": [],  # 3x3 cell, Angstrom
+            "alat_bohr": None,
+            "species": {},  # atom label -> element, from the pseudopotential table
             "isolated_molecule": False,
             "structures": [],  # every structure printed, first to last
             "scf_traces": [],
             "energies_ry": [],  # every converged ("!") total energy
             "final_energy_ry": None,
             "final_energy_ev": None,
+            "optimized_energy_ry": None,  # "Final energy" / "Final enthalpy"
+            "optimized_quantity": None,  # "energy" or "enthalpy"
+            "bfgs": None,  # {"scf_cycles", "steps"} when BFGS converged
             "fermi_energy_ev": None,
+            "fermi_energies_ev": None,  # [up, down] of a spin-polarized metal
             "homo_ev": None,
             "lumo_ev": None,
             "scan_steps": [],  # one per converged SCF: structure, energy (Eh), forces

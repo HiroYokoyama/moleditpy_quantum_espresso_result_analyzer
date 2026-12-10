@@ -2,6 +2,7 @@
 
 [![MoleditPy](https://img.shields.io/badge/MoleditPy->=5.0.0-3577F7)](https://github.com/HiroYokoyama/python_molecular_editor)
 [![GitHub tag](https://img.shields.io/github/v/tag/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer?label=version)](https://github.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/tags)
+[![GitHub Downloads](https://img.shields.io/github/downloads/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/total)](https://github.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/releases)
 
 **Under development.** A [MoleditPy](https://github.com/HiroYokoyama/python_molecular_editor)
 plugin that reads Quantum ESPRESSO `pw.x` output (`.out`, `.log`, `.pwo`) and

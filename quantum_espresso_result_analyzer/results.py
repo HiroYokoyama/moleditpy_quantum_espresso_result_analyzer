@@ -59,7 +59,8 @@ def dos_available(data):
     """Whether the eigenvalues come with one weight per k point of an SCF grid."""
     bands = data.get("bands")
     weights = data.get("kpoint_list") or []
-    if not bands or data.get("calculation") == "nscf/bands":
+    # A bands run's weights are only the path's spacing; an nscf grid's are real.
+    if not bands or data.get("calculation") == "bands":
         return False
     return all(
         len(per_k) == len(weights) for per_k in bands["eigenvalues"].values() if per_k

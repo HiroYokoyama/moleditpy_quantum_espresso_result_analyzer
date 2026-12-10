@@ -2,20 +2,19 @@
 
 import re
 
-#: Bohr radius in Angstrom, the value Quantum ESPRESSO itself uses (BOHR_RADIUS_ANGS).
-BOHR_TO_ANGSTROM = 0.52917720859
+from .constants import BOHR_TO_ANGSTROM
 
-_ALAT = re.compile(r"lattice parameter \(alat\)\s*=\s*([-\d.Ee+]+)\s*a\.u\.")
-_AXIS = re.compile(r"a\(([123])\) = \(\s*([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s*\)")
+_NUMBER = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
+_ALAT = re.compile(rf"lattice parameter \(alat\)\s*=\s*({_NUMBER})\s*a\.u\.")
+_AXIS = re.compile(rf"a\(([123])\) = \(\s*({_NUMBER})\s*({_NUMBER})\s*({_NUMBER})\s*\)")
 _TAU = re.compile(
-    r"^\s*\d+\s+(\S+)\s+tau\(\s*\d+\)\s*=\s*\(\s*([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)"
+    rf"^\s*\d+\s+(\S+)\s+tau\(\s*\d+\)\s*=\s*\(\s*({_NUMBER})\s*({_NUMBER})\s*({_NUMBER})"
 )
 _SPECIES = re.compile(r"^\s*(\S+)\s+[\d.]+\s+[\d.]+\s+([A-Z][a-z]?)\s*\(")
 _CELL_BLOCK = re.compile(
-    r"^CELL_PARAMETERS\s*\(\s*(alat\s*=\s*([-\d.]+)|bohr|angstrom)\s*\)"
+    rf"^CELL_PARAMETERS\s*\(\s*(alat\s*=\s*({_NUMBER})|bohr|angstrom)\s*\)"
 )
 _POS_BLOCK = re.compile(r"^ATOMIC_POSITIONS\s*\(\s*(crystal|angstrom|bohr|alat)\s*\)")
-_NUMBER = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
 _POS_ROW = re.compile(rf"^\s*(\S+)\s+({_NUMBER})\s+({_NUMBER})\s+({_NUMBER})")
 
 #: Extra room around a molecule that marks it as isolated in its cell, Angstrom.
@@ -58,7 +57,7 @@ class _StructureParsingMixin:
             if alat_bohr is None:
                 match = _ALAT.search(line)
                 if match:
-                    alat_bohr = float(match.group(1))
+                    alat_bohr = _float(match.group(1))
             if "atomic species   valence    mass" in line:
                 for row in lines[i + 1 :]:
                     match = _SPECIES.match(row)
@@ -70,7 +69,7 @@ class _StructureParsingMixin:
                     match = _AXIS.search(row)
                     if match:
                         axes[int(match.group(1))] = [
-                            float(v) for v in match.groups()[1:]
+                            _float(v) for v in match.groups()[1:]
                         ]
             if not start_labels and "positions (alat units)" in line:
                 start_line = i
@@ -79,7 +78,7 @@ class _StructureParsingMixin:
                     if not match:
                         break
                     start_labels.append(match.group(1))
-                    start_tau.append([float(v) for v in match.groups()[1:]])
+                    start_tau.append([_float(v) for v in match.groups()[1:]])
         if alat_bohr is None:
             return
         self.data["alat_bohr"] = alat_bohr
@@ -166,7 +165,7 @@ class _StructureParsingMixin:
     def _read_cell(rows, match):
         """Three lattice vectors in Angstrom from the rows after a CELL_PARAMETERS line."""
         if match.group(1).startswith("alat"):
-            scale = float(match.group(2)) * BOHR_TO_ANGSTROM
+            scale = _float(match.group(2)) * BOHR_TO_ANGSTROM
         elif match.group(1) == "bohr":
             scale = BOHR_TO_ANGSTROM
         else:
@@ -205,12 +204,50 @@ class _StructureParsingMixin:
 
 
 def is_isolated(coords, lattice):
-    """Whether the atoms sit in their cell as one molecule with vacuum around it."""
+    """Whether the atoms sit in their cell as one molecule with vacuum around it.
+
+    Along each cell vector the atoms' fractional coordinates leave a largest
+    empty interval (wrapping around, so a molecule cut by the cell boundary
+    counts as whole); times the spacing of the lattice planes it is the
+    vacuum between periodic images. Isolated when that is at least
+    _ISOLATION_MARGIN along all three, for any cell shape.
+    """
     if len(lattice) != 3 or not coords:
         return False
+    inverse = _inverse(lattice)
+    volume = abs(_det(lattice))
+    if inverse is None or volume < 1e-9:
+        return False
+    fractions = [_matmul_row(c, inverse) for c in coords]
     for axis in range(3):
-        extent = max(c[axis] for c in coords) - min(c[axis] for c in coords)
-        length = sum(v * v for v in lattice[axis]) ** 0.5
-        if length < extent + _ISOLATION_MARGIN:
+        j, k = (axis + 1) % 3, (axis + 2) % 3
+        cross = _cross(lattice[j], lattice[k])
+        spacing = volume / sum(v * v for v in cross) ** 0.5
+        values = sorted(f[axis] % 1.0 for f in fractions)
+        gaps = [b - a for a, b in zip(values, values[1:])]
+        gaps.append(values[0] + 1.0 - values[-1])
+        if max(gaps) * spacing < _ISOLATION_MARGIN:
             return False
     return True
+
+
+def _cross(a, b):
+    return [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+
+
+def _det(m):
+    return sum(m[0][i] * _cross(m[1], m[2])[i] for i in range(3))
+
+
+def _inverse(m):
+    """Inverse of a 3x3 matrix of row vectors, so that frac = cart @ inverse; None if singular."""
+    det = _det(m)
+    if abs(det) < 1e-12:
+        return None
+    # Columns of the inverse are the reciprocal vectors (b x c, c x a, a x b) / det.
+    cols = [_cross(m[1], m[2]), _cross(m[2], m[0]), _cross(m[0], m[1])]
+    return [[cols[c][r] / det for c in range(3)] for r in range(3)]

@@ -18,6 +18,8 @@ import math
 import os
 import re
 
+from .constants import BOHR_TO_ANGSTROM
+
 GAMMA = "Γ"
 
 #: Standard names in cartesian coordinates (2pi/a). Setyawan and Curtarolo,
@@ -78,7 +80,7 @@ def axes_in_alat(data):
     alat_bohr = data.get("alat_bohr")
     if len(lattice) != 3 or not alat_bohr:
         return None
-    alat = alat_bohr * 0.529177210903
+    alat = alat_bohr * BOHR_TO_ANGSTROM
     return [[v / alat for v in row] for row in lattice]
 
 

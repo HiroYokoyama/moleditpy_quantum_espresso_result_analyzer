@@ -39,7 +39,9 @@ _SITE_MOMENT = re.compile(
     rf"atom\s+(\d+)\s+\(R=\s*{_NUM}\)\s+charge=\s*({_NUM})\s+magn=\s*({_NUM})"
 )
 _KPOINT = re.compile(r"^\s*k =\s*(.*?)\s*\(\s*\d+ PWs\)\s+bands \(ev\):")
-_FLOAT = re.compile(r"-?\d+\.\d+")
+#: Eigenvalues are printed 8f9.4: neighbours can touch ("-10.1234-9.8765"), and a
+#: value too wide for its field is a run of asterisks, which must keep its place.
+_FLOAT = re.compile(r"\*{3,}|[-+]?\d*\.\d+(?:[EeDd][-+]?\d+)?")
 _WALL = re.compile(r"^\s*PWSCF\s+:\s+(.*?)\s+CPU\s+(.*?)\s+WALL")
 _PROCS = re.compile(r"running on\s+(\d+) processors")
 _KLIST = re.compile(
@@ -70,6 +72,11 @@ _NOT_TERMS = ("estimated scf accuracy", "total energy", "Harris-Foulkes estimate
 
 def _f(text):
     return float(text.replace("D", "E").replace("d", "e"))
+
+
+def _value(text):
+    """A number of the eigenvalue listing; NaN for one that overflowed its field."""
+    return math.nan if text.startswith("*") else _f(text)
 
 
 def cell_volume(lattice):
@@ -389,7 +396,7 @@ class _StepsParsingMixin:
                 channel = "down"
             elif _KPOINT.match(line):
                 coords = [
-                    float(v) for v in _FLOAT.findall(_KPOINT.match(line).group(1))
+                    _value(v) for v in _FLOAT.findall(_KPOINT.match(line).group(1))
                 ]
                 values = []
                 j = i + 1
@@ -403,7 +410,10 @@ class _StepsParsingMixin:
                     numbers = _FLOAT.findall(row)
                     if not numbers or "occupation" in row or "=" in row:
                         break
-                    values.extend(float(v) for v in numbers)
+                    for v in numbers:
+                        # One field per 9 characters of asterisks.
+                        count = max(1, len(v) // 9) if v.startswith("*") else 1
+                        values.extend([_value(v)] * count)
                     j += 1
                 if len(coords) == 3 and values:
                     kpoints[channel].append(coords)

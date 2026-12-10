@@ -5,6 +5,7 @@ Ionic steps, forces, stress, energy terms, run settings, magnetization and
 eigenvalues, checked against the pw.x 7.4.1 samples.
 """
 
+import importlib
 import math
 import os
 import sys
@@ -156,7 +157,7 @@ class TestSettingsAndMagnetization(unittest.TestCase):
 class TestBands(unittest.TestCase):
     def test_band_path(self):
         d = parsed("si_bands.out")
-        self.assertEqual(d["calculation"], "nscf/bands")
+        self.assertEqual(d["calculation"], "bands")
         bands = d["bands"]
         self.assertEqual(len(bands["kpoints"]), 26)
         self.assertEqual(bands["kpoints"][0], [0.5, 0.5, 0.5])
@@ -252,3 +253,91 @@ class TestRunDetails(unittest.TestCase):
 
     def test_failed_run_has_no_timing(self):
         self.assertEqual(parsed("si_error.out")["timing"], [])
+
+
+STRUCT = sys.modules[P.__package__ + ".parser_structure"]
+RESULTS = importlib.import_module(P.__package__ + ".results")
+
+
+class TestReviewFixes(unittest.TestCase):
+    """Findings of an outside review of the parser."""
+
+    def test_every_key_exists_before_parsing(self):
+        keys = set(P.QEParser().data)
+        for name in (
+            "si_scf.out",
+            "fe_scf.out",
+            "si_vcrelax.out",
+            "si_md.out",
+            "si_error.out",
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(set(parsed(name)), keys)
+        self.assertIsNone(parsed("si_scf.out")["fermi_energies_ev"])
+        # One Fermi level per spin only with a fixed tot_magnetization.
+        parser = P.QEParser()
+        parser.load_from_memory(
+            "     the spin up/dw Fermi energies are    13.1000   13.5000 ev\n", "x.out"
+        )
+        self.assertEqual(parser.data["fermi_energies_ev"], [13.1, 13.5])
+        self.assertIsNone(parser.data["fermi_energy_ev"])
+
+    def test_nscf_and_bands_told_apart(self):
+        self.assertEqual(parsed("si_bands.out")["calculation"], "bands")
+        nscf = parsed(os.path.join("postproc", "si_pdos_nscf.out"))
+        self.assertEqual(nscf["calculation"], "nscf")
+        # An nscf grid has real k-point weights, so the DOS is available.
+        self.assertTrue(RESULTS.dos_available(nscf))
+        self.assertFalse(RESULTS.dos_available(parsed("si_bands.out")))
+        self.assertEqual(
+            parsed(os.path.join("postproc", "si_eps_nscf.out"))["calculation"], "nscf"
+        )
+
+    def test_eigenvalues_touching_overflowing_and_exponent(self):
+        parser = P.QEParser()
+        text = "\n".join(
+            [
+                "     End of band structure calculation",
+                "",
+                "          k = 0.0000 0.0000 0.0000 (  100 PWs)   bands (ev):",
+                "",
+                "  -100.1234-99.8765*********   1.0E+00   2.5000",
+                "",
+                "     Writing all to output data dir",
+            ]
+        )
+        parser.load_from_memory(text, "x.out")
+        values = parser.data["bands"]["eigenvalues"]["none"][0]
+        self.assertEqual(len(values), 5)
+        self.assertEqual(values[:2], [-100.1234, -99.8765])
+        self.assertTrue(math.isnan(values[2]))
+        self.assertEqual(values[3:], [1.0, 2.5])
+
+    def test_isolation_in_a_sheared_cell(self):
+        # A strongly sheared cell: b leans over a, so the Cartesian x extent
+        # says nothing about the vacuum between images along a.
+        lattice = [[10.0, 0.0, 0.0], [9.0, 10.0, 0.0], [0.0, 0.0, 10.0]]
+        molecule = [[0.0, 0.0, 0.0], [1.1, 0.0, 0.0], [5.5, 4.0, 0.0]]
+        # Measured between lattice planes, several Angstrom of vacuum remain
+        # along every vector: isolated.
+        self.assertTrue(STRUCT.is_isolated(molecule, lattice))
+        # A chain running along a, its atoms 2 A apart: never isolated.
+        chain = [[2.0 * i, 0.0, 0.0] for i in range(5)]
+        self.assertFalse(STRUCT.is_isolated(chain, lattice))
+        # The old rule's failure: every vector is 10 A or longer, so comparing
+        # lengths called a lone atom isolated, but the planes along a are only
+        # 1 A apart: there is no vacuum.
+        thin = [[10.0, 0.0, 0.0], [9.95, 1.0, 0.0], [0.0, 0.0, 10.0]]
+        self.assertFalse(STRUCT.is_isolated([[0.0, 0.0, 0.0]], thin))
+
+    def test_isolated_molecule_cut_by_the_cell_boundary(self):
+        lattice = [[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 10.0]]
+        # N2 straddling x = 0: one atom at 9.45, its partner at 0.0 (wrapped).
+        n2 = [[9.45, 5.0, 5.0], [0.0, 5.0, 5.0]]
+        self.assertTrue(STRUCT.is_isolated(n2, lattice))
+        self.assertTrue(parsed("n2_relax.out")["isolated_molecule"])
+        self.assertFalse(parsed("si_scf.out")["isolated_molecule"])
+
+
+if __name__ == "__main__":
+    unittest.main()

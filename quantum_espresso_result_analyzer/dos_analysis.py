@@ -51,6 +51,7 @@ def energy_grid(data, sigma, points=1200):
         for per_k in data["bands"]["eigenvalues"].values()
         for row in per_k
         for e in row
+        if math.isfinite(e)  # an eigenvalue that overflowed its field is NaN
     ]
     low, high = min(values) - 5 * sigma, max(values) + 5 * sigma
     step = (high - low) / (points - 1)
@@ -70,13 +71,17 @@ def gaussian_dos(data, energies, sigma):
             total = np.zeros(len(energies))
             # One k point at a time keeps memory at (grid points x bands).
             for wk, row in zip(weights, per_k):
-                u = (grid - np.asarray(row, dtype=float)[None, :]) / sigma
+                levels = np.asarray(row, dtype=float)
+                levels = levels[np.isfinite(levels)]
+                u = (grid - levels[None, :]) / sigma
                 total += wk * norm * np.exp(-0.5 * u * u).sum(axis=1)
             out[channel] = [float(v) for v in total]
             continue
         dos = [0.0] * len(energies)
         for wk, row in zip(weights, per_k):
             for e in row:
+                if not math.isfinite(e):
+                    continue
                 for i, x in enumerate(energies):
                     u = (x - e) / sigma
                     if abs(u) < 6:
@@ -180,7 +185,7 @@ class DOSDialog(QDialog):
             self.ax.legend(loc="best", fontsize=9)
         self.ax.set_xlabel("E - E_ref (eV)" if shift else "Energy (eV)")
         self.ax.set_ylabel("DOS (states/eV/cell)")
-        self.ax.set_title("Density of States (from the SCF eigenvalues)")
+        self.ax.set_title("Density of States (from pw.x's eigenvalues)")
         self.ax.grid(True, linestyle="--", alpha=0.4)
         self.figure.tight_layout()
         self.canvas.draw()

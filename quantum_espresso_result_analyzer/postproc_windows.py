@@ -44,6 +44,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import klabels, postproc
+from .arrow_style import ArrowStyle
 from .gif_export import HAS_PIL, Image, encode_frames_to_gif
 from .bands_analysis import path_distances, reference_level
 from .utils import get_default_export_path, notify
@@ -969,7 +970,9 @@ class ModesDialog(PlotDialog):
         self.chk_arrows.setChecked(True)
         self.chk_arrows.setToolTip("An arrow on each atom along its displacement")
         self.chk_arrows.toggled.connect(self.show_static)
-        row3d.addWidget(self.chk_arrows)
+        row_arrows = QHBoxLayout()
+        row_arrows.addWidget(self.chk_arrows)
+        row_arrows.addWidget(QLabel("Length:"))
         self.spin_arrow = QDoubleSpinBox()
         self.spin_arrow.setRange(0.2, 5.0)
         self.spin_arrow.setSingleStep(0.2)
@@ -978,7 +981,15 @@ class ModesDialog(PlotDialog):
             "Arrow length; the largest displacement gets 2 Å times this"
         )
         self.spin_arrow.valueChanged.connect(self.show_static)
-        row3d.addWidget(self.spin_arrow)
+        row_arrows.addWidget(self.spin_arrow)
+        self.arrow_style = ArrowStyle(
+            os.path.join(os.path.dirname(__file__), "settings.json"),
+            "mode_arrows",
+            "#33cc33",
+            self.show_static,
+        )
+        row_arrows.addWidget(self.arrow_style)
+        row_arrows.addStretch()
         row3d.addWidget(QLabel("Amplitude (Å):"))
         self.spin_amp = QDoubleSpinBox()
         self.spin_amp.setRange(0.05, 2.0)
@@ -995,6 +1006,7 @@ class ModesDialog(PlotDialog):
         row3d.addWidget(self.btn_gif)
         row3d.addStretch()
         self.layout_main.insertLayout(3, row3d)
+        self.layout_main.insertLayout(4, row_arrows)
         self.can_3d = bool(self.structure and self.structure.get("atoms")) and hasattr(
             parent, "load_structure_3d"
         )
@@ -1005,6 +1017,7 @@ class ModesDialog(PlotDialog):
             *self.cell_spins,
             self.chk_arrows,
             self.spin_arrow,
+            self.arrow_style,
             self.spin_amp,
             self.btn_play,
             self.btn_gif,
@@ -1245,9 +1258,11 @@ class ModesDialog(PlotDialog):
                     shaft_radius=0.03,
                     tip_radius=0.08,
                     tip_length=0.25,
+                    shaft_resolution=self.arrow_style.resolution(),
+                    tip_resolution=self.arrow_style.resolution(),
                 )
                 name = f"qe_mode_arrow_{i}"
-                plotter.add_mesh(arrow, color="#33cc33", name=name)
+                plotter.add_mesh(arrow, color=self.arrow_style.colour(), name=name)
                 self.arrow_names.append(name)
             plotter.render()
         # C++ library boundary: VTK/pyvista exceptions do not map to Python types
@@ -1260,8 +1275,9 @@ class ModesDialog(PlotDialog):
             for name in self.arrow_names:
                 try:
                     plotter.remove_actor(name)
-                except (RuntimeError, AttributeError, KeyError, ValueError):
-                    pass
+                except (RuntimeError, AttributeError, KeyError, ValueError) as e:
+                    # The view may already have dropped it (a redraw, a closed window).
+                    logging.debug("Removing mode arrow %s failed: %s", name, e)
         self.arrow_names = []
 
     def show_static(self, *_args):

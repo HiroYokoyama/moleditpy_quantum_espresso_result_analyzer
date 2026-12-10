@@ -2,25 +2,31 @@
 
 import re
 
+from .constants import RY_TO_EV
+
+_NUM = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
 _ITERATION = re.compile(r"^\s*iteration #\s*(\d+)")
-_TOTAL = re.compile(r"^\s*total energy\s+=\s+([-\d.]+)\s+Ry")
-_FINAL = re.compile(r"^!+\s+total energy\s+=\s+([-\d.]+)\s+Ry")
-_ACCURACY = re.compile(r"^\s*estimated scf accuracy\s+<\s+([-\d.Ee+]+)\s+Ry")
+_TOTAL = re.compile(rf"^\s*total energy\s+=\s+({_NUM})\s+Ry")
+_FINAL = re.compile(rf"^!+\s+total energy\s+=\s+({_NUM})\s+Ry")
+_ACCURACY = re.compile(rf"^\s*estimated scf accuracy\s+<\s+({_NUM})\s+Ry")
 _MAGNET = re.compile(
-    r"^\s*(total|absolute) magnetization\s+=\s+([-\d.Ee+]+)\s+Bohr mag/cell"
+    rf"^\s*(total|absolute) magnetization\s+=\s+({_NUM})\s+Bohr mag/cell"
 )
-_FERMI = re.compile(r"the Fermi energy is\s+([-\d.]+)\s+ev")
+_FERMI = re.compile(rf"the Fermi energy is\s+({_NUM})\s+ev")
 _FERMI_SPIN = re.compile(
-    r"the spin up/dw Fermi energies are\s+([-\d.]+)\s+([-\d.]+)\s+ev"
+    rf"the spin up/dw Fermi energies are\s+({_NUM})\s+({_NUM})\s+ev"
 )
-_HOMO = re.compile(r"highest occupied level \(ev\):\s+([-\d.]+)")
+_HOMO = re.compile(rf"highest occupied level \(ev\):\s+({_NUM})")
 _HOMO_LUMO = re.compile(
-    r"highest occupied, lowest unoccupied level \(ev\):\s+([-\d.]+)\s+([-\d.]+)"
+    rf"highest occupied, lowest unoccupied level \(ev\):\s+({_NUM})\s+({_NUM})"
 )
-_OPT_FINAL = re.compile(r"^\s*Final (energy|enthalpy)\s+=\s+([-\d.]+)\s+Ry")
+_OPT_FINAL = re.compile(rf"^\s*Final (energy|enthalpy)\s+=\s+({_NUM})\s+Ry")
 _BFGS_DONE = re.compile(r"bfgs converged in\s+(\d+) scf cycles and\s+(\d+) bfgs steps")
 
-RY_TO_EV = 13.605693122990
+
+def _f(text):
+    """A Fortran number, D exponent included."""
+    return float(text.replace("D", "E").replace("d", "e"))
 
 
 class _ElectronicParsingMixin:
@@ -46,13 +52,13 @@ class _ElectronicParsingMixin:
                 continue
             match = _TOTAL.match(line) or _FINAL.match(line)
             if match and last is not None:
-                last["energy"] = float(match.group(1))
+                last["energy"] = _f(match.group(1))
                 if _FINAL.match(line):
                     current["converged_energy"] = last["energy"]
                 continue
             match = _ACCURACY.match(line)
             if match and last is not None:
-                last["accuracy"] = float(match.group(1))
+                last["accuracy"] = _f(match.group(1))
                 continue
             match = _MAGNET.match(line)
             if match and last is not None:
@@ -61,7 +67,7 @@ class _ElectronicParsingMixin:
                     if match.group(1) == "total"
                     else "abs_magnetization"
                 )
-                last[key] = float(match.group(2))
+                last[key] = _f(match.group(2))
         for trace in traces:
             # The last iteration's energy is printed only once, as the "!" line.
             trace["iterations"] = [
@@ -75,23 +81,23 @@ class _ElectronicParsingMixin:
         for line in self.lines:
             match = _FINAL.match(line)
             if match:
-                finals.append(float(match.group(1)))
+                finals.append(_f(match.group(1)))
                 continue
             match = _FERMI.search(line)
             if match:
-                fermi = float(match.group(1))
+                fermi = _f(match.group(1))
                 continue
             match = _FERMI_SPIN.search(line)
             if match:
-                fermi = (float(match.group(1)), float(match.group(2)))
+                fermi = (_f(match.group(1)), _f(match.group(2)))
                 continue
             match = _HOMO_LUMO.search(line)
             if match:
-                homo, lumo = float(match.group(1)), float(match.group(2))
+                homo, lumo = _f(match.group(1)), _f(match.group(2))
                 continue
             match = _HOMO.search(line)
             if match:
-                homo, lumo = float(match.group(1)), None
+                homo, lumo = _f(match.group(1)), None
         self.data["energies_ry"] = finals
         self.data["final_energy_ry"] = finals[-1] if finals else None
         self.data["final_energy_ev"] = finals[-1] * RY_TO_EV if finals else None
@@ -101,13 +107,11 @@ class _ElectronicParsingMixin:
             self.data["fermi_energy_ev"] = fermi
         self.data["homo_ev"] = homo
         self.data["lumo_ev"] = lumo
-        self.data["optimized_energy_ry"] = None
-        self.data["optimized_quantity"] = None
         for line in self.lines:
             match = _OPT_FINAL.match(line)
             if match:
                 self.data["optimized_quantity"] = match.group(1)
-                self.data["optimized_energy_ry"] = float(match.group(2))
+                self.data["optimized_energy_ry"] = _f(match.group(2))
         match = _BFGS_DONE.search(self.raw_content)
         if match:
             self.data["bfgs"] = {
@@ -124,7 +128,11 @@ class _ElectronicParsingMixin:
         elif "Geometry Optimization" in text or "Begin final coordinates" in text:
             kind = "vc-relax" if cell_moves else "relax"
         elif "Band Structure Calculation" in text:
-            kind = "nscf/bands"
+            # Both print this section; only nscf goes on to report the Fermi
+            # level or the highest occupied level after it.
+            tail = text.split("End of band structure calculation")[-1]
+            levels = ("the Fermi energ", "highest occupied")
+            kind = "nscf" if any(level in tail for level in levels) else "bands"
         elif "Self-consistent Calculation" in text:
             kind = "scf"
         else:

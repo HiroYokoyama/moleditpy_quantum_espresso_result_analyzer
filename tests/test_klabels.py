@@ -4,17 +4,24 @@ import importlib.util
 import os
 import sys
 import tempfile
+import types
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from _parser_loader import load_standalone_parser  # noqa: E402
 
+# A throwaway package over the source directory, so klabels' relative import
+# of the constants resolves without running the package __init__ (Qt).
+_pkg = types.ModuleType("qe_klabels_pkg")
+_pkg.__path__ = [os.path.join(HERE, "..", "quantum_espresso_result_analyzer")]
+sys.modules["qe_klabels_pkg"] = _pkg
 _spec = importlib.util.spec_from_file_location(
-    "qe_klabels",
+    "qe_klabels_pkg.klabels",
     os.path.join(HERE, "..", "quantum_espresso_result_analyzer", "klabels.py"),
 )
 K = importlib.util.module_from_spec(_spec)
+sys.modules["qe_klabels_pkg.klabels"] = K
 _spec.loader.exec_module(K)
 
 P = load_standalone_parser("qe_klabels_parser")
@@ -144,16 +151,24 @@ class TestVertexLabels(unittest.TestCase):
         self.assertEqual(self.vertices, [0, 10, 20, 25])
         self.assertEqual(K.bravais_index(self.data), 2)
         labels = K.vertex_labels(
-            self.kp, self.vertices, "names", None,
-            K.bravais_index(self.data), K.axes_in_alat(self.data),
+            self.kp,
+            self.vertices,
+            "names",
+            None,
+            K.bravais_index(self.data),
+            K.axes_in_alat(self.data),
         )
         self.assertEqual(labels, {0: "L", 10: K.GAMMA, 20: "X", 25: "W"})
 
     def test_input_names_win_and_modes(self):
         ibrav, axes = K.bravais_index(self.data), K.axes_in_alat(self.data)
-        labels = K.vertex_labels(self.kp, self.vertices, "names", {20: "Xp"}, ibrav, axes)
+        labels = K.vertex_labels(
+            self.kp, self.vertices, "names", {20: "Xp"}, ibrav, axes
+        )
         self.assertEqual(labels[20], "Xp")
-        coords = K.vertex_labels(self.kp, self.vertices, "coordinates", None, ibrav, axes)
+        coords = K.vertex_labels(
+            self.kp, self.vertices, "coordinates", None, ibrav, axes
+        )
         self.assertEqual(coords[0], "(0.5, 0.5, 0.5)")
         self.assertEqual(K.vertex_labels(self.kp, self.vertices, "none"), {})
         unknown = K.vertex_labels(self.kp, self.vertices, "names", None, 0, axes)

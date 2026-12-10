@@ -26,10 +26,10 @@ import os
 import re
 
 from . import klabels
+from .constants import BOHR_TO_ANGSTROM
 
 CM1_PER_THZ = 33.35641
 MEV_PER_CM1 = 0.12398419843
-BOHR_ANGSTROM = 0.529177210903
 
 _MAX_BYTES = 200_000_000
 _FLOAT = r"[-+]?\d*\.\d+(?:[EeDd][-+]?\d+)?|[-+]?\d+"
@@ -708,7 +708,7 @@ def read_structure_header(lines, start=0):
     head = _floats(lines[i])
     ntyp, nat, ibrav = int(head[0]), int(head[1]), int(head[2])
     celldm = head[3:9]
-    alat = celldm[0] * BOHR_ANGSTROM
+    alat = celldm[0] * BOHR_TO_ANGSTROM
     i += 1
     if ibrav == 0:
         while i < len(lines) and _floats(lines[i]) is None:

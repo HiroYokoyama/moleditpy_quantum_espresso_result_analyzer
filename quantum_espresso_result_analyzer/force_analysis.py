@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from .loading import load_qe_parser
+from .arrow_style import ArrowStyle
 from .settings import load_section, save_section
 from .utils import attach_cell_to, draw_cell_box
 
@@ -448,6 +449,14 @@ class ForceViewerDialog(QDialog):
         row1.addStretch()
 
         view_layout.addLayout(row1)
+        self.load_settings()  # the saved colour seeds the arrow style
+        self.arrow_style = ArrowStyle(
+            self.settings_file, "force_arrows", self.force_color, self.update_vectors
+        )
+        row2 = QHBoxLayout()
+        row2.addWidget(self.arrow_style)
+        row2.addStretch()
+        view_layout.addLayout(row2)
         main_layout.addWidget(view_group)
 
         # Force and Gradient Table
@@ -496,8 +505,6 @@ class ForceViewerDialog(QDialog):
 
         # Initialize
         self.populate_force_table()
-
-        self.load_settings()
 
         # Vector visualization is OFF by default as per user request
         self.btn_visualize.setChecked(False)
@@ -1094,12 +1101,12 @@ class ForceViewerDialog(QDialog):
                     start=current_coords[atom_idx],
                     direction=direction,
                     scale=scaled_mag,
-                    shaft_resolution=20,
-                    tip_resolution=20,
+                    shaft_resolution=self.arrow_style.resolution(),
+                    tip_resolution=self.arrow_style.resolution(),
                 )
 
                 actor = mw.plotter.add_mesh(
-                    arrow, color=self.force_color, name=f"force_{atom_idx}"
+                    arrow, color=self.arrow_style.colour(), name=f"force_{atom_idx}"
                 )
                 self.actors.append(actor)
 
@@ -1172,7 +1179,7 @@ class ForceViewerDialog(QDialog):
         force_settings = {
             # "scale": self.spin_scale.value(), # Do not save scale
             # "reverse_vector": self.chk_reverse.isChecked() if hasattr(self, 'chk_reverse') else True,
-            "force_color": self.force_color
+            "force_color": self.arrow_style.colour(),
         }
 
         save_section(self.settings_file, "force_settings", force_settings)

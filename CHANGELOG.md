@@ -4,6 +4,40 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 0.1.2 — 2026-12-11
+
+Fixes from an outside review of the pw.x parser, and arrow settings.
+
+- **nscf and bands runs are told apart.** Both were reported as
+  "nscf/bands". pw.x prints the same "Band Structure Calculation" section for
+  both, but only nscf then reports the Fermi level or the highest occupied
+  level, which now decides. An nscf run on a k grid has real k-point weights,
+  so the DOS window is now available for it; a bands run still opens the
+  Bands window on the path.
+- **Isolated molecule in a skewed cell.** Whether the atoms form one molecule
+  with vacuum around it was judged by comparing their Cartesian extent with
+  the length of each cell vector, which is wrong for strongly skewed
+  (triclinic) cells: long vectors with closely spaced lattice planes counted as
+  vacuum. The vacuum is now measured between lattice planes, from fractional
+  coordinates, and a molecule cut by the cell boundary counts as whole. The
+  judgement sets bond orders and the Forces window's view.
+- **Eigenvalues printed side by side or too wide.** pw.x prints eigenvalues
+  in fixed 9-character fields; a value too wide for its field (asterisks) was
+  skipped, shifting every later band at that k point by one. It now keeps its
+  place as a missing value, which the Bands window leaves as a gap and the DOS
+  ignores. Numbers with an exponent are read too.
+- Every result key exists from the start (`fermi_energies_ev`,
+  `optimized_energy_ry`, `optimized_quantity`, `bfgs`, `alat_bohr`, `species`
+  were added only by some runs).
+- Numbers throughout the pw.x parser are read with one pattern that accepts
+  signs, exponents and Fortran `D` exponents. The Bohr radius and the
+  Rydberg come from one place, with Quantum ESPRESSO's own values; the k-point
+  labels and the post-processing readers used a slightly different Bohr radius.
+- Forces and phonon-mode arrows: a colour button and a resolution setting
+  (sides of each arrow's shaft and tip), both saved for the next time. The
+  mode-arrow controls moved to a row of their own.
+- README: a download-count badge.
+
 ## 0.1.1 — 2026-12-11
 
 - Hub icons: Bands shows a band structure (a valence and a conduction band

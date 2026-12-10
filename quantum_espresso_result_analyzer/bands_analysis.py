@@ -91,7 +91,7 @@ class BandsDialog(QDialog):
         self.input_path, self.input_labels = self._find_input_labels(output_path)
         self.setWindowTitle("Bands")
         self.resize(760, 560)
-        is_path = data.get("calculation") == "nscf/bands"
+        is_path = data.get("calculation") == "bands"
         self.reference, self.reference_name = reference_level(data)
 
         layout = QVBoxLayout(self)

@@ -22,9 +22,11 @@ try:
     import matplotlib  # noqa: F401
     import numpy as np
     from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor
     from PySide6.QtWidgets import (
         QApplication,
         QCheckBox,
+        QColorDialog,
         QComboBox,
         QDialog,
         QDoubleSpinBox,
@@ -41,6 +43,7 @@ except ImportError:
 
 sys.path.insert(0, REPO)
 from quantum_espresso_result_analyzer import postproc_windows as W  # noqa: E402
+from quantum_espresso_result_analyzer.settings import load_section  # noqa: E402
 
 ERRORS = []
 CURRENT = [""]
@@ -55,9 +58,11 @@ class Plotter:
 
     def __init__(self):
         self.actors = {}
+        self.colours = {}
 
-    def add_mesh(self, mesh, name=None, **_kwargs):
+    def add_mesh(self, mesh, name=None, **kwargs):
         self.actors[name] = mesh
+        self.colours[name] = kwargs.get("color")
 
     def remove_actor(self, name):
         self.actors.pop(name, None)
@@ -125,6 +130,22 @@ def drive(app, dlg):
         for i in range(w.count()):
             w.setCurrentIndex(i)
             pump()
+    if hasattr(dlg, "arrow_style") and dlg.can_3d:
+        # A chosen colour reaches the arrows and is saved for next time.
+        dlg.chk_arrows.setChecked(True)
+        QColorDialog.getColor = staticmethod(lambda *a, **k: QColor("#ff0000"))
+        dlg.arrow_style.pick_colour()
+        plotter = dlg.hub.context.plotter
+        drawn = [plotter.colours[n] for n in dlg.arrow_names]
+        if not drawn or any(c != "#ff0000" for c in drawn):
+            ERRORS.append(
+                f"{CURRENT[0]}: arrows drawn in {set(drawn)}, not the chosen colour"
+            )
+        saved = load_section(
+            os.path.join(os.path.dirname(W.__file__), "settings.json"), "mode_arrows"
+        )
+        if saved.get("colour") != "#ff0000":
+            ERRORS.append(f"{CURRENT[0]}: arrow colour not saved: {saved}")
     if hasattr(dlg, "save_gif") and dlg.can_3d:
         dlg.btn_play.setChecked(True)
         for _ in range(20):
@@ -140,6 +161,9 @@ def main():
     sys.excepthook = _hook
     app = QApplication.instance() or QApplication([])
     out = tempfile.mkdtemp()
+    # Saved choices (arrow colour, resolution) go beside the module: keep them
+    # out of the source tree.
+    W.__file__ = os.path.join(out, "postproc_windows.py")
     QMessageBox.warning = staticmethod(
         lambda *a, **k: ERRORS.append(
             f"{CURRENT[0]}: warning {a[2] if len(a) > 2 else ''}"
