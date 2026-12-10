@@ -279,6 +279,54 @@ class TestModesAlongThePath(unittest.TestCase):
             self.assertEqual(len(data["qpoints"]), 91)
 
 
+class TestModeEdgeCases(unittest.TestCase):
+    def test_cut_short_vector_keeps_every_atom(self):
+        dyn = P.read_dyn(path("sic.dynG"))
+        mode = dict(dyn["modes"][3], vector=dyn["modes"][3]["vector"][:1])
+        elements, coords, _lattice = P.mode_frame(dyn, mode, dyn["q"], 0.0, 0.3)
+        self.assertEqual(elements, ["Si", "C"])
+        self.assertEqual(len(coords), 2)
+
+    def test_lattices_beyond_cubic(self):
+        hexagonal = P.cubic_axes(4, [1.0, 0.0, 1.6, 0.0, 0.0, 0.0])
+        self.assertAlmostEqual(hexagonal[1][1], 3**0.5 / 2)
+        self.assertAlmostEqual(hexagonal[2][2], 1.6)
+        self.assertEqual(P.cubic_axes(8, [1.0, 1.2, 1.5, 0, 0, 0])[1][1], 1.2)
+        # Trigonal R: three vectors of length 1 at angle gamma.
+        cos_g = 0.3
+        axes = P.cubic_axes(5, [1.0, 0.0, 0.0, cos_g, 0.0, 0.0])
+        for a in axes:
+            self.assertAlmostEqual(sum(v * v for v in a), 1.0)
+        self.assertAlmostEqual(sum(x * y for x, y in zip(axes[0], axes[1])), cos_g)
+        self.assertIsNone(P.cubic_axes(14, [1.0, 1, 1, 0, 0, 0]))
+
+    def test_unreadable_basis_vectors(self):
+        lines = ["  1  2  0  10.0 0 0 0 0 0", "Basis vectors", "  1 0 0", "  0 x 1"]
+        with self.assertRaises(ValueError):
+            P.read_structure_header(lines)
+
+    def test_eigenvector_file_is_mass_weighted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("si.modes", "si444.fc"):
+                with (
+                    open(path(name), encoding="utf-8") as src,
+                    open(os.path.join(tmp, name), "w", encoding="utf-8") as dst,
+                ):
+                    dst.write(src.read())
+            os.replace(os.path.join(tmp, "si.modes"), os.path.join(tmp, "si.eig"))
+            with open(os.path.join(tmp, "m.in"), "w", encoding="utf-8") as f:
+                f.write("&input\n flfrc = 'si444.fc', fleig = 'si.eig'\n/\n")
+            self.assertEqual(P.detect_kind(os.path.join(tmp, "si.eig")), "modes")
+            data = P.read_modes_file(os.path.join(tmp, "si.eig"))
+        self.assertTrue(data["eigenvectors"])
+        plain = P.read_modes_file(path("si.modes"))
+        self.assertFalse(plain["eigenvectors"])
+        mass = data["structure"]["masses"][0]
+        a = plain["qpoints"][5]["modes"][2]["vector"][1][0]
+        b = data["qpoints"][5]["modes"][2]["vector"][1][0]
+        self.assertAlmostEqual(abs(b), abs(a) / mass**0.5)
+
+
 class TestRunMatching(unittest.TestCase):
     def test_prefix_of_each_file(self):
         for name, prefix in (

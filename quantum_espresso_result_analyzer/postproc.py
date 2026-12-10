@@ -12,7 +12,7 @@ dos.x              ``fildos`` (DOS, integrated DOS, E_F)       ``dos``
 bands.x            ``filband`` (+ ``.rap``), standard output   ``filband``
 matdyn.x           ``flfrq`` (frequencies along the q path)    ``freq``
 matdyn.x           ``fldos`` (phonon DOS, per atom)            ``phdos``
-matdyn.x           ``flvec`` (displacements at each q)         ``modes``
+matdyn.x           ``flvec`` / ``fleig`` (modes at each q)     ``modes``
 ph.x / dynmat.x    ``fildyn`` at Gamma, dynmat.x output        ``dyn``
 epsilon.x          ``epsr_*.dat``, ``epsi_*.dat``, ...         ``eps``
 =================  ==========================================  ============
@@ -42,7 +42,7 @@ KIND_TITLES = {
     "freq": "Phonon dispersion (matdyn.x)",
     "phdos": "Phonon DOS (matdyn.x)",
     "dyn": "Gamma-point modes, IR / Raman (ph.x, dynmat.x)",
-    "modes": "Phonon modes along the q path (matdyn.x flvec)",
+    "modes": "Phonon modes along the q path (matdyn.x flvec / fleig)",
     "eps": "Dielectric function (epsilon.x)",
 }
 
@@ -587,16 +587,26 @@ def matdyn_labels(freq_path, n_qpoints):
     return _qpath_labels(text, n_qpoints)
 
 
-def modes_labels(modes_path, n_qpoints):
-    """{q index: label} from the q path of the matdyn input that wrote *modes_path*."""
+def _matdyn_writer(modes_path):
+    """(matdyn input text, "flvec" or "fleig") of the run that wrote *modes_path*, or (None, None).
+
+    flvec holds displacements, fleig the eigenvectors of the dynamical matrix
+    (not divided by the square root of the mass); both are laid out alike.
+    """
     directory, name = os.path.split(modes_path)
     for text in _inputs(directory).values():
-        if (
-            "&input" in text.lower()
-            and (_namelist_value(text, "flvec") or "matdyn.modes") == name
-        ):
-            return _qpath_labels(text, n_qpoints)
-    return {}
+        if "&input" not in text.lower():
+            continue
+        for key, default in (("flvec", "matdyn.modes"), ("fleig", "matdyn.eig")):
+            if (_namelist_value(text, key) or default) == name:
+                return text, key
+    return None, None
+
+
+def modes_labels(modes_path, n_qpoints):
+    """{q index: label} from the q path of the matdyn input that wrote *modes_path*."""
+    text, _key = _matdyn_writer(modes_path)
+    return _qpath_labels(text, n_qpoints) if text else {}
 
 
 def read_fc_header(path):
@@ -609,14 +619,38 @@ def read_fc_header(path):
 
 
 def cubic_axes(ibrav, celldm):
-    """Real-space axes (rows) in units of alat for ibrav 1-3, else None."""
-    del celldm  # the cubic lattices need only alat, the unit itself
+    """Real-space axes (rows) in units of alat for ibrav 1-8, else None.
+
+    pw.x's conventions (its latgen): celldm(2) = b/a, celldm(3) = c/a and
+    celldm(4) = cos(gamma) of the trigonal cell. Named for the cubic lattices
+    the k-point names use; the others serve the 3D view of phonon modes.
+    """
     if ibrav == 1:
         return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
     if ibrav == 2:
         return [[-0.5, 0.0, 0.5], [0.0, 0.5, 0.5], [-0.5, 0.5, 0.0]]
     if ibrav == 3:
         return [[0.5, 0.5, 0.5], [-0.5, 0.5, 0.5], [-0.5, -0.5, 0.5]]
+    if len(celldm) < 4:
+        return None
+    b_a, c_a, cos_g = celldm[1], celldm[2], celldm[3]
+    if ibrav == 4:
+        return [[1.0, 0.0, 0.0], [-0.5, math.sqrt(3.0) / 2.0, 0.0], [0.0, 0.0, c_a]]
+    if ibrav == 5 and -0.5 < cos_g < 1.0:
+        tx = math.sqrt((1.0 - cos_g) / 2.0)
+        ty = math.sqrt((1.0 - cos_g) / 6.0)
+        tz = math.sqrt((1.0 + 2.0 * cos_g) / 3.0)
+        return [[tx, -ty, tz], [0.0, 2.0 * ty, tz], [-tx, -ty, tz]]
+    if ibrav == 6:
+        return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, c_a]]
+    if ibrav == 7:
+        return [
+            [0.5, -0.5, c_a / 2.0],
+            [0.5, 0.5, c_a / 2.0],
+            [-0.5, -0.5, c_a / 2.0],
+        ]
+    if ibrav == 8:
+        return [[1.0, 0.0, 0.0], [0.0, b_a, 0.0], [0.0, 0.0, c_a]]
     return None
 
 
@@ -679,11 +713,15 @@ def read_structure_header(lines, start=0):
     if ibrav == 0:
         while i < len(lines) and _floats(lines[i]) is None:
             i += 1  # "Basis vectors"
-        axes = [_floats(lines[i + n]) for n in range(3)]
+        axes = [_floats(lines[i + n]) or [] for n in range(3) if i + n < len(lines)]
+        if len(axes) != 3 or any(len(row) != 3 for row in axes):
+            raise ValueError("Unreadable basis vectors")
         i += 3
     else:
         axes = cubic_axes(ibrav, celldm)
     species = {}
+    if i + ntyp + nat > len(lines):
+        raise ValueError("The structure header is cut short")
     for _n in range(ntyp):
         match = re.match(r"\s*(\d+)\s+'([^']*)'\s+(" + _FLOAT + ")", lines[i])
         if not match:
@@ -696,6 +734,8 @@ def read_structure_header(lines, start=0):
     atoms, masses = [], []
     for _n in range(nat):
         values = _floats(lines[i])
+        if not values or len(values) < 5 or int(values[1]) not in species:
+            raise ValueError("Unexpected atom line")
         name, mass = species[int(values[1])]
         atoms.append((name, [v * alat for v in values[2:5]]))
         masses.append(mass)
@@ -782,32 +822,42 @@ def read_dyn(path):
 
 
 def read_modes_file(path):
-    """matdyn.x's ``flvec`` file: {"qpoints": [{"q", "modes"}], "structure" or None}.
+    """matdyn.x's ``flvec`` or ``fleig`` file.
 
-    The structure comes from the force constants (``flfrc``) of the matdyn
-    input that wrote this file, when it is beside it.
+    Returns {"qpoints": [{"q", "modes"}], "structure" or None, "eigenvectors":
+    bool}. The structure comes from the force constants (``flfrc``) of the
+    matdyn input that wrote this file, when it is beside it. The vectors of
+    an ``fleig`` file are eigenvectors; with the masses of that structure
+    they are turned into displacements, as flvec holds them.
     """
     blocks = _mode_blocks(_read(path).splitlines())
     if not blocks:
         raise ValueError("No modes in this matdyn.x file")
-    return {"qpoints": blocks, "structure": modes_structure(path)}
+    structure, key = modes_structure(path)
+    eigen = key == "fleig"
+    if eigen and structure:
+        masses = structure["masses"]
+        for block in blocks:
+            for mode in block["modes"]:
+                mode["vector"] = [
+                    [c / math.sqrt(m) for c in d] if m > 0 else d
+                    for d, m in zip(mode["vector"], masses)
+                ]
+    return {"qpoints": blocks, "structure": structure, "eigenvectors": eigen}
 
 
 def modes_structure(path):
-    """The structure of the force constants behind a matdyn modes file, or None."""
-    directory, name = os.path.split(path)
-    for text in _inputs(directory).values():
-        if "&input" not in text.lower() or "flfrc" not in text.lower():
-            continue
-        if (_namelist_value(text, "flvec") or "matdyn.modes") != name:
-            continue
-        fc = os.path.join(directory, _namelist_value(text, "flfrc"))
-        try:
-            structure, _i = read_structure_header(_read(fc).splitlines())
-        except (OSError, ValueError, IndexError, KeyError):
-            return None
-        return structure
-    return None
+    """(structure of the force constants behind a matdyn modes file or None, "flvec"/"fleig"/None)."""
+    text, key = _matdyn_writer(path)
+    flfrc = _namelist_value(text, "flfrc") if text else None
+    if not flfrc:
+        return None, key
+    fc = os.path.join(os.path.dirname(path), flfrc)
+    try:
+        structure, _i = read_structure_header(_read(fc).splitlines())
+    except (OSError, ValueError, IndexError, KeyError):
+        return None, key
+    return structure, key
 
 
 def displacements(mode):
@@ -845,6 +895,8 @@ def mode_frame(structure, mode, q, phase, amplitude, repeats=(1, 1, 1)):
     if not structure["lattice"]:
         repeats = (1, 1, 1)
     shifts = displacements(mode)
+    # A cut-short vector leaves the remaining atoms at rest rather than dropping them.
+    shifts += [[0j, 0j, 0j]] * (len(structure["atoms"]) - len(shifts))
     alat = structure["alat"]
     elements, coords = [], []
     for t in supercell_translations(lattice, repeats):

@@ -631,8 +631,6 @@ class BandSymmetryDialog(PlotDialog):
             [("None", -1)] + [(f"Notation {i + 1}", i) for i in range(notations)],
             self.update_plot,
         )
-        if notations:
-            self.combo_notation.setCurrentIndex(1)
         self.chk_all = self.check(
             "At every k point", False, self.update_plot, enabled=bool(notations)
         )
@@ -646,6 +644,11 @@ class BandSymmetryDialog(PlotDialog):
         )
         self.controls.addStretch()
         self.ax = self.figure.add_subplot(111)
+        if notations:
+            # Signals blocked: update_plot below draws once everything exists.
+            self.combo_notation.blockSignals(True)
+            self.combo_notation.setCurrentIndex(1)
+            self.combo_notation.blockSignals(False)
         self.lbl_info.setText(
             f"{os.path.basename(filband)}: {len(self.bands['kpoints'])} k points, "
             f"{self.bands['nbnd']} bands"
@@ -877,6 +880,8 @@ class ModesDialog(PlotDialog):
             info = [f"{len(self.qpoints)} q points from {os.path.basename(path)}"]
             if self.structure is None:
                 info.append("no force-constant file of its matdyn input here, so no 3D")
+            elif data["eigenvectors"]:
+                info.append("eigenvectors (fleig) divided by √mass into displacements")
         else:
             dyn_path, dynmat_path = postproc.dyn_companion(path)
             dyn = postproc.read_dyn(dyn_path) if dyn_path else None
