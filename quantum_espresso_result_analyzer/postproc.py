@@ -1,0 +1,919 @@
+"""Readers for the files Quantum ESPRESSO's post-processing programs write.
+
+pw.x output holds no projections, phonons or optical constants; each comes
+from a program run after it, writing its own files:
+
+=================  ==========================================  ============
+program            file                                        kind
+=================  ==========================================  ============
+projwfc.x          ``prefix.pdos_tot`` + ``prefix.pdos_atm#..``  ``pdos``
+projwfc.x          its standard output (projections per band)  ``projwfc``
+dos.x              ``fildos`` (DOS, integrated DOS, E_F)       ``dos``
+bands.x            ``filband`` (+ ``.rap``), standard output   ``filband``
+matdyn.x           ``flfrq`` (frequencies along the q path)    ``freq``
+matdyn.x           ``fldos`` (phonon DOS, per atom)            ``phdos``
+ph.x / dynmat.x    ``fildyn`` at Gamma, dynmat.x output        ``dyn``
+epsilon.x          ``epsr_*.dat``, ``epsi_*.dat``, ...         ``eps``
+=================  ==========================================  ============
+
+Every function is pure: no Qt, no plotting, no numpy.
+"""
+
+import glob
+import math
+import os
+import re
+
+from . import klabels
+
+CM1_PER_THZ = 33.35641
+MEV_PER_CM1 = 0.12398419843
+BOHR_ANGSTROM = 0.529177210903
+
+_MAX_BYTES = 200_000_000
+_FLOAT = r"[-+]?\d*\.\d+(?:[EeDd][-+]?\d+)?|[-+]?\d+"
+
+KIND_TITLES = {
+    "pdos": "Projected DOS (projwfc.x)",
+    "projwfc": "Fat bands / projections (projwfc.x output)",
+    "dos": "DOS (dos.x)",
+    "filband": "Band symmetry (bands.x)",
+    "freq": "Phonon dispersion (matdyn.x)",
+    "phdos": "Phonon DOS (matdyn.x)",
+    "dyn": "Gamma-point modes, IR / Raman (ph.x, dynmat.x)",
+    "eps": "Dielectric function (epsilon.x)",
+}
+
+
+def _read(path):
+    if os.path.getsize(path) > _MAX_BYTES:
+        raise ValueError(f"{os.path.basename(path)} is too large to read")
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def _head(path, size=4096):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read(size)
+    except OSError:
+        return ""
+
+
+def _floats(line):
+    """The numbers on a line; Fortran D exponents read as E."""
+    out = []
+    for token in line.replace("D", "E").replace("d", "e").split():
+        try:
+            out.append(float(token))
+        except ValueError:
+            return None
+    return out
+
+
+def _program(head):
+    match = re.search(r"^\s*Program (\S+) v\.", head, re.MULTILINE)
+    return match.group(1).upper() if match else None
+
+
+# --------------------------------------------------------------------------
+# Detection
+
+
+def detect_kind(path):
+    """The kind of post-processing file at *path* (see the table), or None."""
+    name = os.path.basename(path)
+    if re.search(r"\.pdos_tot$", name) or re.search(r"\.pdos_atm#\d+\(", name):
+        return "pdos"
+    if re.match(r"(epsr|epsi|eels|ieps|epstot)_.+\.dat$", name):
+        return "eps"
+    head = _head(path)
+    program = _program(head)
+    if program == "PROJWFC":
+        return "projwfc"
+    if program == "BANDS":
+        return "filband"
+    if program == "DYNMAT":
+        return "dyn"
+    stripped = head.lstrip()
+    if stripped.startswith("Dynamical matrix file"):
+        return "dyn"
+    if stripped.startswith("#") and "Int dos" in head.splitlines()[0]:
+        return "dos"
+    if stripped.startswith("#") and "Frequency" in head.splitlines()[0]:
+        return "phdos"
+    if stripped.startswith("&plot") and not stripped.startswith("&plot_rap"):
+        return "freq" if _is_phonon_plot(path, head) else "filband"
+    return None
+
+
+def _is_phonon_plot(path, head):
+    """A ``&plot`` file of matdyn.x (cm^-1) rather than bands.x (eV)."""
+    name = os.path.basename(path).lower()
+    if "freq" in name or name.endswith(".modes"):
+        return True
+    if os.path.exists(path + ".rap") or "band" in name:
+        return False
+    values = [v for line in head.splitlines()[1:] for v in (_floats(line) or [])]
+    return bool(values) and max(abs(v) for v in values) > 100.0
+
+
+def find_files(directory):
+    """[(kind, path)] for the post-processing files in *directory*.
+
+    The projected DOS of one run is many files; only its ``pdos_tot`` is listed.
+    """
+    out = []
+    try:
+        names = sorted(os.listdir(directory))
+    except OSError:
+        return out
+    for name in names:
+        path = os.path.join(directory, name)
+        if not os.path.isfile(path) or name.endswith((".rap", ".gp", ".gnu", ".in")):
+            continue
+        if "pdos_atm#" in name:
+            continue
+        kind = detect_kind(path)
+        if kind == "eps" and not name.startswith("epsr_"):
+            continue  # one entry per epsilon.x run
+        if kind:
+            out.append((kind, path))
+    return out
+
+
+# --------------------------------------------------------------------------
+# Columns
+
+
+def read_columns(path):
+    """(header line, [row of floats]) of a whitespace table with '#' comments."""
+    header = ""
+    rows = []
+    for line in _read(path).splitlines():
+        text = line.strip()
+        if not text:
+            continue
+        if text.startswith("#"):
+            if not header:
+                header = text
+            continue
+        values = _floats(text)
+        if values:
+            rows.append(values)
+    return header, rows
+
+
+def _column(rows, i):
+    return [r[i] if i < len(r) else 0.0 for r in rows]
+
+
+# --------------------------------------------------------------------------
+# projwfc.x: projected DOS
+
+
+_ATM = re.compile(r"\.pdos_atm#(\d+)\(([^)]+)\)_wfc#(\d+)\(([a-z])(?:_j([\d.]+))?\)$")
+L_NAMES = {"s": 0, "p": 1, "d": 2, "f": 3}
+
+
+def pdos_prefix(path):
+    """``si`` for ``si.pdos_tot`` or ``si.pdos_atm#1(Si)_wfc#2(p)``."""
+    name = os.path.basename(path)
+    cut = name.find(".pdos_")
+    return os.path.join(os.path.dirname(path), name[:cut]) if cut >= 0 else None
+
+
+def read_pdos(path):
+    """The projected DOS of one projwfc.x run, from any of its files.
+
+    Returns {"energies", "spin": bool, "total": {channel: [..]},
+    "sum": {channel: [..]}, "projections": [{atom, element, wfc, l, j,
+    channel: [..]}]} with channels "none" or "up"/"down". "total" is the DOS,
+    "sum" the sum of the projections (it misses the spilling).
+    """
+    prefix = pdos_prefix(path)
+    if prefix is None:
+        raise ValueError("Not a projwfc.x PDOS file")
+    tot = prefix + ".pdos_tot"
+    if not os.path.isfile(tot):
+        raise ValueError(f"{os.path.basename(tot)} not found")
+    header, rows = read_columns(tot)
+    if not rows:
+        raise ValueError(f"{os.path.basename(tot)} holds no data")
+    spin = "dosup" in header
+    out = {"energies": _column(rows, 0), "spin": spin, "projections": []}
+    if spin:
+        out["total"] = {"up": _column(rows, 1), "down": _column(rows, 2)}
+        out["sum"] = {"up": _column(rows, 3), "down": _column(rows, 4)}
+    else:
+        out["total"] = {"none": _column(rows, 1)}
+        out["sum"] = {"none": _column(rows, 2)}
+    for atm in sorted(glob.glob(glob.escape(prefix) + ".pdos_atm#*")):
+        match = _ATM.search(os.path.basename(atm))
+        if not match:
+            continue
+        atom, element, wfc, l_name, j = match.groups()
+        _hdr, arows = read_columns(atm)
+        if len(arows) != len(rows):
+            continue
+        entry = {
+            "atom": int(atom),
+            "element": element.strip(),
+            "wfc": int(wfc),
+            "l": l_name,
+            "j": float(j) if j else None,
+        }
+        if spin:
+            entry["up"], entry["down"] = _column(arows, 1), _column(arows, 2)
+        else:
+            entry["none"] = _column(arows, 1)
+        out["projections"].append(entry)
+    out["projections"].sort(key=lambda p: (p["atom"], p["wfc"]))
+    return out
+
+
+def group_pdos(pdos, by):
+    """{label: {channel: [..]}} summed by "element", "atom", "element_l" or "atom_l"."""
+    groups = {}
+    channels = ("up", "down") if pdos["spin"] else ("none",)
+    for p in pdos["projections"]:
+        if by == "element":
+            label = p["element"]
+        elif by == "atom":
+            label = f"{p['element']}{p['atom']}"
+        elif by == "element_l":
+            label = f"{p['element']} {p['l']}"
+        else:
+            label = f"{p['element']}{p['atom']} {p['l']}"
+        if p["j"] is not None:
+            label += f" j={p['j']:g}"
+        target = groups.setdefault(
+            label, {c: [0.0] * len(pdos["energies"]) for c in channels}
+        )
+        for c in channels:
+            target[c] = [a + b for a, b in zip(target[c], p[c])]
+    return groups
+
+
+# --------------------------------------------------------------------------
+# dos.x
+
+
+def read_dosx(path):
+    """{"energies", "dos": {channel: [..]}, "integrated": [..], "fermi"} of dos.x."""
+    header, rows = read_columns(path)
+    if not rows:
+        raise ValueError(f"{os.path.basename(path)} holds no data")
+    match = re.search(r"EFermi\s*=\s*(" + _FLOAT + ")", header)
+    out = {
+        "energies": _column(rows, 0),
+        "fermi": float(match.group(1)) if match else None,
+    }
+    if "dosup" in header:
+        out["dos"] = {"up": _column(rows, 1), "down": _column(rows, 2)}
+        out["integrated"] = _column(rows, 3)
+    else:
+        out["dos"] = {"none": _column(rows, 1)}
+        out["integrated"] = _column(rows, 2)
+    return out
+
+
+# --------------------------------------------------------------------------
+# &plot files: bands.x filband and matdyn.x flfrq
+
+
+def read_plot_file(path):
+    """{"kpoints": [[x,y,z]], "values": [[per band]]} of a ``&plot`` file."""
+    lines = _read(path).splitlines()
+    head = next((l for l in lines if l.strip()), "")
+    match = re.search(r"nbnd\s*=\s*(\d+)\s*,\s*nks\s*=\s*(\d+)", head)
+    if not match:
+        raise ValueError(f"{os.path.basename(path)} has no &plot header")
+    nbnd, nks = int(match.group(1)), int(match.group(2))
+    numbers = []
+    for line in lines[lines.index(head) + 1 :]:
+        values = _floats(line)
+        if values is None:
+            break
+        numbers.append(values)
+    kpoints, values = [], []
+    i = 0
+    while len(kpoints) < nks and i < len(numbers):
+        kpoints.append(numbers[i][:3])
+        i += 1
+        row = []
+        while len(row) < nbnd and i < len(numbers):
+            row += numbers[i]
+            i += 1
+        values.append(row[:nbnd])
+    if not kpoints or len(values[-1]) < nbnd:
+        raise ValueError(f"{os.path.basename(path)} is incomplete")
+    return {"kpoints": kpoints, "values": values, "nbnd": nbnd}
+
+
+def read_rap(path):
+    """{"high_symmetry": [bool per k], "rap": [[int per band]]} of ``filband.rap``."""
+    lines = _read(path).splitlines()
+    head = next((l for l in lines if l.strip()), "")
+    match = re.search(r"nbnd_rap\s*=\s*(\d+)\s*,\s*nks_rap\s*=\s*(\d+)", head)
+    if not match:
+        raise ValueError("No &plot_rap header")
+    nbnd = int(match.group(1))
+    flags, raps = [], []
+    rows = iter(lines[lines.index(head) + 1 :])
+    for line in rows:
+        fields = line.split()
+        if not fields:
+            continue
+        flags.append(fields[-1].upper().startswith("T"))
+        rap = []
+        while len(rap) < nbnd:
+            try:
+                rap += [int(v) for v in next(rows).split()]
+            except (StopIteration, ValueError):
+                break
+        raps.append(rap)
+    return {"high_symmetry": flags, "rap": raps}
+
+
+_XK = re.compile(
+    r"xk=\(\s*(" + _FLOAT + r"),\s*(" + _FLOAT + r"),\s*(" + _FLOAT + r")\s*\)"
+)
+_SYM = re.compile(
+    r"e\(\s*(\d+)\s*-\s*(\d+)\)\s*=\s*(" + _FLOAT + r")\s*eV\s+(\d+)\s*-->\s*(.*)$"
+)
+
+
+def read_bands_symmetry(path):
+    """[{"k": [x,y,z], "group": str, "levels": [(first, last, E, names)]}] of bands.x.
+
+    One entry per k point bands.x printed, in order; *names* are the
+    notations bands.x gives for the representation (``A_1g G_1 G_1+``).
+    """
+    out = []
+    current = None
+    for line in _read(path).splitlines():
+        match = _XK.search(line)
+        if match:
+            current = {
+                "k": [float(v) for v in match.groups()],
+                "group": "",
+                "levels": [],
+            }
+            out.append(current)
+            continue
+        if current is None:
+            continue
+        if "Band symmetry" in line:
+            current["group"] = (
+                line.split("Band symmetry,", 1)[-1].split("point group")[0].strip()
+            )
+            continue
+        match = _SYM.search(line)
+        if match:
+            first, last, energy, _dim, names = match.groups()
+            current["levels"].append(
+                (int(first), int(last), float(energy), names.split())
+            )
+    return out
+
+
+def bands_companion(path):
+    """(filband path, bands.x output path) of a bands.x run, from either."""
+    directory = os.path.dirname(path)
+    if _program(_head(path)) == "BANDS":
+        stdout = path
+        match = re.search(r"filband\s*=\s*['\"]?([^'\"\s,]+)", _read(path))
+        candidates = [os.path.join(directory, match.group(1))] if match else []
+        candidates += [
+            p for k, p in find_files(directory) if k == "filband" and p != path
+        ]
+        filband = next(
+            (
+                c
+                for c in candidates
+                if os.path.isfile(c) and _head(c).lstrip().startswith("&plot")
+            ),
+            None,
+        )
+        return filband, stdout
+    stdout = None
+    for kind, candidate in find_files(directory):
+        if kind == "filband" and _program(_head(candidate)) == "BANDS":
+            stdout = candidate
+            break
+    return path, stdout
+
+
+# --------------------------------------------------------------------------
+# projwfc.x standard output: projections per band (fat bands), Lowdin charges
+
+
+_STATE = re.compile(
+    r"state #\s*(\d+):\s*atom\s+(\d+)\s*\(\s*(\S+?)\s*\)\s*,\s*wfc\s+(\d+)\s*\(l=\s*(\d+)"
+)
+_KLINE = re.compile(
+    r"^\s*k =\s+(" + _FLOAT + r")\s+(" + _FLOAT + r")\s+(" + _FLOAT + r")"
+)
+_ELINE = re.compile(r"==== e\(\s*(\d+)\)\s*=\s*(" + _FLOAT + r")\s*eV")
+_COMP = re.compile(r"(" + _FLOAT + r")\*\[#\s*(\d+)\]")
+
+
+def read_projwfc(path):
+    """The projections projwfc.x printed for each band.
+
+    Returns {"states": {n: (atom, element, wfc, l)}, "kpoints": [..],
+    "energies": [[per band]], "weights": [[{state: weight}]], "spin": bool,
+    "lowdin": [(atom, element, total, {orbital: charge})]}. pw.x lists the
+    k points of a spin-polarized run twice, up then down; *spin* says so and
+    each half is one channel.
+    """
+    text = _read(path)
+    states = {}
+    kpoints, energies, weights = [], [], []
+    lowdin = []
+    block = None
+    in_lowdin = False
+    for line in text.splitlines():
+        match = _STATE.search(line)
+        if match:
+            n, atom, element, wfc, l_value = match.groups()
+            states[int(n)] = (int(atom), element, int(wfc), int(l_value))
+            continue
+        match = _KLINE.match(line)
+        if match:
+            kpoints.append([float(v) for v in match.groups()])
+            energies.append([])
+            weights.append([])
+            block = None
+            continue
+        match = _ELINE.search(line)
+        if match and energies:
+            energies[-1].append(float(match.group(2)))
+            block = {}
+            weights[-1].append(block)
+            continue
+        if block is not None and ("psi =" in line or line.strip().startswith("+")):
+            for value, state in _COMP.findall(line):
+                block[int(state)] = block.get(int(state), 0.0) + float(value)
+            continue
+        if line.startswith("Lowdin Charges"):
+            in_lowdin, block = True, None
+            continue
+        if in_lowdin:
+            atom_match = re.search(
+                r"Atom #\s*(\d+): total charge =\s*(" + _FLOAT + ")", line
+            )
+            if atom_match:
+                atom, total = int(atom_match.group(1)), float(atom_match.group(2))
+                element = next((s[1] for s in states.values() if s[0] == atom), "")
+                if not lowdin or lowdin[-1][0] != atom:
+                    lowdin.append((atom, element, total, {}))
+                for orb, value in re.findall(
+                    r"(\w[\w-]*)\s*=\s*(" + _FLOAT + ")", line.split(":", 1)[1]
+                ):
+                    if orb != "charge":
+                        lowdin[-1][3][orb] = float(value)
+            elif "Spilling" in line:
+                in_lowdin = False
+    if not states or not kpoints:
+        raise ValueError("No projections found in this projwfc.x output")
+    n = len(kpoints)
+    spin = n % 2 == 0 and n > 0 and kpoints[: n // 2] == kpoints[n // 2 :]
+    return {
+        "states": states,
+        "kpoints": kpoints,
+        "energies": energies,
+        "weights": weights,
+        "spin": spin,
+        "lowdin": lowdin,
+    }
+
+
+def fat_weights(proj, by):
+    """{label: [[weight per band] per k]} summed by "element", "atom", "element_l", "atom_l"."""
+    l_names = "spdf"
+    labels = {}
+    for n, (atom, element, _wfc, l_value) in proj["states"].items():
+        l_name = l_names[l_value] if l_value < 4 else str(l_value)
+        labels[n] = {
+            "element": element,
+            "atom": f"{element}{atom}",
+            "element_l": f"{element} {l_name}",
+            "atom_l": f"{element}{atom} {l_name}",
+        }[by]
+    out = {}
+    for label in dict.fromkeys(labels.values()):
+        out[label] = [
+            [
+                sum(w for s, w in band.items() if labels.get(s) == label)
+                for band in per_k
+            ]
+            for per_k in proj["weights"]
+        ]
+    return out
+
+
+# --------------------------------------------------------------------------
+# matdyn.x
+
+
+def read_freq(path):
+    """{"qpoints", "frequencies": [[cm^-1 per branch]]} of matdyn's ``flfrq``."""
+    data = read_plot_file(path)
+    return {"qpoints": data["kpoints"], "frequencies": data["values"]}
+
+
+def read_phdos(path):
+    """{"frequencies", "dos", "partial": [per atom]} of matdyn's ``fldos`` (cm^-1)."""
+    _header, rows = read_columns(path)
+    if not rows:
+        raise ValueError(f"{os.path.basename(path)} holds no data")
+    width = min(len(r) for r in rows)
+    return {
+        "frequencies": _column(rows, 0),
+        "dos": _column(rows, 1),
+        "partial": [_column(rows, i) for i in range(2, width)],
+    }
+
+
+def convert_frequency(value_cm1, unit):
+    """cm^-1 to "cm-1", "THz" or "meV"."""
+    if unit == "THz":
+        return value_cm1 / CM1_PER_THZ
+    if unit == "meV":
+        return value_cm1 * MEV_PER_CM1
+    return value_cm1
+
+
+def _namelist_value(text, key):
+    match = re.search(r"\b" + key + r"\s*=\s*['\"]?([^'\"\s,/]+)", text, re.IGNORECASE)
+    return match.group(1) if match else None
+
+
+def matdyn_input_for(freq_path):
+    """(matdyn input path, its text) whose flfrq names *freq_path*, or (None, "")."""
+    directory = os.path.dirname(freq_path)
+    target = os.path.basename(freq_path)
+    for candidate in sorted(glob.glob(os.path.join(glob.escape(directory), "*"))):
+        if not os.path.isfile(candidate) or os.path.getsize(candidate) > 1_000_000:
+            continue
+        text = _head(candidate, 20000)
+        if "&input" not in text.lower() or "flfrq" not in text.lower():
+            continue
+        if _namelist_value(text, "flfrq") == target:
+            return candidate, text
+    return None, ""
+
+
+def matdyn_labels(freq_path, n_qpoints):
+    """{q index: label} from the comments of matdyn's q path (``q_in_band_form``)."""
+    _path, text = matdyn_input_for(freq_path)
+    if not text or not re.search(r"q_in_band_form\s*=\s*\.t", text, re.IGNORECASE):
+        return {}
+    lines = text.splitlines()
+    end = next((i for i, l in enumerate(lines) if l.strip() == "/"), None)
+    if end is None:
+        return {}
+    return klabels._labels_from_block(lines[end + 1 :], n_qpoints)  # pylint: disable=protected-access
+
+
+def read_fc_header(path):
+    """(ibrav, celldm list, nat) from a q2r.x force-constant or ph.x dyn file header."""
+    for line in _read(path).splitlines()[:6]:
+        values = _floats(line)
+        if values and len(values) == 9:
+            return int(values[2]), values[3:9], int(values[1])
+    raise ValueError("No ibrav/celldm header found")
+
+
+def cubic_axes(ibrav, celldm):
+    """Real-space axes (rows) in units of alat for ibrav 1-3, else None."""
+    del celldm  # the cubic lattices need only alat, the unit itself
+    if ibrav == 1:
+        return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    if ibrav == 2:
+        return [[-0.5, 0.0, 0.5], [0.0, 0.5, 0.5], [-0.5, 0.5, 0.0]]
+    if ibrav == 3:
+        return [[0.5, 0.5, 0.5], [-0.5, 0.5, 0.5], [-0.5, -0.5, 0.5]]
+    return None
+
+
+def matdyn_lattice(freq_path):
+    """(ibrav, axes in alat) from the force constants matdyn read, or (None, None)."""
+    _path, text = matdyn_input_for(freq_path)
+    flfrc = _namelist_value(text, "flfrc") if text else None
+    if not flfrc:
+        return None, None
+    fc = os.path.join(os.path.dirname(freq_path), flfrc)
+    try:
+        ibrav, celldm, _nat = read_fc_header(fc)
+    except (OSError, ValueError):
+        return None, None
+    return ibrav, cubic_axes(ibrav, celldm)
+
+
+def phdos_beside(freq_path):
+    """A matdyn phonon DOS file in the same directory, or None."""
+    for kind, path in find_files(os.path.dirname(freq_path)):
+        if kind == "phdos":
+            return path
+    return None
+
+
+# --------------------------------------------------------------------------
+# ph.x dyn file at Gamma, dynmat.x output
+
+
+_FREQ = re.compile(
+    r"freq \(\s*(\d+)\)\s*=\s*("
+    + _FLOAT
+    + r")\s*\[THz\]\s*=\s*("
+    + _FLOAT
+    + r")\s*\[cm-1\]"
+)
+AMU_RY = 911.444243096  # ph.x masses are in Rydberg atomic units
+
+
+def read_dyn(path):
+    """Structure and modes of a ph.x dynamical-matrix file (one q point).
+
+    Returns {"ibrav", "celldm", "lattice" (Angstrom rows or None), "species":
+    {type: (name, mass amu)}, "atoms": [(element, [x,y,z] Angstrom)], "q",
+    "modes": [{"index", "thz", "cm1", "vector": [[complex x,y,z] per atom]}],
+    "epsilon": 3x3 or None}. The vectors are the dynamical matrix's
+    eigenvectors; divide by sqrt(mass) for displacements.
+    """
+    lines = _read(path).splitlines()
+    if not lines or not lines[0].strip().startswith("Dynamical matrix file"):
+        raise ValueError("Not a ph.x dynamical-matrix file")
+    i = 1
+    while i < len(lines) and (_floats(lines[i]) is None or len(_floats(lines[i])) != 9):
+        i += 1
+    if i == len(lines):
+        raise ValueError("No header in the dynamical-matrix file")
+    head = _floats(lines[i])
+    ntyp, nat, ibrav = int(head[0]), int(head[1]), int(head[2])
+    celldm = head[3:9]
+    alat = celldm[0] * BOHR_ANGSTROM
+    i += 1
+    axes = None
+    if ibrav == 0:
+        while i < len(lines) and "Basis vectors" not in lines[i]:
+            i += 1
+        axes = [_floats(lines[i + 1 + n]) for n in range(3)]
+        i += 4
+    else:
+        axes = cubic_axes(ibrav, celldm)
+    species = {}
+    for _n in range(ntyp):
+        match = re.match(r"\s*(\d+)\s+'([^']*)'\s+(" + _FLOAT + ")", lines[i])
+        if not match:
+            raise ValueError("Unexpected species line in the dynamical-matrix file")
+        species[int(match.group(1))] = (
+            match.group(2).strip(),
+            float(match.group(3).replace("D", "E")) / AMU_RY,
+        )
+        i += 1
+    atoms = []
+    types = []
+    for _n in range(nat):
+        values = _floats(lines[i])
+        types.append(int(values[1]))
+        atoms.append((species[int(values[1])][0], [v * alat for v in values[2:5]]))
+        i += 1
+    q = None
+    modes = []
+    epsilon = None
+    text = lines[i:]
+    for n, line in enumerate(text):
+        if q is None and line.strip().startswith("q = ("):
+            q = [float(v) for v in re.findall(_FLOAT, line.split("(", 1)[1])[:3]]
+        if "Dielectric Tensor" in line and epsilon is None:
+            rows = [_floats(t) for t in text[n + 1 : n + 6] if _floats(t)]
+            epsilon = rows[:3] if len(rows) >= 3 else None
+        match = _FREQ.search(line)
+        if match:
+            vector = []
+            for row in text[n + 1 : n + 1 + nat]:
+                v = _floats(row.replace("(", " ").replace(")", " ")) or []
+                vector.append(
+                    [complex(v[2 * c], v[2 * c + 1]) for c in range(3)]
+                    if len(v) >= 6
+                    else [0j] * 3
+                )
+            modes.append(
+                {
+                    "index": int(match.group(1)),
+                    "thz": float(match.group(2)),
+                    "cm1": float(match.group(3)),
+                    "vector": vector,
+                }
+            )
+    if not modes:
+        raise ValueError("No diagonalized modes in the dynamical-matrix file")
+    lattice = [[v * alat for v in row] for row in axes] if axes else None
+    masses = [species[t][1] for t in types]
+    return {
+        "ibrav": ibrav,
+        "celldm": celldm,
+        "lattice": lattice,
+        "species": species,
+        "atoms": atoms,
+        "masses": masses,
+        "q": q,
+        "modes": modes,
+        "epsilon": epsilon,
+    }
+
+
+def displacements(dyn, mode):
+    """Real cartesian displacement of each atom for *mode*, largest set to 1."""
+    out = []
+    for vec, mass in zip(mode["vector"], dyn["masses"]):
+        scale = 1.0 / math.sqrt(mass) if mass > 0 else 0.0
+        out.append([c.real * scale for c in vec])
+    largest = max((math.sqrt(sum(c * c for c in d)) for d in out), default=0.0)
+    if largest > 0:
+        out = [[c / largest for c in d] for d in out]
+    return out
+
+
+def read_dynmat_out(path):
+    """{"fildyn", "modes": [{"index", "cm1", "thz", "ir", "raman", "depol"}]} of dynmat.x."""
+    text = _read(path)
+    match = re.search(r"Reading Dynamical Matrix from file (\S+)", text)
+    modes = []
+    in_table = False
+    header = ""
+    for line in text.splitlines():
+        if line.startswith("# mode"):
+            in_table = True
+            header = line
+            continue
+        if in_table:
+            values = _floats(line)
+            if not values or len(values) < 3:
+                if modes:
+                    break
+                continue
+            mode = {"index": int(values[0]), "cm1": values[1], "thz": values[2]}
+            if "IR" in header and len(values) > 3:
+                mode["ir"] = values[3]
+            if "Raman" in header and len(values) > 5:
+                mode["raman"] = values[4]
+                mode["depol"] = values[5]
+            modes.append(mode)
+    if not modes:
+        raise ValueError("No mode table in this dynmat.x output")
+    return {"fildyn": match.group(1) if match else None, "modes": modes}
+
+
+def dyn_companion(path):
+    """(dyn file, dynmat.x output) for a Gamma-point run, from either one."""
+    directory = os.path.dirname(path)
+    if _program(_head(path)) == "DYNMAT":
+        out = read_dynmat_out(path)
+        fildyn = os.path.join(directory, out["fildyn"]) if out["fildyn"] else None
+        return (fildyn if fildyn and os.path.isfile(fildyn) else None), path
+    target = os.path.basename(path)
+    for kind, candidate in find_files(directory):
+        if kind == "dyn" and _program(_head(candidate)) == "DYNMAT":
+            try:
+                if read_dynmat_out(candidate)["fildyn"] == target:
+                    return path, candidate
+            except ValueError:
+                continue
+    return path, None
+
+
+def _inputs(directory):
+    """{input path: text} of the small text inputs (``*.in``) in *directory*."""
+    out = {}
+    for candidate in sorted(glob.glob(os.path.join(glob.escape(directory), "*.in"))):
+        if os.path.isfile(candidate) and os.path.getsize(candidate) < 1_000_000:
+            out[os.path.normpath(candidate)] = _head(candidate, 200_000)
+    return out
+
+
+def prefix_for(path):
+    """The pw.x ``prefix`` a post-processing file belongs to, or None.
+
+    Read from the program's input: the one with the output's stem, or the one
+    whose filpdos / fildos / filband / flfrq names the file. projwfc.x names
+    its PDOS files after the prefix when filpdos is not given.
+    """
+    directory, name = os.path.split(path)
+    inputs = _inputs(directory)
+    stem_input = os.path.normpath(os.path.splitext(path)[0] + ".in")
+    if stem_input in inputs:
+        found = _namelist_value(inputs[stem_input], "prefix")
+        if found:
+            return found
+    pdos = pdos_prefix(path)
+    target = os.path.basename(pdos) if pdos else name
+    for text in inputs.values():
+        for key in ("filpdos", "fildos", "filband"):
+            if _namelist_value(text, key) == target:
+                return _namelist_value(text, "prefix")
+    return os.path.basename(pdos) if pdos else None
+
+
+_FERMI = (
+    re.compile(r"the Fermi energy is\s+(" + _FLOAT + r")\s*ev", re.IGNORECASE),
+    re.compile(r"highest occupied, lowest unoccupied level \(ev\):\s+(" + _FLOAT + ")"),
+    re.compile(r"highest occupied level \(ev\):\s+(" + _FLOAT + ")"),
+)
+
+
+def fermi_for(directory, prefix):
+    """(E_F or highest occupied level in eV, source file) for *prefix*, or (None, None).
+
+    dos.x files of that prefix first (their header has E_F), then the pw.x
+    outputs whose input has that prefix, an nscf run before an scf one.
+    """
+    if not prefix:
+        return None, None
+    inputs = _inputs(directory)
+    for path, text in inputs.items():
+        fildos = _namelist_value(text, "fildos")
+        if "&dos" in text.lower() and _namelist_value(text, "prefix") == prefix:
+            candidate = os.path.join(directory, fildos or f"{prefix}.dos")
+            if os.path.isfile(candidate):
+                try:
+                    fermi = read_dosx(candidate)["fermi"]
+                except (OSError, ValueError):
+                    fermi = None
+                if fermi is not None:
+                    return fermi, candidate
+    runs = []
+    for path, text in inputs.items():
+        if "&control" not in text.lower() or _namelist_value(text, "prefix") != prefix:
+            continue
+        calc = (_namelist_value(text, "calculation") or "scf").lower()
+        if calc in ("nscf", "scf", "relax", "vc-relax"):
+            runs.append(
+                (0 if calc == "nscf" else 1, os.path.splitext(path)[0] + ".out")
+            )
+    for _order, out in sorted(runs):
+        if not os.path.isfile(out):
+            continue
+        text = _read(out)
+        for pattern in _FERMI:
+            found = pattern.findall(text)
+            if found:
+                return float(found[-1]), out
+    return None, None
+
+
+def lorentzian_spectrum(xs, centres, heights, width):
+    """Sum of Lorentzians (FWHM *width*) with peak *heights* at *centres*."""
+    half = width / 2.0
+    return [
+        sum(
+            h * half * half / ((x - c) ** 2 + half * half)
+            for c, h in zip(centres, heights)
+        )
+        for x in xs
+    ]
+
+
+# --------------------------------------------------------------------------
+# epsilon.x
+
+
+EPS_FILES = (
+    ("epsr", "Re ε"),
+    ("epsi", "Im ε"),
+    ("eels", "EELS"),
+    ("ieps", "ε(iω)"),
+)
+
+
+def read_epsilon(path):
+    """{quantity: {"energies", "components": {"x"|"y"|"z": [..]}}} of one epsilon.x run.
+
+    *path* is any of its files: ``epsr_<prefix>.dat`` and its siblings.
+    """
+    directory, name = os.path.split(path)
+    match = re.match(r"(epsr|epsi|eels|ieps|epstot)_(.+\.dat)$", name)
+    if not match:
+        raise ValueError("Not an epsilon.x file")
+    stem = match.group(2)
+    out = {}
+    for key, _title in EPS_FILES:
+        candidate = os.path.join(directory, f"{key}_{stem}")
+        if not os.path.isfile(candidate):
+            continue
+        _header, rows = read_columns(candidate)
+        if not rows:
+            continue
+        comps = {
+            axis: _column(rows, i + 1)
+            for i, axis in enumerate("xyz")
+            if len(rows[0]) > i + 1
+        }
+        out[key] = {"energies": _column(rows, 0), "components": comps}
+    if not out:
+        raise ValueError("No epsilon.x data found")
+    return out

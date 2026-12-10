@@ -1,0 +1,6 @@
+&projwfc
+  prefix = 'si'
+  outdir = './tmp_pdos'
+  filpdos = 'si'
+  DeltaE = 0.02
+/

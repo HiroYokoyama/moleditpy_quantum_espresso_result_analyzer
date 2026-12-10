@@ -1,0 +1,7 @@
+&input
+  asr = 'crystal'
+  flfrc = 'si444.fc'
+  dos = .true.
+  fldos = 'si.phdos'
+  nk1 = 20, nk2 = 20, nk3 = 20
+/

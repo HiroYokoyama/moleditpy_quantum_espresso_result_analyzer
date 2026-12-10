@@ -1,0 +1,6 @@
+&dos
+  prefix = 'si'
+  outdir = './tmp_pdos'
+  fildos = 'si.dos'
+  DeltaE = 0.02
+/

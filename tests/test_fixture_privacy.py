@@ -21,10 +21,11 @@ _spec.loader.exec_module(S)
 
 class TestSamplesAreClean(unittest.TestCase):
     def test_no_path_host_or_address(self):
-        for name in sorted(os.listdir(_SAMPLES)):
-            with open(os.path.join(_SAMPLES, name), encoding="utf-8") as f:
-                text = f.read()
-            self.assertIsNone(S.SUSPICIOUS.search(text), name)
+        for folder, _dirs, names in os.walk(_SAMPLES):
+            for name in sorted(names):
+                with open(os.path.join(folder, name), encoding="utf-8") as f:
+                    text = f.read()
+                self.assertIsNone(S.SUSPICIOUS.search(text), name)
 
 
 class TestSanitizer(unittest.TestCase):

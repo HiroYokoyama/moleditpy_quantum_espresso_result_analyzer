@@ -1,0 +1,6 @@
+&bands
+  prefix = 'si'
+  outdir = './tmp_bands'
+  filband = 'si.bands'
+  lsym = .true.
+/

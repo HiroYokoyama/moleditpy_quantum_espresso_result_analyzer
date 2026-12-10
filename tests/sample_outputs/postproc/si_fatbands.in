@@ -1,0 +1,6 @@
+&projwfc
+  prefix = 'si'
+  outdir = './tmp_bands'
+  filproj = 'si_fat'
+  lsym = .false.
+/

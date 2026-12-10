@@ -1,0 +1,10 @@
+phonons of 3C-SiC at Gamma with IR and Raman
+&inputph
+  prefix = 'sic'
+  outdir = './tmp_sic'
+  tr2_ph = 1.0d-16
+  epsil = .true.
+  lraman = .true.
+  fildyn = 'sic.dynG'
+/
+0.0 0.0 0.0

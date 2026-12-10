@@ -1,0 +1,5 @@
+&input
+  fildyn = 'si.dyn'
+  zasr = 'crystal'
+  flfrc = 'si444.fc'
+/

@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from . import PLUGIN_VERSION
 from .loading import load_qe_parser
+from .postproc import detect_kind
 from .results import dos_available
 from .settings import load_section, save_section
 from .utils import (
@@ -236,7 +237,7 @@ class QEResultAnalyzerDialog(QDialog):
         )
 
         self.setWindowTitle(f"Quantum ESPRESSO Result Analyzer (v{PLUGIN_VERSION})")
-        self.resize(450, 555)
+        self.resize(450, 615)
         self.setAcceptDrops(True)
         self._positioned = False
         self.init_ui()
@@ -277,6 +278,9 @@ class QEResultAnalyzerDialog(QDialog):
                 if os.path.isdir(local) or local.lower().endswith(OUTPUT_EXTENSIONS):
                     accept_drop_as_copy(event)
                     return
+                if os.path.isfile(local) and detect_kind(local):
+                    accept_drop_as_copy(event)
+                    return
         event.ignore()
 
     def dragMoveEvent(self, event):
@@ -288,6 +292,8 @@ class QEResultAnalyzerDialog(QDialog):
             local = url.toLocalFile()
             if os.path.isdir(local):
                 open_it = self._open_directory_path
+            elif os.path.isfile(local) and detect_kind(local):
+                open_it = self._open_postproc_path
             elif local.lower().endswith(OUTPUT_EXTENSIONS) and os.path.isfile(local):
                 open_it = self.load_file
             else:
@@ -298,6 +304,12 @@ class QEResultAnalyzerDialog(QDialog):
                 QTimer.singleShot(0, self, lambda p=local, f=open_it: f(p))
             return
         event.ignore()
+
+    def _open_postproc_path(self, path):
+        """Open a dropped post-processing file in its own window."""
+        from .postproc_windows import open_postproc_file
+
+        open_postproc_file(self, path)
 
     def _open_directory_path(self, directory: str):
         """Run the Select-from-Directory picker for *directory*."""
@@ -371,6 +383,7 @@ class QEResultAnalyzerDialog(QDialog):
             ("Optimization / MD", self.show_trajectory),
             (None, None),
             ("Properties", self.show_properties),
+            ("Post-processing...", self.show_postproc),
         ):
             if label is None:
                 analysis_menu.addSeparator()
@@ -516,6 +529,12 @@ class QEResultAnalyzerDialog(QDialog):
                     self.show_trajectory,
                 ),
                 ("btn_props", "Properties", "menu_output.svg", self.show_properties),
+                (
+                    "btn_postproc",
+                    "Post-processing",
+                    "icon_dos.svg",
+                    self.show_postproc,
+                ),
             )
         ):
             button = QPushButton(label)
@@ -731,6 +750,7 @@ class QEResultAnalyzerDialog(QDialog):
                 "No eigenvalues with k-point weights (a bands run has none)",
             ),
             (self.btn_props, bool(data.get("version")), "No pw.x output loaded"),
+            (self.btn_postproc, bool(self.file_path), "No output loaded"),
         )
         for button, enabled, reason in checks:
             button.setEnabled(enabled)
@@ -941,6 +961,16 @@ class QEResultAnalyzerDialog(QDialog):
             return PropertiesDialog(self, self.parser.data)
 
         self._show("props_dlg", factory, "Properties")
+
+    def show_postproc(self):
+        """List the post-processing files beside the output (projwfc.x, matdyn.x, ...)."""
+
+        def factory():
+            from .postproc_windows import PostProcessingDialog
+
+            return PostProcessingDialog(self, os.path.dirname(self.file_path))
+
+        self._show("postproc_dlg", factory, "Post-processing")
 
     def show_dos(self):
         """Open the DOS window, built from the eigenvalues and k-point weights."""

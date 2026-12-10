@@ -1,0 +1,520 @@
+
+     Program PHONON v.7.4.1 starts on 10Dec2026 at 22:51:35 
+
+     This program is part of the open-source Quantum ESPRESSO suite
+     for quantum simulation of materials; please cite
+         "P. Giannozzi et al., J. Phys.:Condens. Matter 21 395502 (2009);
+         "P. Giannozzi et al., J. Phys.:Condens. Matter 29 465901 (2017);
+         "P. Giannozzi et al., J. Chem. Phys. 152 154105 (2020);
+          URL http://www.quantum-espresso.org", 
+     in publications or presentations arising from this work. More details at
+     http://www.quantum-espresso.org/quote
+
+     Parallel version (MPI), running on     8 processors
+
+     MPI processes distributed on     1 nodes
+     115553 MiB available memory on the printing compute node when the environment starts
+
+     Reading input from sic_ph.in
+
+     Reading xml data from directory:
+
+     ./tmp_sic/sic.save/
+
+     R & G space division:  proc/nbgrp/npool/nimage =       8
+     Subspace diagonalization in iterative solution of the eigenvalue problem:
+     a serial algorithm will be used
+
+     file C.UPF: wavefunction(s)  3d renormalized
+
+     IMPORTANT: XC functional enforced from input :
+     Exchange-correlation= PZ
+                           (   1   1   0   0   0   0   0)
+     Any further DFT definition will be discarded
+     Please, verify this is what you really want
+
+
+     Parallelization info
+     --------------------
+     sticks:   dense  smooth     PW     G-vecs:    dense   smooth      PW
+     Min          57      57     18                  826      826     153
+     Max          58      58     19                  828      828     156
+     Sum         463     463    151                 6615     6615    1243
+
+     Using Slab Decomposition
+
+     Reading collected, re-writing distributed wavefunctions in ./tmp_sic/
+
+     Number and degeneracy of irreps per q-point
+       N         xq(1)         xq(2)         xq(3)   N irreps
+       1   0.000000000   0.000000000   0.000000000       2
+        3   3
+
+     Calculation of q =    0.0000000   0.0000000   0.0000000
+
+     phonons of 3C-SiC at Gamma with IR and Raman                               
+
+     bravais-lattice index     =            2
+     lattice parameter (alat)  =       8.2000  a.u.
+     unit-cell volume          =     137.8420 (a.u.)^3
+     number of atoms/cell      =            2
+     number of atomic types    =            2
+     kinetic-energy cut-off    =      50.0000  Ry
+     charge density cut-off    =     200.0000  Ry
+     convergence threshold     =      1.0E-16
+     beta                      =       0.7000
+     number of iterations used =            4
+     Exchange-correlation= PZ
+                           (   1   1   0   0   0   0   0)
+
+
+     celldm(1)=    8.20000  celldm(2)=    0.00000  celldm(3)=    0.00000
+     celldm(4)=    0.00000  celldm(5)=    0.00000  celldm(6)=    0.00000
+
+     crystal axes: (cart. coord. in units of alat)
+               a(1) = ( -0.5000  0.0000  0.5000 )  
+               a(2) = (  0.0000  0.5000  0.5000 )  
+               a(3) = ( -0.5000  0.5000  0.0000 )  
+
+     reciprocal axes: (cart. coord. in units 2 pi/alat)
+               b(1) = ( -1.0000 -1.0000  1.0000 )  
+               b(2) = (  1.0000  1.0000  1.0000 )  
+               b(3) = ( -1.0000  1.0000 -1.0000 )  
+
+
+     Atoms inside the unit cell: 
+
+     Cartesian axes
+
+     site n.  atom      mass           positions (alat units)
+        1  Si     28.0860   tau(    1) = (    0.00000    0.00000    0.00000  )
+        2  C      12.0110   tau(    2) = (    0.25000    0.25000    0.25000  )
+
+     Computing dynamical matrix for 
+                    q = (   0.0000000   0.0000000   0.0000000 )
+
+     25 Sym.Ops. (with q -> -q+G )
+
+
+     G cutoff =  340.6418  (    827 G-vectors)     FFT grid: ( 27, 27, 27)
+     number of k points=    28
+                       cart. coord. in units 2pi/alat
+        k(    1) = (  -0.0833333   0.0833333   0.0833333), wk =   0.0185185
+        k(    2) = (  -0.2500000   0.2500000  -0.0833333), wk =   0.0555556
+        k(    3) = (  -0.4166667   0.4166667  -0.2500000), wk =   0.0555556
+        k(    4) = (   0.4166667  -0.4166667   0.5833333), wk =   0.0555556
+        k(    5) = (   0.2500000  -0.2500000   0.4166667), wk =   0.0555556
+        k(    6) = (   0.0833333  -0.0833333   0.2500000), wk =   0.0555556
+        k(    7) = (  -0.0833333   0.4166667   0.0833333), wk =   0.0555556
+        k(    8) = (  -0.2500000   0.5833333  -0.0833333), wk =   0.1111111
+        k(    9) = (   0.5833333  -0.2500000   0.7500000), wk =   0.1111111
+        k(   10) = (   0.4166667  -0.0833333   0.5833333), wk =   0.1111111
+        k(   11) = (   0.2500000   0.0833333   0.4166667), wk =   0.1111111
+        k(   12) = (  -0.0833333   0.7500000   0.0833333), wk =   0.0555556
+        k(   13) = (   0.7500000  -0.0833333   0.9166667), wk =   0.1111111
+        k(   14) = (   0.5833333   0.0833333   0.7500000), wk =   0.1111111
+        k(   15) = (   0.4166667   0.2500000   0.5833333), wk =   0.1111111
+        k(   16) = (  -0.0833333  -0.9166667   0.0833333), wk =   0.0555556
+        k(   17) = (  -0.2500000  -0.7500000  -0.0833333), wk =   0.1111111
+        k(   18) = (  -0.0833333  -0.5833333   0.0833333), wk =   0.0555556
+        k(   19) = (  -0.2500000   0.2500000   0.2500000), wk =   0.0185185
+        k(   20) = (  -0.4166667   0.4166667   0.0833333), wk =   0.0555556
+        k(   21) = (   0.4166667  -0.4166667   0.9166667), wk =   0.0555556
+        k(   22) = (   0.2500000  -0.2500000   0.7500000), wk =   0.0555556
+        k(   23) = (  -0.2500000   0.5833333   0.2500000), wk =   0.0555556
+        k(   24) = (   0.5833333  -0.2500000   1.0833333), wk =   0.1111111
+        k(   25) = (   0.4166667  -0.0833333   0.9166667), wk =   0.1111111
+        k(   26) = (  -0.2500000  -1.0833333   0.2500000), wk =   0.0555556
+        k(   27) = (  -0.4166667   0.4166667   0.4166667), wk =   0.0185185
+        k(   28) = (   0.4166667  -0.4166667   1.2500000), wk =   0.0555556
+
+     PseudoPot. # 1 for Si read from file:
+     ./Si.bhs
+     MD5 check sum: a27a73b327aba9ec6bb45d294069e23f
+     Pseudo is Norm-conserving, Zval =  4.0
+     From published tables, or generated by old fitcar code (analytical format)
+     Using radial grid of  431 points,  2 beta functions with: 
+                l(1) =   0
+                l(2) =   1
+
+     PseudoPot. # 2 for C  read from file:
+     ./C.UPF
+     MD5 check sum: 4781e8ce5ee01a432381f51d0ea25c53
+     Pseudo is Norm-conserving, Zval =  4.0
+     Generated by new atomic code, or converted to UPF format
+     Using radial grid of  461 points,  2 beta functions with: 
+                l(1) =   0
+                l(2) =   1
+
+     Mode symmetry, T_d (-43m)  point group:
+
+
+     Electric field:
+     Dielectric constant
+     Born effective charges as d Force / d E
+     Raman tensor
+
+
+     Atomic displacements:
+     There are    2 irreducible representations
+
+     Representation     1      3 modes -  To be done
+
+     Representation     2      3 modes -  To be done
+
+
+
+     Alpha used in Ewald sum =   2.1000
+     PHONON       :      0.05s CPU      0.05s WALL
+
+
+     Electric Fields Calculation
+
+      iter #   1 total cpu time :     0.4 secs   av.it.:   5.8
+      thresh= 1.000E-02 alpha_mix =  0.700 |ddv_scf|^2 =  6.549E-08
+
+      iter #   2 total cpu time :     0.6 secs   av.it.:  10.5
+      thresh= 2.559E-05 alpha_mix =  0.700 |ddv_scf|^2 =  6.633E-10
+
+      iter #   3 total cpu time :     0.8 secs   av.it.:  10.7
+      thresh= 2.575E-06 alpha_mix =  0.700 |ddv_scf|^2 =  3.584E-11
+
+      iter #   4 total cpu time :     1.0 secs   av.it.:  10.8
+      thresh= 5.987E-07 alpha_mix =  0.700 |ddv_scf|^2 =  2.483E-13
+
+      iter #   5 total cpu time :     1.2 secs   av.it.:  10.0
+      thresh= 4.983E-08 alpha_mix =  0.700 |ddv_scf|^2 =  3.812E-15
+
+      iter #   6 total cpu time :     1.4 secs   av.it.:  10.0
+      thresh= 6.174E-09 alpha_mix =  0.700 |ddv_scf|^2 =  5.453E-17
+
+     End of electric fields calculation
+
+          Dielectric constant in cartesian axis 
+
+          (       6.918096082      -0.000000000      -0.000000000 )
+          (      -0.000000000       6.918096082       0.000000000 )
+          (      -0.000000000       0.000000000       6.918096082 )
+
+          Effective charges (d Force / dE) in cartesian axis without acoustic sum rule applied (asr)
+
+           atom    1  Si    Mean Z*:        2.73794
+      Ex  (        2.73794       -0.00000        0.00000 )
+      Ey  (       -0.00000        2.73794        0.00000 )
+      Ez  (       -0.00000        0.00000        2.73794 )
+           atom    2  C     Mean Z*:       -2.73750
+      Ex  (       -2.73750        0.00000       -0.00000 )
+      Ey  (       -0.00000       -2.73750       -0.00000 )
+      Ez  (        0.00000       -0.00000       -2.73750 )
+
+          Effective charges Sum: Mean:        0.00044
+              0.00044       -0.00000        0.00000
+              0.00000        0.00044       -0.00000
+             -0.00000       -0.00000        0.00044
+
+          Effective charges (d Force / dE) in cartesian axis with asr applied: 
+           atom    1  Si    Mean Z*:        2.73772
+      E*x (        2.73772       -0.00000        0.00000 )
+      E*y (        0.00000        2.73772        0.00000 )
+      E*z (       -0.00000        0.00000        2.73772 )
+           atom    2  C     Mean Z*:       -2.73772
+      E*x (       -2.73772        0.00000       -0.00000 )
+      E*y (       -0.00000       -2.73772       -0.00000 )
+      E*z (        0.00000       -0.00000       -2.73772 )
+
+     Calling punch_plot_e
+     Writing on file  drho                                                                                                                                                                                                                                                            
+
+     Computing Pc [DH,Drho] |psi> 
+
+     Derivative coefficient:  0.001000    Threshold: 1.00E-12
+     Non-scf  u_k: avg # of iterations = 10.8
+     Non-scf Du_k: avg # of iterations = 21.5
+
+          Dielectric constant from finite-differences
+
+          (       6.917842767      -0.000000000      -0.000000000 )
+          (      -0.000000000       6.917842767      -0.000000000 )
+          (      -0.000000000      -0.000000000       6.917842767 )
+
+     Computing Second order response 
+
+
+      iter #   1   av.it.:   7.9
+      thresh= 1.000E-02 alpha_mix =  0.700 |ddv_scf|^2 =  3.540E-07
+
+
+      iter #   2   av.it.:  11.2
+      thresh= 5.950E-05 alpha_mix =  0.700 |ddv_scf|^2 =  7.809E-08
+
+
+      iter #   3   av.it.:  11.0
+      thresh= 2.794E-05 alpha_mix =  0.700 |ddv_scf|^2 =  3.877E-09
+
+
+      iter #   4   av.it.:  10.8
+      thresh= 6.227E-06 alpha_mix =  0.700 |ddv_scf|^2 =  2.772E-11
+
+
+      iter #   5   av.it.:  10.8
+      thresh= 5.265E-07 alpha_mix =  0.700 |ddv_scf|^2 =  3.185E-13
+
+
+      iter #   6   av.it.:  10.7
+      thresh= 5.643E-08 alpha_mix =  0.700 |ddv_scf|^2 =  1.002E-14
+
+
+      iter #   7   av.it.:  10.9
+      thresh= 1.001E-08 alpha_mix =  0.700 |ddv_scf|^2 =  3.440E-16
+
+
+      iter #   8   av.it.:  11.2
+      thresh= 1.855E-09 alpha_mix =  0.700 |ddv_scf|^2 =  2.976E-18
+
+          Raman tensor (au^-1) in cartesian axis 
+
+           atom      1
+          (      -0.000000000       0.000000000      -0.000000000 )
+          (      -0.000000000      -0.000000000      -0.665631114 )
+          (      -0.000000000      -0.665631114      -0.000000000 )
+
+          (      -0.000000000       0.000000000      -0.665631114 )
+          (       0.000000000       0.000000000       0.000000000 )
+          (      -0.665631114       0.000000000      -0.000000000 )
+
+          (      -0.000000000      -0.665631114       0.000000000 )
+          (      -0.665631114      -0.000000000       0.000000000 )
+          (      -0.000000000       0.000000000      -0.000000000 )
+
+           atom      2
+          (      -0.000000000       0.000000000      -0.000000000 )
+          (       0.000000000       0.000000000       0.665759543 )
+          (      -0.000000000       0.665759543      -0.000000000 )
+
+          (       0.000000000       0.000000000       0.665759543 )
+          (       0.000000000      -0.000000000       0.000000000 )
+          (       0.665759543       0.000000000      -0.000000000 )
+
+          (       0.000000000       0.665759543      -0.000000000 )
+          (       0.665759543       0.000000000      -0.000000000 )
+          (       0.000000000       0.000000000      -0.000000000 )
+
+
+     Raman tensor (A^2)
+
+     atom #    1    pol.  1
+     -0.603895628549E-15      0.262872214780E-15     -0.923605078957E-16
+     -0.333918759315E-15     -0.177616361338E-15     -0.204459635474E+01
+     -0.177616361338E-15     -0.204459635474E+01     -0.859663188876E-15
+     atom #    1    pol.  2
+     -0.504430466200E-15      0.504430466200E-15     -0.204459635474E+01
+      0.163407052431E-15      0.518639775107E-15      0.163407052431E-15
+     -0.204459635474E+01      0.163407052431E-15     -0.504430466200E-15
+     atom #    1    pol.  3
+     -0.859663188876E-15     -0.204459635474E+01      0.163407052431E-15
+     -0.204459635474E+01     -0.689151481991E-15      0.689151481991E-15
+     -0.177616361338E-15      0.518639775107E-15     -0.518639775107E-15
+     atom #    2    pol.  1
+     -0.790392807954E-16      0.420062694564E-15     -0.790392807954E-16
+      0.761086108333E-15      0.261984132973E-15      0.204499084492E+01
+     -0.790392807954E-16      0.204499084492E+01     -0.420062694564E-15
+     atom #    2    pol.  2
+      0.334806841122E-15      0.688263400185E-15      0.204499084492E+01
+      0.858775107069E-15     -0.176728279531E-15      0.517751693300E-15
+      0.204499084492E+01      0.347239986416E-15     -0.102928681395E-14
+     atom #    2    pol.  3
+      0.432495839858E-15      0.204499084492E+01     -0.249550987680E-15
+      0.204499084492E+01      0.603007546742E-15     -0.261984132973E-15
+      0.914724260890E-16      0.249550987680E-15     -0.590574401449E-15
+
+
+     Representation #   1 modes #   1   2   3
+
+     Self-consistent Calculation
+
+      iter #   1 total cpu time :     8.8 secs   av.it.:   6.2
+      thresh= 1.000E-02 alpha_mix =  0.700 |ddv_scf|^2 =  4.138E-07
+
+      iter #   2 total cpu time :     9.0 secs   av.it.:  10.9
+      thresh= 6.433E-05 alpha_mix =  0.700 |ddv_scf|^2 =  5.148E-09
+
+      iter #   3 total cpu time :     9.2 secs   av.it.:  10.8
+      thresh= 7.175E-06 alpha_mix =  0.700 |ddv_scf|^2 =  1.425E-11
+
+      iter #   4 total cpu time :     9.4 secs   av.it.:  10.0
+      thresh= 3.775E-07 alpha_mix =  0.700 |ddv_scf|^2 =  1.665E-13
+
+      iter #   5 total cpu time :     9.6 secs   av.it.:   9.7
+      thresh= 4.081E-08 alpha_mix =  0.700 |ddv_scf|^2 =  8.441E-16
+
+      iter #   6 total cpu time :     9.8 secs   av.it.:  11.0
+      thresh= 2.905E-09 alpha_mix =  0.700 |ddv_scf|^2 =  1.745E-18
+
+     End of self-consistent calculation
+
+     Convergence has been achieved 
+
+
+     Representation #   2 modes #   4   5   6
+
+     Self-consistent Calculation
+
+      iter #   1 total cpu time :     9.9 secs   av.it.:   5.0
+      thresh= 1.000E-02 alpha_mix =  0.700 |ddv_scf|^2 =  1.725E-08
+
+      iter #   2 total cpu time :    10.1 secs   av.it.:  10.5
+      thresh= 1.314E-05 alpha_mix =  0.700 |ddv_scf|^2 =  1.583E-10
+
+      iter #   3 total cpu time :    10.2 secs   av.it.:  10.2
+      thresh= 1.258E-06 alpha_mix =  0.700 |ddv_scf|^2 =  1.087E-11
+
+      iter #   4 total cpu time :    10.4 secs   av.it.:  10.0
+      thresh= 3.298E-07 alpha_mix =  0.700 |ddv_scf|^2 =  3.512E-13
+
+      iter #   5 total cpu time :    10.6 secs   av.it.:  10.0
+      thresh= 5.926E-08 alpha_mix =  0.700 |ddv_scf|^2 =  4.518E-16
+
+      iter #   6 total cpu time :    10.8 secs   av.it.:  11.0
+      thresh= 2.126E-09 alpha_mix =  0.700 |ddv_scf|^2 =  4.620E-19
+
+     End of self-consistent calculation
+
+     Convergence has been achieved 
+
+     Number of q in the star =    1
+     List of q in the star:
+          1   0.000000000   0.000000000   0.000000000
+
+          Dielectric constant in cartesian axis 
+
+          (       6.917842767      -0.000000000      -0.000000000 )
+          (      -0.000000000       6.917842767      -0.000000000 )
+          (      -0.000000000      -0.000000000       6.917842767 )
+
+          Effective charges (d Force / dE) in cartesian axis without acoustic sum rule applied (asr)
+
+           atom    1  Si    Mean Z*:        2.73794
+      Ex  (        2.73794       -0.00000        0.00000 )
+      Ey  (       -0.00000        2.73794        0.00000 )
+      Ez  (       -0.00000        0.00000        2.73794 )
+           atom    2  C     Mean Z*:       -2.73750
+      Ex  (       -2.73750        0.00000       -0.00000 )
+      Ey  (       -0.00000       -2.73750       -0.00000 )
+      Ez  (        0.00000       -0.00000       -2.73750 )
+
+          Effective charges Sum: Mean:        0.00044
+              0.00044       -0.00000        0.00000
+              0.00000        0.00044       -0.00000
+             -0.00000       -0.00000        0.00044
+
+          Effective charges (d Force / dE) in cartesian axis with asr applied: 
+           atom    1  Si    Mean Z*:        2.73772
+      E*x (        2.73772       -0.00000        0.00000 )
+      E*y (        0.00000        2.73772        0.00000 )
+      E*z (       -0.00000        0.00000        2.73772 )
+           atom    2  C     Mean Z*:       -2.73772
+      E*x (       -2.73772        0.00000       -0.00000 )
+      E*y (       -0.00000       -2.73772       -0.00000 )
+      E*z (        0.00000       -0.00000       -2.73772 )
+
+     Diagonalizing the dynamical matrix
+
+     q = (    0.000000000   0.000000000   0.000000000 ) 
+
+ **************************************************************************
+     freq (    1) =      -0.139943 [THz] =      -4.667998 [cm-1]
+     freq (    2) =      -0.139943 [THz] =      -4.667998 [cm-1]
+     freq (    3) =      -0.139943 [THz] =      -4.667998 [cm-1]
+     freq (    4) =      23.233277 [THz] =     774.978714 [cm-1]
+     freq (    5) =      23.233277 [THz] =     774.978714 [cm-1]
+     freq (    6) =      23.233277 [THz] =     774.978714 [cm-1]
+ **************************************************************************
+
+     Mode symmetry, T_d (-43m)  point group:
+
+     freq (   1-   3) =         -4.7  [cm-1]   --> T_2  G_15 P_4   I+R
+     freq (   4-   6) =        775.0  [cm-1]   --> T_2  G_15 P_4   I+R
+
+     PHONON       :     10.21s CPU     10.80s WALL
+
+     INITIALIZATION: 
+     phq_setup    :      0.00s CPU      0.00s WALL (       1 calls)
+     phq_init     :      0.00s CPU      0.00s WALL (       1 calls)
+
+     phq_init     :      0.00s CPU      0.00s WALL (       1 calls)
+     init_vloc    :      0.00s CPU      0.00s WALL (       1 calls)
+     init_us_1    :      0.00s CPU      0.00s WALL (       1 calls)
+     init_us_2    :      0.01s CPU      0.01s WALL (    1204 calls)
+
+     DIELECTRIC CONSTANT AND EFFECTIVE CHARGES:
+     solve_e      :      1.24s CPU      1.30s WALL (       1 calls)
+     dielec       :      0.00s CPU      0.00s WALL (       1 calls)
+     zstar_eu     :      0.03s CPU      0.03s WALL (       1 calls)
+
+     RAMAN COEFFICIENTS, THIRD-ORDER CHI:
+     dhdrhopsi    :      3.87s CPU      4.11s WALL (       1 calls)
+     dvpsi_e2     :      0.06s CPU      0.07s WALL (       1 calls)
+     solve_e2     :      2.83s CPU      3.00s WALL (       1 calls)
+
+     DYNAMICAL MATRIX:
+     dynmat0      :      0.00s CPU      0.00s WALL (       1 calls)
+     dynmat_us    :      0.00s CPU      0.00s WALL (       1 calls)
+     d2ionq       :      0.00s CPU      0.00s WALL (       1 calls)
+     phqscf       :      1.98s CPU      2.10s WALL (       1 calls)
+     dynmatrix    :      0.00s CPU      0.00s WALL (       1 calls)
+
+     phqscf       :      1.98s CPU      2.10s WALL (       1 calls)
+     solve_linter :      1.98s CPU      2.09s WALL (       2 calls)
+     sth_kernel   :      2.74s CPU      2.90s WALL (      18 calls)
+     h_prec       :      0.01s CPU      0.01s WALL (    2940 calls)
+     apply_dpot_b :      0.17s CPU      0.18s WALL (    1260 calls)
+     ortho        :      0.01s CPU      0.01s WALL (    2100 calls)
+     cgsolve      :      8.21s CPU      8.67s WALL (    3948 calls)
+     incdrhoscf   :      0.38s CPU      0.40s WALL (    2856 calls)
+                                        0.00s GPU  (    2856 calls)
+     dv_of_drho   :      0.01s CPU      0.01s WALL (     111 calls)
+     mix_pot      :      0.03s CPU      0.03s WALL (      26 calls)
+     drhodv       :      0.01s CPU      0.01s WALL (       2 calls)
+     psymdvscf    :      0.15s CPU      0.16s WALL (      18 calls)
+     com_dvloc    :      0.03s CPU      0.03s WALL (    1020 calls)
+                                        0.00s GPU  (    1020 calls)
+     addcore      :      0.00s CPU      0.00s WALL (      36 calls)
+                                        0.00s GPU  (      36 calls)
+
+     dvqpsi_us    :      0.17s CPU      0.17s WALL (    1008 calls)
+                                        0.00s GPU  (    1008 calls)
+     dvqpsi_us_on :      0.01s CPU      0.01s WALL (    1008 calls)
+
+     add_vuspsi   :      0.18s CPU      0.19s WALL (   64756 calls)
+
+
+      General routines
+     calbec       :      0.41s CPU      0.43s WALL (   75635 calls)
+     fft          :      0.03s CPU      0.03s WALL (     337 calls)
+     ffts         :      0.02s CPU      0.02s WALL (    1020 calls)
+     fftw         :      7.38s CPU      7.80s WALL (  496466 calls)
+     davcio       :      0.04s CPU      0.07s WALL (   13119 calls)
+     write_rec    :      0.00s CPU      0.00s WALL (      28 calls)
+
+      Additional routines
+     ch_psi       :      7.74s CPU      8.17s WALL (   57586 calls)
+     last         :      0.37s CPU      0.39s WALL (   57586 calls)
+     Hesh         :      0.02s CPU      0.02s WALL (   57586 calls)
+     ch_psi_all_k :      0.32s CPU      0.34s WALL (   57586 calls)
+                                        0.00s GPU  (   57586 calls)
+     h_psi_bgrp   :      7.57s CPU      8.00s WALL (   64756 calls)
+     h_psi        :      7.55s CPU      7.98s WALL (   64756 calls)
+     h_psi:pot    :      7.52s CPU      7.94s WALL (   64756 calls)
+     h_psi:calbec :      0.38s CPU      0.41s WALL (   64756 calls)
+     s_psi_bgrp   :      0.03s CPU      0.03s WALL (  131582 calls)
+
+
+     PHONON       :     10.21s CPU     10.80s WALL
+
+
+   This run was terminated on:  22:51:46  10Dec2026            
+
+=------------------------------------------------------------------------------=
+   JOB DONE.
+=------------------------------------------------------------------------------=
+Note: The following floating-point exceptions are signalling: IEEE_UNDERFLOW_FLAG IEEE_DENORMAL
