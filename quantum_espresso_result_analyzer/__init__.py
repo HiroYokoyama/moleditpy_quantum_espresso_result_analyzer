@@ -1,0 +1,175 @@
+"""Plugin entry points and metadata for the Quantum ESPRESSO Result Analyzer plugin."""
+
+PLUGIN_NAME = "Quantum ESPRESSO Result Analyzer"
+PLUGIN_VERSION = "0.0.1"
+PLUGIN_AUTHOR = "HiroYokoyama"
+PLUGIN_DESCRIPTION = "Analyzer for Quantum ESPRESSO output files (.out, .log, .pwo)."
+PLUGIN_TAGS = ["Analysis", "DFT", "File", "Periodic"]
+PLUGIN_SUPPORTED_MOLEDITPY_VERSION = ">=5.0.0, <6.0.0"
+PLUGIN_SUPPORTED_PYTHON_VERSION = ">=3.9, <3.15"
+PLUGIN_DEPENDENCIES = ["rdkit", "PySide6-Essentials"]
+PLUGIN_OPTIONAL_DEPENDENCIES = []
+PLUGIN_LICENSE = "LGPL-3.0-or-later"
+
+import logging
+import re
+
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+_context = None  # Stored from initialize() so run() can use the registry API
+
+#: Every file extension the openers and the drop handler take.
+OUTPUT_EXTENSIONS = (".out", ".log", ".pwo")
+
+_PWSCF_HEADER = re.compile(r"^\s*Program PWSCF v\.", re.MULTILINE)
+
+
+def _open_qe_file(path, context):
+    """Parse and display a Quantum ESPRESSO output file in the analyzer window."""
+    QApplication.processEvents()
+    mw = context.get_main_window()
+
+    from .loading import load_qe_parser
+
+    try:
+        parser = load_qe_parser(path, mw)
+    except (OSError, ValueError) as e:
+        QMessageBox.critical(mw, "Error Reading File", f"Could not read file:\n{e}")
+        return
+    if parser is None:  # cancelled by the user
+        return
+
+    existing = context.get_window("analyzer")
+    if existing is not None:
+        try:
+            if existing.close() is False:
+                return
+        except (RuntimeError, AttributeError) as e:
+            logging.warning("Could not close the previous analyzer window: %s", e)
+
+    from .utils import sync_main_window_file
+
+    sync_main_window_file(mw, path, context)
+
+    from .gui import QEResultAnalyzerDialog
+
+    win = QEResultAnalyzerDialog(mw, parser, path, context)
+    context.register_window("analyzer", win)
+
+    win.show()
+    win.raise_()
+    win.activateWindow()
+
+    QApplication.processEvents()
+    win.load_structure_3d(fit_camera=True)
+    QApplication.processEvents()
+
+
+def _open_qe_analyzer_empty(context):
+    """Open the analyzer window with no file loaded, or raise the open one."""
+    QApplication.processEvents()
+    mw = context.get_main_window()
+
+    existing = context.get_window("analyzer")
+    if existing is not None:
+        try:
+            existing.show()
+            existing.raise_()
+            existing.activateWindow()
+            return
+        except (RuntimeError, AttributeError) as e:
+            logging.warning("Could not re-raise the existing analyzer window: %s", e)
+
+    from .parser import QEParser
+    from .gui import QEResultAnalyzerDialog
+
+    win = QEResultAnalyzerDialog(mw, QEParser(), "", context)
+    context.register_window("analyzer", win)
+
+    win.show()
+    win.raise_()
+    win.activateWindow()
+    QApplication.processEvents()
+
+
+def _on_document_reset(context):
+    """Close the analyzer window on File->New, so it no longer shows the old file."""
+    win = context.get_window("analyzer")
+    if win is not None:
+        try:
+            win.close()
+        except (RuntimeError, AttributeError) as e:
+            logging.warning(
+                "Could not close the analyzer window on document reset: %s", e
+            )
+
+
+def is_qe_output(path):
+    """Whether the start of *path* identifies it as pw.x output."""
+    with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        header = f.read(4096)
+    return _PWSCF_HEADER.search(header) is not None
+
+
+def _can_decline(context):
+    """Whether the host lets an opener decline with False (MoleditPy 5.2.0).
+
+    An older host takes False as handled, so there the file is passed on by raising.
+    """
+    version = getattr(context, "moleditpy_version", "")
+    try:
+        return tuple(int(part) for part in version.split(".")[:2]) >= (5, 2)
+    except (AttributeError, ValueError):
+        return False
+
+
+def initialize(context):
+    """Initialize the Quantum ESPRESSO Result Analyzer plugin.
+
+    .out and .log are shared with other programs' results, so the openers look
+    at the file and decline anything else: the host then offers it to the next
+    opener, which is how a Gaussian .log still reaches the Gaussian analyzer.
+    """
+    global _context
+    _context = context
+
+    def open_qe_file(path):
+        if not is_qe_output(path):
+            if _can_decline(context):
+                return False
+            raise ValueError(f"{path} is not Quantum ESPRESSO output")
+        _open_qe_file(path, context)
+
+    def handle_drop(path):
+        if path.lower().endswith(OUTPUT_EXTENSIONS):
+            try:
+                if is_qe_output(path):
+                    _open_qe_file(path, context)
+                    return True
+            except (OSError, ValueError) as e:
+                logging.warning(
+                    "Could not read dropped file %s to check for a "
+                    "Quantum ESPRESSO header: %s",
+                    path,
+                    e,
+                )
+        return False
+
+    for extension in OUTPUT_EXTENSIONS:
+        context.register_file_opener(extension, open_qe_file, priority=110)
+    context.register_drop_handler(handle_drop, priority=110)
+    context.register_document_reset_handler(lambda: _on_document_reset(context))
+
+    context.add_menu_action(
+        "Extensions/Quantum ESPRESSO Result Analyzer",
+        lambda: _open_qe_analyzer_empty(context),
+    )
+
+
+def run(mw):  # pylint: disable=unused-argument  # host calls run(mw); reopens via module context
+    """Legacy run() entry: open the analyzer without a file."""
+    context = _context
+    if context is None:
+        return
+
+    _open_qe_analyzer_empty(context)

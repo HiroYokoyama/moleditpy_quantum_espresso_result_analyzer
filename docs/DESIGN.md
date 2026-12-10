@@ -1,0 +1,106 @@
+# Quantum ESPRESSO Result Analyzer: design
+
+A MoleditPy plugin that reads Quantum ESPRESSO output and shows it the way the
+Gaussian, GAMESS and ORCA result analyzers show theirs: one hub window that
+loads the result, puts the structure in the main 3D view, and opens one window
+per kind of result.
+
+Status: in development. Nothing is released.
+
+## Principles
+
+- **Same shape as the Gaussian Result Analyzer.** The file reading, the hub,
+  the parser split into mixins over one `data` dict, the settings file and the
+  test harness all follow `moleditpy_gaussian_result_analyzer`. A user of one
+  analyzer finds the same buttons, shortcuts and behaviour here.
+- **Features follow the program.** A control exists only for something
+  Quantum ESPRESSO prints. Plane waves have no atom-centred orbitals, so there
+  is no MO, NMR, TD-DFT or charge window from pw.x output.
+- **Show everything, hide nothing.** Lessons from the other analyzers carry
+  over: every vibrational mode is listed (no threshold hides near-zero acoustic
+  modes), every imaginary mode is counted, and mode numbers are the program's.
+- **Periodic structures stay periodic.** The final cell is stored on the loaded
+  molecule as the suite-wide `moleditpy_cell` record (the same record the
+  Gaussian analyzer writes for PBC jobs, and the one the Quantum ESPRESSO
+  Input Generator and the other periodic plugins read), so a result can be
+  taken straight into the next input.
+
+## Reading files (as the Gaussian analyzer does)
+
+| Step | Gaussian analyzer | This plugin |
+|---|---|---|
+| Openers | `.log`, `.out` (and `.fchk`), priority 110 | `.out`, `.log`, `.pwo`, priority 110 |
+| Recognising a file | header in the first 4096 characters | `Program PWSCF v.` in the first 4096 characters |
+| Someone else's file | opener returns `False` (MoleditPy >= 5.2), raises on an older host | the same |
+| Drop on the main window | drop handler, same check | the same |
+| Extensions menu | opens an empty analyzer | the same |
+| Encodings | UTF-16 only with a BOM, then utf-8, cp1252, latin-1 | the same |
+| Large files | modal progress dialog with Cancel, parse in steps | the same |
+| Hub window | Select File (Shift: directory), Select from Directory, Reload, Open Output, Attach Unit Cell, drop a file or a folder | the same |
+| Paired file | `.fchk` beside the log, checked before use | later: the XML `outdir/prefix.xml`, checked the same way |
+
+Every other analyzer that registers `.out` or `.log` (Gaussian, GAMESS) declines
+files that are not its own, so the order between them does not matter. The
+ORCA analyzer registers `.out` at priority 100 without a check; registering at
+110 keeps Quantum ESPRESSO output away from it.
+
+## Parser
+
+`QEParser` mirrors `GaussianParser`: `load_from_memory(text, filename,
+progress)`, `parse_all(progress)` over a list of named steps, and
+`ParseCancelled` raised from the progress callback. Steps live in mixins by
+topic and fill one `data` dict that every window reads.
+
+Planned `data` keys for pw.x (first version):
+
+| Key | Content |
+|---|---|
+| `program`, `version` | `PWSCF`, the version string |
+| `termination_status` | `Terminated normally` on `JOB DONE.`; an error or `Running` otherwise |
+| `calculation` | scf, nscf, bands, relax, vc-relax, md, vc-md |
+| `settings` | ecutwfc, ecutrho, k points, smearing, nspin, functional |
+| `atoms`, `coords` | final structure, Angstrom |
+| `lattice` | final cell, 3x3, Angstrom (from `alat` units, `bohr`, `angstrom` or `crystal`) |
+| `scf_traces` | estimated scf accuracy per iteration, per ionic step |
+| `scan_steps` | per ionic step: energy, structure, cell, max force, pressure |
+| `gradients` | forces per atom, Ry/Bohr as printed, plus the converted values |
+| `stress` | stress tensor (kbar) and pressure |
+| `energies` | total energy in Ry and eV, Fermi energy or HOMO/LUMO |
+
+Units are converted once, in the parser, and the original unit is kept in the
+key name where a window shows both.
+
+## Windows
+
+First version (pw.x):
+
+- **Hub**: file, status, version, calculation type, buttons enabled by what was
+  found.
+- **SCF Trace**: estimated scf accuracy per iteration.
+- **Optimization / MD**: energy, max force, pressure and volume per step, with
+  the structure animated in the 3D view.
+- **Forces / Stress**: forces per atom (arrows in the 3D view) and the stress
+  tensor.
+
+Later, each with its own program's output:
+
+- **Bands / DOS / PDOS** from bands.x, dos.x and projwfc.x (Lowdin charges come
+  with projwfc.x).
+- **Phonons** from ph.x and dynmat.x: Gamma-point modes with IR and Raman
+  intensities. Imaginary modes are printed as negative numbers; acoustic modes
+  are not exactly zero. All modes are listed with Quantum ESPRESSO's numbers.
+
+## Sample outputs and privacy
+
+Tests use only outputs of textbook systems (Si, Al, a CO molecule in a box,
+and similar) computed for this repository. Quantum ESPRESSO prints the
+pseudopotential directory, the working directory, the host and the user in its
+output, so every sample goes through `tools/sanitize_qe_output.py` before it is
+committed, and a test checks that no sample contains a path, host or user name.
+
+## Testing
+
+As in the Gaussian analyzer: `python run_tests.py` (plugin autoload off),
+dialogs through `tests/gui_harness.py`, the API checker against MoleditPy, and
+pylint as a ratchet. A real-Qt window test opens every window on every sample
+once the windows exist.
