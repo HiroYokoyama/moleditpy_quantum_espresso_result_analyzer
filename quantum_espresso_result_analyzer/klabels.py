@@ -140,12 +140,24 @@ def clean_label(text):
     return label
 
 
-def input_candidates(output_path):
-    """Input files that may sit beside *output_path*: same stem, usual suffixes."""
-    if not output_path:
-        return []
-    stem = os.path.splitext(output_path)[0]
-    return [stem + ext for ext in (".in", ".pwi", ".inp")]
+def input_candidates(output_path, named=None):
+    """Input files that may belong to *output_path*, most likely first.
+
+    pw.x does not echo its input, but it prints the file's name ("Reading input
+    from si.in"): that file beside the output (or at the path as written), then
+    the output's own stem with the usual suffixes.
+    """
+    out = []
+    if named:
+        if os.path.isabs(named):
+            out.append(named)
+        if output_path:
+            out.append(os.path.join(os.path.dirname(output_path), os.path.basename(named)))
+    if output_path:
+        stem = os.path.splitext(output_path)[0]
+        out += [stem + ext for ext in (".in", ".pwi", ".inp")]
+    seen = set()
+    return [p for p in out if not (p in seen or seen.add(p))]
 
 
 def read_input_labels(input_path, n_kpoints, max_bytes=2_000_000):

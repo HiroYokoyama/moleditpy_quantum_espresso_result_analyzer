@@ -173,7 +173,8 @@ class BandsDialog(QDialog):
     def _find_input_labels(self, output_path):
         """(input path, {k index: label}) from the first labelled input beside it."""
         n_k = len(self.bands.get("kpoints") or [])
-        for candidate in klabels.input_candidates(output_path):
+        named = self.data.get("input_file")
+        for candidate in klabels.input_candidates(output_path, named):
             if os.path.isfile(candidate):
                 labels = klabels.read_input_labels(candidate, n_k)
                 if labels:

@@ -13,6 +13,8 @@ from .parser_structure import _StructureParsingMixin
 __all__ = ["ParseCancelled", "QEParser"]
 
 _VERSION = re.compile(r"^\s*Program PWSCF v\.(\S+)\s+starts", re.MULTILINE)
+#: pw.x names its input but does not echo it; "standard input" means stdin.
+_INPUT_FILE = re.compile(r"^\s*Reading input from (.+?)\s*$", re.MULTILINE)
 _ERROR_BAR = "%%%%%%%%%%"
 _ERROR_ROUTINE = re.compile(r"Error in routine\s+(\S+)\s*\((-?\d+)\):")
 
@@ -35,6 +37,7 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
         self.data = {
             "program": None,
             "version": None,
+            "input_file": None,  # as pw.x names it, e.g. "si.in"
             "termination_status": "Running",
             "error": None,  # {"routine", "code", "message"} when pw.x stopped on one
             "calculation": None,
@@ -109,6 +112,9 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
         if match:
             self.data["program"] = "PWSCF"
             self.data["version"] = match.group(1)
+        match = _INPUT_FILE.search(self.raw_content)
+        if match and match.group(1) != "standard input":
+            self.data["input_file"] = match.group(1)
         error = self._error_block()
         if error is not None:
             self.data["error"] = error

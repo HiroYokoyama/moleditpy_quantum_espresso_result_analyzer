@@ -121,6 +121,18 @@ class TestInputLabels(unittest.TestCase):
         )
         self.assertEqual(K.input_candidates(None), [])
 
+    def test_the_name_pw_x_prints_comes_first(self):
+        out = os.path.join("runs", "job.out")
+        self.assertEqual(
+            K.input_candidates(out, "pw.si.in")[:2],
+            [os.path.join("runs", "pw.si.in"), os.path.join("runs", "job.in")],
+        )
+        absolute = os.path.abspath(os.path.join("elsewhere", "si.in"))
+        self.assertEqual(K.input_candidates(out, absolute)[0], absolute)
+
+    def test_parser_reads_the_input_name(self):
+        self.assertEqual(parsed("si_bands.out").data["input_file"], "si_bands.in")
+
 
 class TestVertexLabels(unittest.TestCase):
     def setUp(self):

@@ -54,8 +54,9 @@ All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
 - **Bands and DOS**: eigenvalues along the k path, and a broadened DOS, spin
   resolved when the run is spin polarized. The path's corners can be marked
   with lines and labelled by name or by coordinates. pw.x prints no names, so
-  they come from the input beside the output (`K_POINTS` comments such as
-  `0.5 0.5 0.5 10 ! L`), else from the standard names of the cubic lattices
+  they come from the input beside the output (the file pw.x names in
+  "Reading input from", or the output's own name with `.in`; `K_POINTS`
+  comments such as `0.5 0.5 0.5 10 ! L`), else from the standard names of the cubic lattices
   (ibrav 1-3); Γ is recognised in any lattice.
 - **Forces**: forces per atom in Ry/Bohr as pw.x prints them, and a
   convergence graph of the force, energy and cell-gradient criteria.
