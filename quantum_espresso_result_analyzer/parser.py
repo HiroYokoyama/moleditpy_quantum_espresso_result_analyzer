@@ -1,11 +1,13 @@
 """QEParser: reads pw.x output into one ``data`` dict, step by step.
 
 The parse steps follow GaussianParser: each fills part of ``self.data`` and
-every window reads from that dict. Steps grow into topic mixins as the windows
-that need them are added; see docs/DESIGN.md.
+every window reads from that dict. The steps live in topic mixins.
 """
 
 import re
+
+from .parser_electronic import _ElectronicParsingMixin
+from .parser_structure import _StructureParsingMixin
 
 __all__ = ["ParseCancelled", "QEParser"]
 
@@ -18,7 +20,7 @@ class ParseCancelled(Exception):
     """Raised by a progress callback to abort ``parse_all`` between steps."""
 
 
-class QEParser:
+class QEParser(_StructureParsingMixin, _ElectronicParsingMixin):
     """Parser for pw.x output files."""
 
     def __init__(self):
@@ -34,17 +36,29 @@ class QEParser:
             "version": None,
             "termination_status": "Running",
             "error": None,  # {"routine", "code", "message"} when pw.x stopped on one
+            "calculation": None,
             "atoms": [],
-            "coords": [],
+            "coords": [],  # Angstrom
             "lattice": [],  # 3x3 cell, Angstrom
-            "charge": 0,
+            "isolated_molecule": False,
+            "structures": [],  # every structure printed, first to last
             "scf_traces": [],
-            "scan_steps": [],
-            "gradients": [],
+            "energies_ry": [],  # every converged ("!") total energy
+            "final_energy_ry": None,
+            "final_energy_ev": None,
+            "fermi_energy_ev": None,
+            "homo_ev": None,
+            "lumo_ev": None,
         }
 
     #: (method name, label) in execution order.
-    PARSE_STEPS = (("parse_basic", "Reading job information"),)
+    PARSE_STEPS = (
+        ("parse_basic", "Reading job information"),
+        ("parse_calculation", "Reading the calculation type"),
+        ("parse_structure", "Reading structures"),
+        ("parse_scf_traces", "Reading SCF iterations"),
+        ("parse_energies", "Reading energies"),
+    )
 
     def load_from_memory(self, content, filename="", progress=None):
         """Store the output text and run parse_all on it."""
@@ -79,6 +93,8 @@ class QEParser:
             self.data["error"] = error
             text = f"{error['routine']}: {error['message']}".strip(": ")
             self.data["termination_status"] = f"Error termination ({text})"
+        elif "convergence NOT achieved" in self.raw_content:
+            self.data["termination_status"] = "SCF not converged"
         elif any(line.strip() == "JOB DONE." for line in self.lines[-50:]):
             self.data["termination_status"] = "Terminated normally"
 

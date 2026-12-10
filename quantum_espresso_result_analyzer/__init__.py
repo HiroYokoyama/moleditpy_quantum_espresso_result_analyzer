@@ -3,7 +3,10 @@
 PLUGIN_NAME = "Quantum ESPRESSO Result Analyzer"
 PLUGIN_VERSION = "0.0.1"
 PLUGIN_AUTHOR = "HiroYokoyama"
-PLUGIN_DESCRIPTION = "Analyzer for Quantum ESPRESSO output files (.out, .log, .pwo)."
+PLUGIN_DESCRIPTION = (
+    "[Under development] Analyzer for Quantum ESPRESSO pw.x output files "
+    "(.out, .log, .pwo): structure and cell, SCF trace, energies."
+)
 PLUGIN_TAGS = ["Analysis", "DFT", "File", "Periodic"]
 PLUGIN_SUPPORTED_MOLEDITPY_VERSION = ">=5.0.0, <6.0.0"
 PLUGIN_SUPPORTED_PYTHON_VERSION = ">=3.9, <3.15"
@@ -22,6 +25,10 @@ _context = None  # Stored from initialize() so run() can use the registry API
 OUTPUT_EXTENSIONS = (".out", ".log", ".pwo")
 
 _PWSCF_HEADER = re.compile(r"^\s*Program PWSCF v\.", re.MULTILINE)
+
+#: How far into a file the banner is looked for. MPI can print a hundred lines of
+#: warnings first, which already pushes it past 4 KB.
+HEADER_CHARS = 65536
 
 
 def _open_qe_file(path, context):
@@ -80,8 +87,8 @@ def _open_qe_analyzer_empty(context):
         except (RuntimeError, AttributeError) as e:
             logging.warning("Could not re-raise the existing analyzer window: %s", e)
 
-    from .parser import QEParser
     from .gui import QEResultAnalyzerDialog
+    from .parser import QEParser
 
     win = QEResultAnalyzerDialog(mw, QEParser(), "", context)
     context.register_window("analyzer", win)
@@ -107,7 +114,7 @@ def _on_document_reset(context):
 def is_qe_output(path):
     """Whether the start of *path* identifies it as pw.x output."""
     with open(path, "r", encoding="utf-8", errors="ignore") as f:
-        header = f.read(4096)
+        header = f.read(HEADER_CHARS)
     return _PWSCF_HEADER.search(header) is not None
 
 

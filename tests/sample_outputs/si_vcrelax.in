@@ -1,0 +1,29 @@
+&control
+  calculation = 'vc-relax'
+  prefix = 'sivc'
+  outdir = './tmp'
+  pseudo_dir = '.'
+/
+&system
+  ibrav = 0, nat = 2, ntyp = 1
+  ecutwfc = 18.0
+/
+&electrons
+  conv_thr = 1.0d-8
+/
+&ions
+/
+&cell
+  press = 0.0
+/
+ATOMIC_SPECIES
+ Si 28.086 Si.bhs
+CELL_PARAMETERS angstrom
+ 0.000 2.800 2.800
+ 2.800 0.000 2.800
+ 2.800 2.800 0.000
+ATOMIC_POSITIONS crystal
+ Si 0.00 0.00 0.00
+ Si 0.26 0.25 0.25
+K_POINTS automatic
+ 4 4 4 1 1 1

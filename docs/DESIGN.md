@@ -5,7 +5,7 @@ Gaussian, GAMESS and ORCA result analyzers show theirs: one hub window that
 loads the result, puts the structure in the main 3D view, and opens one window
 per kind of result.
 
-Status: in development. Nothing is released.
+Status: under development. 0.0.1 reads pw.x output: status, structure and cell, SCF trace and energies.
 
 ## Principles
 
@@ -30,7 +30,7 @@ Status: in development. Nothing is released.
 | Step | Gaussian analyzer | This plugin |
 |---|---|---|
 | Openers | `.log`, `.out` (and `.fchk`), priority 110 | `.out`, `.log`, `.pwo`, priority 110 |
-| Recognising a file | header in the first 4096 characters | `Program PWSCF v.` in the first 4096 characters |
+| Recognising a file | header in the first 4096 characters | `Program PWSCF v.` in the first 64 KB: MPI can print a hundred lines of warnings before the banner |
 | Someone else's file | opener returns `False` (MoleditPy >= 5.2), raises on an older host | the same |
 | Drop on the main window | drop handler, same check | the same |
 | Extensions menu | opens an empty analyzer | the same |
@@ -56,7 +56,7 @@ Planned `data` keys for pw.x (first version):
 | Key | Content |
 |---|---|
 | `program`, `version` | `PWSCF`, the version string |
-| `termination_status` | `Terminated normally` on `JOB DONE.`; an error or `Running` otherwise |
+| `termination_status` | `Terminated normally` on `JOB DONE.`; `SCF not converged` when pw.x stopped on `convergence NOT achieved` (it still prints `JOB DONE.`); `Error termination (routine: message)`; `Running` otherwise |
 | `calculation` | scf, nscf, bands, relax, vc-relax, md, vc-md |
 | `settings` | ecutwfc, ecutrho, k points, smearing, nspin, functional |
 | `atoms`, `coords` | final structure, Angstrom |

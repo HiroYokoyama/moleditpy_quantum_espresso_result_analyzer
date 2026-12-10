@@ -1,0 +1,747 @@
+"""Main window: file loading, the 3D structure view and the analysis launchers."""
+
+import json
+import logging
+import math
+import os
+from datetime import datetime
+
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QAction, QDesktopServices, QIcon
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QFileDialog,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QMenuBar,
+    QMessageBox,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import PLUGIN_VERSION
+from .loading import load_qe_parser
+from .settings import load_section, save_section
+from .utils import (
+    determine_bonds_without_dummies,
+    list_qe_output_files,
+    normalize_atom_symbol,
+    notify,
+    sync_main_window_file,
+)
+
+try:
+    from rdkit import Chem
+    from rdkit.Geometry import Point3D
+except ImportError:
+    Chem = None
+    Point3D = None
+
+#: Every file the window opens directly.
+OUTPUT_EXTENSIONS = (".out", ".log", ".pwo")
+
+# Tells the Quantum ESPRESSO window apart from the other analyzers at a glance.
+THEME_WINDOW = "#f4fbf3"
+THEME_PANEL = "#e5f5e2"
+THEME_MENU = "#d5edd0"
+THEME_ACCENT = "#0066cc"
+
+_LABEL_CSS = "font-size: 9pt; background: transparent; border: none; padding: 0;"
+_STATUS_COLOURS = {
+    "ok": "#28a745",
+    "warn": "#fd7e14",
+    "idle": "#6c757d",
+    "error": "#dc3545",
+}
+
+
+def cell_property_json(lattice):
+    """The suite-wide ``moleditpy_cell`` record for a 3x3 lattice (Angstrom).
+
+    The periodic plugins (the Quantum ESPRESSO Input Generator among them)
+    read this molecule property. None when the lattice cannot form a cell.
+    """
+    rows = [[float(v) for v in row] for row in lattice]
+    if any(not math.isfinite(v) for row in rows for v in row):
+        return None
+    (ax, ay, az), (bx, by, bz), (cx, cy, cz) = rows
+    volume = (
+        ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)
+    )
+    if abs(volume) < 1e-6:
+        return None
+    record = {
+        "version": 1,
+        "lattice": [[round(v, 8) for v in row] for row in rows],
+        "origin": [0.0, 0.0, 0.0],
+        "pbc": [True, True, True],
+    }
+    return json.dumps(record, separators=(",", ":"))
+
+
+def accept_drop_as_copy(event) -> bool:
+    """Accept a file drag as a copy. False, and refused, if the source cannot copy.
+
+    Never acceptProposedAction(): Shift during a drag from Explorer proposes a
+    move, and accepting one tells Explorer the file now lives here, so it removes
+    the original. A dropped file is only ever read.
+    """
+    if not event.possibleActions() & Qt.DropAction.CopyAction:
+        event.ignore()
+        return False
+    event.setDropAction(Qt.DropAction.CopyAction)
+    event.accept()
+    return True
+
+
+def status_kind(status):
+    """The colour class of a status text: ok, warn, idle or error."""
+    if status.startswith("Terminated normally"):
+        return "ok"
+    if status.startswith(("Running", "SCF not converged")):
+        return "warn"
+    if status.startswith("No file loaded"):
+        return "idle"
+    return "error"
+
+
+def summary_lines(data):
+    """Short lines describing the run for the file panel."""
+    lines = []
+    calculation = data.get("calculation")
+    if calculation:
+        lines.append(f"Calculation: {calculation}")
+    optimized = data.get("optimized_energy_ry")
+    if optimized is not None:
+        bfgs = data.get("bfgs") or {}
+        steps = f" after {bfgs['steps']} BFGS steps" if bfgs else ""
+        lines.append(
+            f"Final {data.get('optimized_quantity') or 'energy'}: "
+            f"{optimized:.8f} Ry{steps}"
+        )
+    energy = data.get("final_energy_ry")
+    if energy is not None:
+        label = "Last SCF energy" if optimized is not None else "Total energy"
+        lines.append(f"{label}: {energy:.8f} Ry")
+    fermi = data.get("fermi_energy_ev")
+    if fermi is not None:
+        lines.append(f"Fermi energy: {fermi:.4f} eV")
+    elif data.get("homo_ev") is not None:
+        gap = ""
+        if data.get("lumo_ev") is not None:
+            gap = f", LUMO {data['lumo_ev']:.4f} eV"
+        lines.append(f"HOMO {data['homo_ev']:.4f} eV{gap}")
+    return lines
+
+
+class ElidedLabel(QLabel):
+    """Label that elides its text with an ellipsis to fit the current width."""
+
+    def __init__(self, text="", parent=None):
+        super().__init__(parent)
+        self._full_text = text
+        super().setText(text)
+
+    def setText(self, text):
+        """Store the full text and redraw it elided to the current width."""
+        self._full_text = text
+        self._update_elided_text()
+
+    def resizeEvent(self, event):
+        """Re-elide the text when the label is resized."""
+        super().resizeEvent(event)
+        self._update_elided_text()
+
+    def _update_elided_text(self):
+        fm = self.fontMetrics()
+        elided = fm.elidedText(
+            self._full_text, Qt.TextElideMode.ElideMiddle, self.width()
+        )
+        super().setText(elided)
+
+
+class _DirectoryFilePicker(QDialog):
+    """Lists the output files in a directory for selection."""
+
+    def __init__(self, parent, directory: str, filenames: list[str]):
+        super().__init__(parent)
+        self.directory = directory
+        self.selected_path = None
+
+        self.setWindowTitle(
+            f"Select Quantum ESPRESSO Output: {os.path.basename(directory)} "
+            f"({len(filenames)} files)"
+        )
+        self.resize(500, 380)
+
+        layout = QVBoxLayout(self)
+        lbl = QLabel(
+            f"<b>{len(filenames)}</b> file(s) found in:<br><small>{directory}</small>"
+        )
+        lbl.setWordWrap(True)
+        layout.addWidget(lbl)
+
+        self._list = QListWidget()
+        self._list.setAlternatingRowColors(True)
+        for name in filenames:
+            item = QListWidgetItem(name)
+            item.setData(Qt.ItemDataRole.UserRole, os.path.join(directory, name))
+            self._list.addItem(item)
+        self._list.itemDoubleClicked.connect(self._accept_item)
+        layout.addWidget(self._list)
+
+        btn_box = QHBoxLayout()
+        btn_ok = QPushButton("Open")
+        btn_ok.setDefault(True)
+        btn_ok.clicked.connect(self._accept_selection)
+        btn_cancel = QPushButton("Cancel")
+        btn_cancel.clicked.connect(self.reject)
+        btn_box.addStretch()
+        btn_box.addWidget(btn_ok)
+        btn_box.addWidget(btn_cancel)
+        layout.addLayout(btn_box)
+
+        if filenames:
+            self._list.setCurrentRow(0)
+
+    def _accept_item(self, item):
+        self.selected_path = item.data(Qt.ItemDataRole.UserRole)
+        self.accept()
+
+    def _accept_selection(self):
+        item = self._list.currentItem()
+        if item:
+            self.selected_path = item.data(Qt.ItemDataRole.UserRole)
+            self.accept()
+
+
+class QEResultAnalyzerDialog(QDialog):
+    """Main plugin window: loads pw.x output, draws the structure, opens analyses."""
+
+    # pylint: disable=attribute-defined-outside-init
+    # Qt pattern: widget attributes are set in init_ui(), called from __init__.
+
+    SUB_DIALOGS = ("scf_dlg",)
+
+    def __init__(self, parent, parser, file_path, context=None):
+        super().__init__(parent)
+        self.mw = parent
+        self.parser = parser
+        self.file_path = file_path
+        self.context = context
+        self.scf_dlg = None
+        self.settings_file = os.path.join(os.path.dirname(__file__), "settings.json")
+        self.attach_cell = bool(
+            load_section(self.settings_file, "structure_settings").get(
+                "attach_cell", True
+            )
+        )
+
+        self.setWindowTitle(f"Quantum ESPRESSO Result Analyzer (v{PLUGIN_VERSION})")
+        self.resize(450, 520)
+        self.setAcceptDrops(True)
+        self._positioned = False
+        self.init_ui()
+
+        # Only for a real file: an empty analyzer must not blank out the
+        # name of whatever the main window already has open.
+        if self.file_path:
+            host = context.get_main_window() if context is not None else self.mw
+            sync_main_window_file(host, self.file_path, context)
+
+    def showEvent(self, event):
+        """Shift the window right of the default centred position on first show."""
+        super().showEvent(event)
+        if not self._positioned:
+            self._positioned = True
+            try:
+                self.move(self.x() + 600, self.y())
+            except (RuntimeError, AttributeError) as e:
+                logging.warning(
+                    "Could not shift the analyzer window position on first show: %s", e
+                )
+
+    def get_icon(self, name):
+        """The icon *name* from the package's icon directory."""
+        icon_path = os.path.join(os.path.dirname(__file__), "icon", name)
+        if os.path.exists(icon_path):
+            return QIcon(icon_path)
+        return QIcon()
+
+    # Drag and drop: a folder opens the picker, an output file loads directly.
+
+    def dragEnterEvent(self, event):
+        """Accept a dragged folder or output file, reject anything else."""
+        mime = event.mimeData()
+        if mime.hasUrls():
+            for url in mime.urls():
+                local = url.toLocalFile()
+                if os.path.isdir(local) or local.lower().endswith(OUTPUT_EXTENSIONS):
+                    accept_drop_as_copy(event)
+                    return
+        event.ignore()
+
+    def dragMoveEvent(self, event):
+        self.dragEnterEvent(event)
+
+    def dropEvent(self, event):
+        """Open a dropped folder via the file picker, or load a dropped file."""
+        for url in event.mimeData().urls():
+            local = url.toLocalFile()
+            if os.path.isdir(local):
+                open_it = self._open_directory_path
+            elif local.lower().endswith(OUTPUT_EXTENSIONS) and os.path.isfile(local):
+                open_it = self.load_file
+            else:
+                continue
+            # After the drop returns: opening can show a modal picker or message,
+            # and the file manager stays frozen until this handler ends.
+            if accept_drop_as_copy(event):
+                QTimer.singleShot(0, self, lambda p=local, f=open_it: f(p))
+            return
+        event.ignore()
+
+    def _open_directory_path(self, directory: str):
+        """Run the Select-from-Directory picker for *directory*."""
+        found = list_qe_output_files(directory)
+        if not found:
+            QMessageBox.information(
+                self,
+                "No Files Found",
+                "No Quantum ESPRESSO output files (*.out, *.log, *.pwo) found in:\n"
+                f"{directory}",
+            )
+            return
+        if len(found) == 1:
+            self.load_file(os.path.join(directory, found[0]))
+            return
+        picker = _DirectoryFilePicker(self, directory, found)
+        if picker.exec() == QDialog.DialogCode.Accepted and picker.selected_path:
+            self.load_file(picker.selected_path)
+
+    def init_ui(self):
+        """Build the menu bar, the file panel and the analysis buttons."""
+        self.setStyleSheet(
+            f"QEResultAnalyzerDialog {{ background-color: {THEME_WINDOW}; }}"
+        )
+        layout = QVBoxLayout(self)
+
+        menu_bar = QMenuBar(self)
+        menu_bar.setStyleSheet(
+            f"QMenuBar {{ background-color: {THEME_MENU}; padding: 5px; font-size: 11pt; }}"
+        )
+        layout.addWidget(menu_bar)
+
+        file_menu = menu_bar.addMenu("&File")
+        for text, shortcut, icon, slot in (
+            ("&Select File", "Ctrl+O", "menu_open.svg", self.open_file),
+            ("Select from &Directory", "Ctrl+D", "menu_open.svg", self.open_directory),
+            ("&Reload File", "Ctrl+R", "menu_reload.svg", self.reload_file),
+            (
+                "Open &Output File",
+                "Ctrl+Shift+O",
+                "menu_output.svg",
+                self.open_output_file,
+            ),
+        ):
+            action = QAction(text, self)
+            action.setShortcut(shortcut)
+            action.setIcon(self.get_icon(icon))
+            action.triggered.connect(slot)
+            file_menu.addAction(action)
+
+        self.attach_cell_action = QAction("Attach &Unit Cell (PBC)", self)
+        self.attach_cell_action.setCheckable(True)
+        self.attach_cell_action.setChecked(self.attach_cell)
+        self.attach_cell_action.toggled.connect(self._toggle_attach_cell)
+        file_menu.addAction(self.attach_cell_action)
+
+        file_menu.addSeparator()
+        close_action = QAction("&Close", self)
+        close_action.setShortcut("Ctrl+W")
+        close_action.setIcon(self.get_icon("menu_close.svg"))
+        close_action.triggered.connect(self.close)
+        file_menu.addAction(close_action)
+
+        analysis_menu = menu_bar.addMenu("&Analysis")
+        scf_action = QAction("SCF Trace", self)
+        scf_action.triggered.connect(self.show_scf_trace)
+        analysis_menu.addAction(scf_action)
+
+        help_menu = menu_bar.addMenu("&Help")
+        about_action = QAction("&About Quantum ESPRESSO Result Analyzer", self)
+        about_action.triggered.connect(self.show_about)
+        help_menu.addAction(about_action)
+
+        file_frame = QWidget()
+        file_frame.setStyleSheet(f"""
+            QWidget {{
+                background-color: {THEME_PANEL};
+                border: 2px solid {THEME_ACCENT};
+                border-radius: 5px;
+                padding: 10px;
+            }}
+        """)
+        file_frame_layout = QHBoxLayout(file_frame)
+        file_frame_layout.setContentsMargins(10, 10, 10, 10)
+
+        info = QVBoxLayout()
+        lbl_current = QLabel("<b>Current File:</b>")
+        lbl_current.setStyleSheet("font-size: 10pt; " + _LABEL_CSS)
+        info.addWidget(lbl_current)
+
+        self.lbl_file_path = QLabel(os.path.basename(self.file_path))
+        self.lbl_file_path.setStyleSheet(
+            f"color: {THEME_ACCENT}; font-weight: bold; " + _LABEL_CSS
+        )
+        self.lbl_file_path.setWordWrap(True)
+        info.addWidget(self.lbl_file_path)
+
+        self.lbl_file_dir = ElidedLabel(os.path.dirname(self.file_path))
+        self.lbl_file_dir.setStyleSheet(f"color: {THEME_ACCENT}; " + _LABEL_CSS)
+        self.lbl_file_dir.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
+        info.addWidget(self.lbl_file_dir)
+
+        self.lbl_status = QLabel("Status: ---")
+        self.lbl_status.setWordWrap(True)
+        info.addWidget(self.lbl_status)
+
+        self.lbl_summary = QLabel("")
+        self.lbl_summary.setStyleSheet("color: #333; " + _LABEL_CSS)
+        info.addWidget(self.lbl_summary)
+
+        self.lbl_updated = QLabel("Updated: ---")
+        self.lbl_updated.setStyleSheet("color: #555; " + _LABEL_CSS)
+        info.addWidget(self.lbl_updated)
+
+        self.lbl_version = QLabel("Quantum ESPRESSO Version: ---")
+        self.lbl_version.setStyleSheet("color: #555; " + _LABEL_CSS)
+        info.addWidget(self.lbl_version)
+
+        file_frame_layout.addLayout(info, 1)
+
+        buttons = QVBoxLayout()
+        for text, icon, colours, slot, tip in (
+            (
+                "Select File",
+                "menu_open.svg",
+                ("#0066cc", "#0052a3", "#003d7a"),
+                self.open_file,
+                "Select Quantum ESPRESSO Output File\nShift+Click: Select from Directory",
+            ),
+            (
+                "Reload",
+                "menu_reload.svg",
+                ("#28a745", "#218838", "#1e7e34"),
+                self.reload_file,
+                "Reload the currently opened output file",
+            ),
+            (
+                "Open Output",
+                "menu_output.svg",
+                ("#ffaa00", "#ff9900", "#e68a00"),
+                self.open_output_file,
+                "Open the raw output file in the text viewer",
+            ),
+        ):
+            button = QPushButton(text)
+            button.setIcon(self.get_icon(icon))
+            button.setStyleSheet(f"""
+                QPushButton {{
+                    background-color: {colours[0]};
+                    color: white;
+                    font-size: 10pt;
+                    font-weight: bold;
+                    padding: 8px 15px;
+                    border-radius: 5px;
+                    border: none;
+                    text-align: left;
+                }}
+                QPushButton:hover {{ background-color: {colours[1]}; }}
+                QPushButton:pressed {{ background-color: {colours[2]}; }}
+            """)
+            button.clicked.connect(slot)
+            button.setToolTip(tip)
+            buttons.addWidget(button)
+        file_frame_layout.addLayout(buttons)
+        layout.addWidget(file_frame)
+
+        grid = QGridLayout()
+        grid.setSpacing(12)
+        layout.addLayout(grid)
+        button_style = """
+            QPushButton {
+                background-color: #ffffff;
+                border: 2px solid #cccccc;
+                border-radius: 8px;
+                padding: 12px 15px;
+                font-size: 10pt;
+                font-weight: bold;
+                text-align: left;
+                min-height: 40px;
+            }
+            QPushButton:hover { background-color: #f0f8ff; border: 2px solid #0066cc; }
+            QPushButton:pressed { background-color: #e0e8ff; }
+            QPushButton:disabled {
+                background-color: #f0f0f0;
+                border: 2px solid #dddddd;
+                color: #999999;
+            }
+        """
+        self.btn_scf = QPushButton("SCF Trace")
+        self.btn_scf.setIcon(self.get_icon("icon_scf.svg"))
+        self.btn_scf.setIconSize(QSize(32, 32))
+        self.btn_scf.setStyleSheet(button_style)
+        self.btn_scf.clicked.connect(self.show_scf_trace)
+        grid.addWidget(self.btn_scf, 0, 0)
+
+        layout.addStretch()
+        btn_layout = QHBoxLayout()
+        btn_layout.addStretch()
+        btn_close = QPushButton("Close")
+        btn_close.clicked.connect(self.close)
+        btn_layout.addWidget(btn_close)
+        layout.addLayout(btn_layout)
+
+        self.update_file_info_labels()
+        self.update_button_states()
+
+    def close_all_sub_dialogs(self):
+        """Close every open analysis window; False if one refused."""
+        for attr in self.SUB_DIALOGS:
+            dlg = getattr(self, attr, None)
+            if dlg is not None:
+                try:
+                    if dlg.close() is False:
+                        return False
+                except (RuntimeError, AttributeError) as e:
+                    logging.warning("Could not close the %s window: %s", attr, e)
+                setattr(self, attr, None)
+        return True
+
+    def reject(self):
+        """Route Esc through close() so closeEvent cleanup always runs."""
+        self.close()
+
+    def closeEvent(self, event):
+        """Close every analysis window and deregister this one.
+
+        accept() rather than super().closeEvent(), which would route back
+        through reject() -> close() and recurse.
+        """
+        if not self.close_all_sub_dialogs():
+            event.ignore()
+            return
+        if self.context is not None:
+            try:
+                self.context.register_window("analyzer", None)
+            except (RuntimeError, AttributeError) as exc:
+                logging.warning("Could not deregister analyzer window: %s", exc)
+        event.accept()
+
+    def show_about(self):
+        """Show the About box."""
+        QMessageBox.about(
+            self,
+            "About Quantum ESPRESSO Result Analyzer",
+            f"<b>Quantum ESPRESSO Result Analyzer v{PLUGIN_VERSION}</b> "
+            "(under development)<br><br>"
+            "Analyzer for Quantum ESPRESSO output files.<br><br>"
+            "<b>Author:</b> Hiromichi Yokoyama<br>"
+            "<b>License:</b> LGPL-3.0-or-later<br>"
+            '<b>GitHub:</b> <a href="https://github.com/HiroYokoyama/'
+            'moleditpy_quantum_espresso_result_analyzer">'
+            "https://github.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer</a>",
+        )
+
+    def open_file(self):
+        """Prompt for an output file, or run the directory picker on Shift+click."""
+        if QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier:
+            self.open_directory()
+            return
+        start_dir = os.path.dirname(self.file_path) if self.file_path else ""
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Open Quantum ESPRESSO Output",
+            start_dir,
+            "Quantum ESPRESSO Output (*.out *.log *.pwo);;All Files (*)",
+        )
+        if path:
+            self.load_file(path)
+
+    def load_file(self, path):
+        """Load *path* and refresh the window and the 3D view."""
+        if not self.close_all_sub_dialogs():
+            return
+        try:
+            new_parser = load_qe_parser(path, self)
+            if new_parser is None:  # cancelled by the user
+                notify(self, "Loading cancelled", 3000)
+                return
+            self.parser = new_parser
+            self.file_path = path
+            sync_main_window_file(self.mw, path, self.context)
+            self.update_file_info_labels()
+            self.load_structure_3d(fit_camera=True)
+            self.update_button_states()
+            notify(self, f"Successfully loaded: {os.path.basename(path)}", 5000)
+        # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            logging.error("Loading %s failed: %s", path, e, exc_info=True)
+            QMessageBox.critical(self, "Error", f"Failed to load file:\n{e}")
+
+    def update_file_info_labels(self):
+        """Show the file, its status, a short summary and the program version."""
+        data = self.parser.data if self.parser else {}
+        self.lbl_file_path.setText(os.path.basename(self.file_path))
+        self.lbl_file_path.setToolTip(self.file_path)
+        self.lbl_file_dir.setText(os.path.dirname(self.file_path))
+        self.lbl_file_dir.setToolTip(self.file_path)
+
+        mtime_str = "---"
+        if self.file_path and os.path.exists(self.file_path):
+            try:
+                dt = datetime.fromtimestamp(os.path.getmtime(self.file_path))
+                mtime_str = dt.strftime("%Y-%m-%d %H:%M:%S")
+            except OSError as e:
+                logging.warning(
+                    "Could not read the modification time of %s: %s", self.file_path, e
+                )
+        self.lbl_updated.setText(f"Updated: {mtime_str}")
+        self.lbl_version.setText(
+            f"Quantum ESPRESSO Version: {data.get('version') or 'Unknown'}"
+        )
+
+        if not self.file_path:
+            status = "No file loaded"
+        else:
+            status = data.get("termination_status") or "Running"
+        self.lbl_status.setText(f"Status: {status}")
+        colour = _STATUS_COLOURS[status_kind(status)]
+        self.lbl_status.setStyleSheet(
+            f"color: {colour}; font-weight: bold; " + _LABEL_CSS
+        )
+        self.lbl_summary.setText("\n".join(summary_lines(data)))
+
+    def reload_file(self):
+        """Re-parse the currently loaded file."""
+        if self.file_path and os.path.exists(self.file_path):
+            self.load_file(self.file_path)
+        else:
+            QMessageBox.warning(
+                self, "Error", "No file currently loaded or file not found."
+            )
+
+    def open_output_file(self):
+        """Open the loaded output in the system's default text viewer."""
+        if self.file_path and os.path.exists(self.file_path):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(self.file_path))
+        else:
+            QMessageBox.warning(
+                self, "Error", "No output file path available or file does not exist."
+            )
+
+    def open_directory(self):
+        """Pick a directory and choose one of its output files."""
+        start_dir = os.path.dirname(self.file_path) if self.file_path else ""
+        chosen_dir = QFileDialog.getExistingDirectory(
+            self, "Select from Directory", start_dir
+        )
+        if chosen_dir:
+            self._open_directory_path(chosen_dir)
+
+    def update_button_states(self):
+        """Enable each analysis button only when its data was found."""
+        has_scf = bool(self.parser.data.get("scf_traces"))
+        self.btn_scf.setEnabled(has_scf)
+        self.btn_scf.setToolTip("" if has_scf else "No SCF iteration data found")
+
+    def _toggle_attach_cell(self, checked):
+        """Persist the unit-cell option and redraw the structure with it applied."""
+        self.attach_cell = bool(checked)
+        save_section(
+            self.settings_file, "structure_settings", {"attach_cell": self.attach_cell}
+        )
+        self.load_structure_3d()
+
+    def build_molecule(self):
+        """The final structure as an RDKit molecule, with its cell attached, or None."""
+        atoms = self.parser.data.get("atoms") or []
+        coords = self.parser.data.get("coords") or []
+        if not atoms or len(atoms) != len(coords) or Chem is None:
+            return None
+        mol = Chem.RWMol()  # pylint: disable=no-member
+        conf = Chem.Conformer(len(atoms))  # pylint: disable=no-member
+        for i, sym in enumerate(atoms):
+            idx = mol.AddAtom(Chem.Atom(normalize_atom_symbol(sym)))  # pylint: disable=no-member
+            x, y, z = coords[i]
+            conf.SetAtomPosition(idx, Point3D(x, y, z))
+        mol.AddConformer(conf)
+        lattice = self.parser.data.get("lattice") or []
+        # Bond orders of a bulk solid from one cell's atoms are meaningless.
+        determine_bonds_without_dummies(
+            mol, charge=0, bond_orders=bool(self.parser.data.get("isolated_molecule"))
+        )
+        final_mol = mol.GetMol()
+        if self.attach_cell and len(lattice) == 3:
+            record = cell_property_json(lattice)
+            if record is not None:
+                final_mol.SetProp("moleditpy_cell", record)
+        return final_mol
+
+    def load_structure_3d(self, fit_camera=False):
+        """Draw the final structure in the host's 3D view."""
+        try:
+            final_mol = self.build_molecule()
+            if final_mol is None:
+                return
+            if hasattr(self.mw, "current_mol"):
+                self.mw.current_mol = final_mol
+            self.context.draw_molecule_3d(final_mol)
+            if hasattr(self.mw, "ui_manager"):
+                self.mw.is_xyz_derived = True
+                if hasattr(self.context, "enter_3d_viewer_mode"):
+                    self.context.enter_3d_viewer_mode()
+                else:
+                    self.context.set_3d_features_enabled(True)
+            if fit_camera:
+                self.context.reset_3d_camera()
+            plotter = getattr(
+                getattr(self.mw, "view_3d_manager", None), "plotter", None
+            )
+            if plotter is not None:
+                plotter.render()
+        # C++ library boundary: RDKit/VTK/pyvista exceptions do not map to Python types
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            logging.error(
+                "Drawing the structure of %s failed: %s",
+                self.file_path,
+                e,
+                exc_info=True,
+            )
+
+    def show_scf_trace(self):
+        """Open the SCF Trace window."""
+        traces = self.parser.data.get("scf_traces") or []
+        if not traces:
+            QMessageBox.information(self, "SCF Trace", "No SCF iteration data found.")
+            return
+        try:
+            from .scf_analysis import SCFTraceDialog
+
+            if self.scf_dlg is not None:
+                self.scf_dlg.close()
+            self.scf_dlg = SCFTraceDialog(self, traces)
+            self.scf_dlg.show()
+        # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            logging.error("Opening the SCF Trace window failed: %s", e, exc_info=True)
+            QMessageBox.critical(self, "Error", f"Could not open SCF Trace:\n{e}")

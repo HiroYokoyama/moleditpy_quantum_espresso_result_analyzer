@@ -1,0 +1,19 @@
+{
+  "source": "quantum_espresso_result_analyzer/__init__.py",
+  "title": "Quantum ESPRESSO Result Analyzer",
+  "package": "quantum_espresso_result_analyzer",
+  "archive": "quantum_espresso_result_analyzer_{version}.zip",
+  "assets": [
+    "quantum_espresso_result_analyzer_{version}.zip"
+  ],
+  "include": [
+    "README.md",
+    "LICENSE",
+    "COPYING",
+    "LICENSING.md"
+  ],
+  "exclude": [
+    "*/__pycache__/*",
+    "*/.git/*"
+  ]
+}

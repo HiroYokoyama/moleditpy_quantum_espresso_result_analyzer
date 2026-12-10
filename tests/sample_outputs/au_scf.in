@@ -1,0 +1,22 @@
+&control
+  calculation = 'scf'
+  prefix = 'au'
+  outdir = './tmp'
+  pseudo_dir = '.'
+  tprnfor = .true.
+  tstress = .true.
+/
+&system
+  ibrav = 2, celldm(1) = 7.70, nat = 1, ntyp = 1
+  ecutwfc = 25.0, ecutrho = 200.0
+  occupations = 'smearing', smearing = 'mv', degauss = 0.02
+/
+&electrons
+  conv_thr = 1.0d-8
+/
+ATOMIC_SPECIES
+ Au 196.97 Au.pz-rrkjus_aewfc.UPF
+ATOMIC_POSITIONS crystal
+ Au 0.0 0.0 0.0
+K_POINTS automatic
+ 6 6 6 1 1 1
