@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSizePolicy,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -29,10 +30,13 @@ from .results import dos_available
 from .settings import load_section, save_section
 from .utils import (
     attach_cell_to,
+    cell_property_json,
     determine_bonds_without_dummies,
+    draw_cell_box,
     list_qe_output_files,
     normalize_atom_symbol,
     notify,
+    supercell,
     sync_main_window_file,
 )
 
@@ -232,7 +236,7 @@ class QEResultAnalyzerDialog(QDialog):
         )
 
         self.setWindowTitle(f"Quantum ESPRESSO Result Analyzer (v{PLUGIN_VERSION})")
-        self.resize(450, 520)
+        self.resize(450, 555)
         self.setAcceptDrops(True)
         self._positioned = False
         self.init_ui()
@@ -359,11 +363,12 @@ class QEResultAnalyzerDialog(QDialog):
 
         analysis_menu = menu_bar.addMenu("&Analysis")
         for label, slot in (
-            ("Optimization / MD", self.show_trajectory),
-            ("Forces", self.show_forces),
+            # The order pw.x prints them: SCF, eigenvalues, forces, the step.
             ("SCF Trace", self.show_scf_trace),
             ("Bands", self.show_bands),
             ("DOS", self.show_dos),
+            ("Forces", self.show_forces),
+            ("Optimization / MD", self.show_trajectory),
             (None, None),
             ("Properties", self.show_properties),
         ):
@@ -498,16 +503,18 @@ class QEResultAnalyzerDialog(QDialog):
         """
         for n, (attr, label, icon, slot) in enumerate(
             (
+                # The order pw.x prints them, as in the Gaussian analyzer:
+                # SCF, eigenvalues, forces, then the optimization or MD step.
+                ("btn_scf", "SCF Trace", "icon_scf.svg", self.show_scf_trace),
+                ("btn_bands", "Bands", "icon_mo.svg", self.show_bands),
+                ("btn_dos", "DOS", "icon_dos.svg", self.show_dos),
+                ("btn_forces", "Forces", "icon_forces.svg", self.show_forces),
                 (
                     "btn_traj",
                     "Optimization / MD",
                     "icon_traj.svg",
                     self.show_trajectory,
                 ),
-                ("btn_forces", "Forces", "icon_forces.svg", self.show_forces),
-                ("btn_scf", "SCF Trace", "icon_scf.svg", self.show_scf_trace),
-                ("btn_bands", "Bands", "icon_mo.svg", self.show_bands),
-                ("btn_dos", "DOS", "icon_dos.svg", self.show_dos),
                 ("btn_props", "Properties", "menu_output.svg", self.show_properties),
             )
         ):
@@ -518,6 +525,31 @@ class QEResultAnalyzerDialog(QDialog):
             button.clicked.connect(slot)
             setattr(self, attr, button)
             grid.addWidget(button, n // 2, n % 2)
+
+        # Supercell: the final structure repeated along a, b and c.
+        super_row = QHBoxLayout()
+        super_row.addWidget(QLabel("Supercell:"))
+        self.supercell_spins = []
+        for axis in "abc":
+            spin = QSpinBox()
+            spin.setRange(1, 10)
+            spin.setValue(1)
+            spin.setPrefix(f"{axis} ")
+            spin.setToolTip(f"Copies of the cell along {axis}")
+            super_row.addWidget(spin)
+            self.supercell_spins.append(spin)
+        self.btn_supercell = QPushButton("Show")
+        self.btn_supercell.setToolTip(
+            "Show the final structure repeated in the 3D view (1 x 1 x 1: the cell itself)"
+        )
+        self.btn_supercell.clicked.connect(self.show_supercell)
+        super_row.addWidget(self.btn_supercell)
+        self.btn_supercell_reset = QPushButton("Reset")
+        self.btn_supercell_reset.setToolTip("Back to the cell itself (1 x 1 x 1)")
+        self.btn_supercell_reset.clicked.connect(self.reset_supercell)
+        super_row.addWidget(self.btn_supercell_reset)
+        super_row.addStretch()
+        layout.addLayout(super_row)
 
         layout.addStretch()
         btn_layout = QHBoxLayout()
@@ -677,6 +709,8 @@ class QEResultAnalyzerDialog(QDialog):
     def update_button_states(self):
         """Enable each analysis button only when its data was found."""
         data = self.parser.data
+        for spin in getattr(self, "supercell_spins", []):
+            spin.setValue(1)  # a newly loaded file is shown as its cell
         steps = data.get("scan_steps") or []
         checks = (
             (
@@ -701,6 +735,44 @@ class QEResultAnalyzerDialog(QDialog):
         for button, enabled, reason in checks:
             button.setEnabled(enabled)
             button.setToolTip("" if enabled else reason)
+        has_cell = bool(data.get("atoms")) and cell_property_json(
+            data.get("lattice") or []
+        ) is not None
+        for widget in [*self.supercell_spins, self.btn_supercell, self.btn_supercell_reset]:
+            widget.setEnabled(has_cell)
+
+    def reset_supercell(self):
+        """Set the repeats back to 1 x 1 x 1 and show the cell itself."""
+        for spin in self.supercell_spins:
+            spin.setValue(1)
+        self.load_structure_3d(fit_camera=True)
+
+    def show_supercell(self):
+        """Show the final structure repeated a x b x c times, with the larger box."""
+        repeats = tuple(spin.value() for spin in self.supercell_spins)
+        if repeats == (1, 1, 1):
+            self.load_structure_3d(fit_camera=True)
+            return
+        data = self.parser.data
+        try:
+            cell = supercell(
+                data.get("atoms") or [],
+                data.get("coords") or [],
+                data.get("lattice") or [],
+                repeats,
+                isolated=bool(data.get("isolated_molecule")),
+            )
+        except (ImportError, ValueError) as e:
+            QMessageBox.warning(self, "Supercell", str(e))
+            return
+        self.load_structure_3d(
+            fit_camera=True,
+            structure=(
+                [site.element for site in cell.atoms],
+                [[float(v) for v in site.cart] for site in cell.atoms],
+                [[float(v) for v in row] for row in cell.lattice],
+            ),
+        )
 
     def _toggle_attach_cell(self, checked):
         """Persist the unit-cell option and redraw the structure with it applied."""
@@ -710,10 +782,15 @@ class QEResultAnalyzerDialog(QDialog):
         )
         self.load_structure_3d()
 
-    def build_molecule(self):
-        """The final structure as an RDKit molecule, with its cell attached, or None."""
-        atoms = self.parser.data.get("atoms") or []
-        coords = self.parser.data.get("coords") or []
+    def build_molecule(self, structure=None):
+        """The final structure as an RDKit molecule, with its cell attached, or None.
+
+        *structure* is (atoms, coords, lattice) to draw instead, e.g. a supercell.
+        """
+        data = self.parser.data
+        if structure is None:
+            structure = (data.get("atoms"), data.get("coords"), data.get("lattice"))
+        atoms, coords, lattice = (part if part is not None else [] for part in structure)
         if not atoms or len(atoms) != len(coords) or Chem is None:
             return None
         mol = Chem.RWMol()  # pylint: disable=no-member
@@ -723,7 +800,6 @@ class QEResultAnalyzerDialog(QDialog):
             x, y, z = coords[i]
             conf.SetAtomPosition(idx, Point3D(x, y, z))
         mol.AddConformer(conf)
-        lattice = self.parser.data.get("lattice") or []
         # Bond orders of a bulk solid from one cell's atoms are meaningless.
         determine_bonds_without_dummies(
             mol, charge=0, bond_orders=bool(self.parser.data.get("isolated_molecule"))
@@ -732,10 +808,10 @@ class QEResultAnalyzerDialog(QDialog):
         attach_cell_to(final_mol, lattice, self.attach_cell)
         return final_mol
 
-    def load_structure_3d(self, fit_camera=False):
-        """Draw the final structure in the host's 3D view."""
+    def load_structure_3d(self, fit_camera=False, structure=None):
+        """Draw the final structure (or *structure*, see build_molecule) in 3D."""
         try:
-            final_mol = self.build_molecule()
+            final_mol = self.build_molecule(structure)
             if final_mol is None:
                 return
             if hasattr(self.mw, "current_mol"):
@@ -747,6 +823,9 @@ class QEResultAnalyzerDialog(QDialog):
                     self.context.enter_3d_viewer_mode()
                 else:
                     self.context.set_3d_features_enabled(True)
+            # Before the camera fit, so the view takes in the whole cell.
+            lattice = structure[2] if structure else self.parser.data.get("lattice")
+            draw_cell_box(self.context, lattice, self.mw)
             if fit_camera:
                 self.context.reset_3d_camera()
             plotter = getattr(

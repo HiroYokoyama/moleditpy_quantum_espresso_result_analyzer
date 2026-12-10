@@ -5,7 +5,7 @@ Gaussian, GAMESS and ORCA result analyzers show theirs: one hub window that
 loads the result, puts the structure in the main 3D view, and opens one window
 per kind of result.
 
-Status: under development. 0.0.5 reads every result a pw.x output holds: status,
+Status: under development. 0.0.6 reads every result a pw.x output holds: status,
 structure and cell, optimization and MD steps, forces, stress, cell changes,
 SCF trace (with magnetization), eigenvalues and DOS, energy terms, run
 settings, k points, symmetry and timing.
@@ -26,7 +26,10 @@ settings, k points, symmetry and timing.
   molecule as the suite-wide `moleditpy_cell` record (the same record the
   Gaussian analyzer writes for PBC jobs, and the one the Quantum ESPRESSO
   Input Generator and the other periodic plugins read), so a result can be
-  taken straight into the next input.
+  taken straight into the next input. The cell is drawn as a box in the main
+  3D view with the shared periodic cell preview (`_periodic_shared`, the box
+  the CIF Viewer and the Quantum ESPRESSO Input Generator draw), so no other
+  plugin is needed to see it.
 
 ## Reading files (as the Gaussian analyzer does)
 
@@ -85,12 +88,13 @@ are the Gaussian analyzer's, copied; the parser hands them Gaussian-shaped
 data, with forces kept in pw.x's Ry/Bohr.
 
 - **Hub**: file, status, version, calculation type, buttons enabled by what was
-  found.
+  found, in the order pw.x prints the results (SCF, eigenvalues, forces, the
+  step), as the Gaussian analyzer orders its own. A supercell row repeats the
+  final structure a x b x c times with the shared `make_supercell`; Reset goes
+  back to the cell.
 - **Optimization / MD**: energy per step, the structure played in the 3D view
-  with its cell attached to every frame. "Play in Large System Viewer" writes
-  the steps as extended XYZ with a `Lattice` per frame and opens them through
-  LSV's trajectory API, which draws the cell as it changes (vc-relax, vc-md).
-  LSV is optional; the button is off without it. For vc-relax and vc-md a
+  with its cell attached to every frame and drawn as a box that follows the
+  cell as it changes (vc-relax, vc-md). For vc-relax and vc-md a
   Cell tab beside the energy plot lists a, b, c, the angles, volume and
   pressure per step, with a plot.
 - **Forces**: forces per atom in Ry/Bohr, as pw.x prints them (arrows in the

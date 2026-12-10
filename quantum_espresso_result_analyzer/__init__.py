@@ -1,14 +1,14 @@
 """Plugin entry points and metadata for the Quantum ESPRESSO Result Analyzer plugin."""
 
 PLUGIN_NAME = "Quantum ESPRESSO Result Analyzer"
-PLUGIN_VERSION = "0.0.5"
+PLUGIN_VERSION = "0.0.6"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "[Under development] Analyzer for Quantum ESPRESSO pw.x output files "
     "(.out, .log, .pwo): structure and cell, optimization and MD steps, "
     "forces, stress, cell changes, SCF trace, bands, DOS, energy terms."
 )
-PLUGIN_TAGS = ["Analysis", "DFT", "File", "Periodic"]
+PLUGIN_TAGS = ["Analysis", "DFT", "File"]
 PLUGIN_SUPPORTED_MOLEDITPY_VERSION = ">=5.0.0, <6.0.0"
 PLUGIN_SUPPORTED_PYTHON_VERSION = ">=3.9, <3.15"
 PLUGIN_DEPENDENCIES = ["rdkit", "PySide6-Essentials", "matplotlib", "Pillow"]
@@ -101,17 +101,7 @@ def _open_qe_analyzer_empty(context):
 
 
 def _on_document_reset(context):
-    """Close the analyzer window on File->New, so it no longer shows the old file.
-
-    A reset caused by the analyzer itself (handing the steps to the Large
-    System Viewer) leaves the windows open.
-    """
-    try:
-        from .utils import in_document_handoff  # pylint: disable=import-outside-toplevel
-    except ImportError:
-        in_document_handoff = None
-    if in_document_handoff is not None and in_document_handoff():
-        return
+    """Close the analyzer window on File->New, so it no longer shows the old file."""
     win = context.get_window("analyzer")
     if win is not None:
         try:

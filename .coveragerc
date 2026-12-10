@@ -1,0 +1,6 @@
+[run]
+# Materialized from the _periodic_shared submodule; tested in its own repository.
+omit =
+    quantum_espresso_result_analyzer/cell_model.py
+    quantum_espresso_result_analyzer/cell_preview.py
+    quantum_espresso_result_analyzer/elements.py

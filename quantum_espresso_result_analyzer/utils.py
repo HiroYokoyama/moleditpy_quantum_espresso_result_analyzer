@@ -6,7 +6,6 @@ import math
 import os
 import stat
 import time
-from contextlib import contextmanager
 
 # Known dummy / pseudo-atom labels used in quantum-chemistry output files.
 _DUMMY_SYMBOLS: frozenset[str] = frozenset(
@@ -277,84 +276,94 @@ def attach_cell_to(mol, lattice, enabled=True):
         mol.SetProp("moleditpy_cell", record)
 
 
-def write_extxyz(path, steps, title=""):
-    """Write *steps* as extended XYZ: one frame per step, each with its own cell.
+def cell_actor_names():
+    """The names the shared cell preview gives the box's lines and axis labels."""
+    from . import cell_preview  # pylint: disable=import-outside-toplevel
 
-    The Large System Viewer reads the ``Lattice`` of every frame and draws it.
+    prefix = cell_preview.ACTOR_PREFIX
+    names = [f"{prefix}_line_{i}" for i in range(12)]
+    return names + [f"{prefix}_label_{axis}" for axis in "abc"]
+
+
+def supercell(atoms, coords, lattice, repeats, isolated=False):
+    """The structure repeated *repeats* (a, b, c) times, as a shared-module Cell.
+
+    Raises ValueError for repeats that are not positive integers, for more than
+    100,000 atoms, and for a lattice that cannot form a cell.
     """
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        for n, step in enumerate(steps, start=1):
-            atoms, coords = step["atoms"], step["coords"]
-            fields = []
-            lattice = step.get("lattice") or []
-            if len(lattice) == 3:
-                flat = " ".join(f"{v:.8f}" for row in lattice for v in row)
-                fields.append(f'Lattice="{flat}"')
-                fields.append('pbc="T T T"')
-            fields.append("Properties=species:S:1:pos:R:3")
-            if step.get("energy_ry") is not None:
-                fields.append(f"energy_Ry={step['energy_ry']:.8f}")
-            label = f"{title} step {n}".strip()
-            fields.append(f'comment="{label}"')
-            f.write(f"{len(atoms)}\n{' '.join(fields)}\n")
-            for sym, (x, y, z) in zip(atoms, coords):
-                f.write(f"{sym:<3s} {x:16.8f} {y:16.8f} {z:16.8f}\n")
+    import numpy as np  # pylint: disable=import-outside-toplevel
+
+    from .cell_model import (  # pylint: disable=import-outside-toplevel
+        Cell,
+        CellAtom,
+        cartesian_to_fractional,
+        lattice_parameters,
+        make_supercell,
+        normalize_element,
+    )
+
+    if not atoms or len(atoms) != len(coords):
+        raise ValueError("There is no structure to repeat.")
+    if not lattice or len(lattice) != 3 or cell_property_json(lattice) is None:
+        raise ValueError("The output has no cell to repeat.")
+    rows = np.asarray(lattice, dtype=float)
+    lengths, angles = lattice_parameters(rows)
+    sites = []
+    for i, (sym, xyz) in enumerate(zip(atoms, coords)):
+        element = normalize_element(sym)
+        cart = np.asarray(xyz, dtype=float)
+        sites.append(
+            CellAtom(
+                label=f"{element}{i + 1}",
+                element=element,
+                fract=cartesian_to_fractional(cart, rows),
+                cart=cart,
+            )
+        )
+    cell = Cell(
+        name="structure",
+        lengths=lengths,
+        angles=angles,
+        lattice=rows,
+        atoms=tuple(sites),
+        source="molecule" if isolated else "pw.x",
+    )
+    return make_supercell(cell, repeats)
 
 
-def same_path(a, b):
-    """Whether two paths name the same file (case-insensitive where the OS is)."""
-    if not a or not b:
+def draw_cell_box(context, lattice, main_window=None):
+    """Draw *lattice* as a box in the host's 3D view, or remove the box.
+
+    Uses the shared periodic cell preview, the box the CIF Viewer and the
+    Quantum ESPRESSO Input Generator draw. Its actor names are fixed, so a new
+    box replaces the previous one. Returns whether a box was drawn.
+    """
+    try:
+        import numpy as np  # pylint: disable=import-outside-toplevel
+
+        from . import cell_preview  # pylint: disable=import-outside-toplevel
+        from .cell_model import Cell, lattice_parameters  # pylint: disable=import-outside-toplevel
+    except ImportError:
         return False
-    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
-
-
-def path_not_open(path, open_path):
-    """*path*, or ``<stem>_2<ext>`` when the viewer has *path* itself open.
-
-    The Large System Viewer keeps the file it shows open, so Windows refuses to
-    write over it; alternating between the two names avoids that.
-    """
-    if not same_path(path, open_path):
-        return path
-    stem, ext = os.path.splitext(path)
-    return f"{stem}_2{ext}"
-
-
-def lsv_open_path(hub):
-    """The file the Large System Viewer has open, or None."""
-    try:
-        info = hub.current() or {}
-    except (AttributeError, RuntimeError, TypeError):
-        return None
-    return info.get("topology") if isinstance(info, dict) else None
-
-
-_HANDOFF = {"depth": 0}
-
-
-@contextmanager
-def document_handoff():
-    """Mark a document reset as our own doing (opening the steps in LSV).
-
-    The Large System Viewer clears the document before it loads a file, which
-    the host reports as a document reset; inside this block the analyzer keeps
-    its windows open instead of treating it as File->New.
-    """
-    _HANDOFF["depth"] += 1
-    try:
-        yield
-    finally:
-        _HANDOFF["depth"] -= 1
-
-
-def in_document_handoff():
-    """Whether a reset now comes from :func:`document_handoff`."""
-    return _HANDOFF["depth"] > 0
-
-
-def trajectory_hub(mw):
-    """The Large System Viewer's trajectory hub on the main window, or None."""
-    hub = getattr(mw, "moleditpy_trajectory", None)
-    if hub is None or not callable(getattr(hub, "open", None)):
-        return None
-    return hub
+    names = cell_actor_names()
+    if not lattice or len(lattice) != 3 or cell_property_json(lattice) is None:
+        cell_preview.clear_cell_box(context, names, main_window)
+        return False
+    rows = np.asarray(lattice, dtype=float)
+    lengths, angles = lattice_parameters(rows)
+    cell = Cell(name="cell", lengths=lengths, angles=angles, lattice=rows, atoms=())
+    drawn = bool(cell_preview.draw_cell_box(context, cell, names, main_window))
+    # The camera's clipping range was set for the atoms alone; without this the
+    # parts of the box outside them are cut off.
+    plotter = getattr(context, "plotter", None) or getattr(main_window, "plotter", None)
+    if plotter is None:
+        manager = getattr(main_window, "view_3d_manager", None)
+        plotter = getattr(manager, "plotter", None)
+    if drawn and plotter is not None:
+        try:
+            plotter.reset_camera_clipping_range()
+            plotter.render()
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            # VTK boundary: renderer errors do not map to Python types
+            logging.debug("Could not reset the clipping range: %s", e)
+    return drawn

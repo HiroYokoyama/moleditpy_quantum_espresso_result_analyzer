@@ -1,0 +1,8 @@
+{
+  "package": "quantum_espresso_result_analyzer",
+  "files": [
+    "cell_model.py",
+    "elements.py",
+    "cell_preview.py"
+  ]
+}

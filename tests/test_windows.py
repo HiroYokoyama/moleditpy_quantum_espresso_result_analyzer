@@ -2,8 +2,7 @@
 tests/test_windows.py
 
 The windows added on top of the copied Gaussian ones: Properties rows, the
-Bands series, the extended XYZ handed to the Large System Viewer, the cell on
-each frame, and the hub buttons.
+Bands series, the cell box, the cell on each frame, and the hub buttons.
 """
 
 import json
@@ -11,6 +10,7 @@ import os
 import re
 import sys
 import tempfile
+import types
 import unittest
 from unittest.mock import MagicMock
 
@@ -24,9 +24,6 @@ PROPS = gui_harness.load_isolated("property_analysis")
 BANDS = gui_harness.load_isolated("bands_analysis")
 G = gui_harness.load_isolated("gui")
 SAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sample_outputs")
-
-# The Large System Viewer's reading of the Lattice field (formats.xyz_cell).
-_LSV_LATTICE = re.compile(r'Lattice\s*=\s*"([^"]*)"', re.IGNORECASE)
 
 
 def parsed(name):
@@ -98,64 +95,73 @@ class TestBandSeries(unittest.TestCase):
         self.assertEqual(series["down"], ([0.0], [[1.1]]))
 
 
-class TestLsvFileName(unittest.TestCase):
-    def test_the_file_lsv_has_open_gets_the_other_name(self):
-        path = os.path.join("runs", "si_md_steps.xyz")
-        self.assertEqual(U.path_not_open(path, None), path)
-        self.assertEqual(
-            U.path_not_open(path, os.path.join("runs", "si_md_steps_2.xyz")), path
-        )
-        self.assertEqual(
-            U.path_not_open(path, os.path.abspath(path)),
-            os.path.join("runs", "si_md_steps_2.xyz"),
-        )
+class TestCellBox(unittest.TestCase):
+    """The cell box drawn with the shared periodic cell preview."""
 
-    def test_handoff_flag_nests_and_clears(self):
-        self.assertFalse(U.in_document_handoff())
-        with U.document_handoff():
-            with U.document_handoff():
-                self.assertTrue(U.in_document_handoff())
-            self.assertTrue(U.in_document_handoff())
-        self.assertFalse(U.in_document_handoff())
-        with self.assertRaises(RuntimeError):
-            with U.document_handoff():
-                raise RuntimeError
-        self.assertFalse(U.in_document_handoff())
+    def setUp(self):
+        try:
+            import numpy  # noqa: F401  pylint: disable=import-outside-toplevel,unused-import
+        except ImportError:
+            self.skipTest("numpy is not installed")
+        self.plotter = MagicMock()
+        self.ctx = types.SimpleNamespace(plotter=self.plotter)
 
-    def test_open_path_from_the_hub(self):
-        hub = MagicMock()
-        hub.current.return_value = {"topology": "/x/a.xyz", "trajectory": None}
-        self.assertEqual(U.lsv_open_path(hub), "/x/a.xyz")
-        hub.current.return_value = None
-        self.assertIsNone(U.lsv_open_path(hub))
+    def test_box_with_axis_labels(self):
+        lattice = [[5.43, 0, 0], [0, 5.43, 0], [0, 0, 5.43]]
+        self.assertTrue(U.draw_cell_box(self.ctx, lattice))
+        self.assertEqual(self.plotter.add_lines.call_count, 12)
+        self.assertEqual(self.plotter.add_point_labels.call_count, 3)
+        far = self.plotter.add_lines.call_args_list[0][0][0][1]
+        self.assertAlmostEqual(float(far[0]), 5.43)
+
+    def test_no_lattice_clears_the_box(self):
+        for lattice in (None, [], [[1, 0, 0], [2, 0, 0], [0, 0, 1]]):
+            self.plotter.reset_mock()
+            self.assertFalse(U.draw_cell_box(self.ctx, lattice))
+            self.plotter.add_lines.assert_not_called()
+            self.assertEqual(self.plotter.remove_actor.call_count, 15)
 
 
-class TestLargeSystemViewerFile(unittest.TestCase):
-    def test_every_frame_carries_its_cell(self):
-        steps = parsed("si_vcrelax.out").data["scan_steps"]
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "steps.xyz")
-            U.write_extxyz(path, steps, title="si")
-            with open(path, encoding="utf-8") as f:
-                lines = f.read().splitlines()
-        self.assertEqual(len(lines), len(steps) * 4)
-        for n, step in enumerate(steps):
-            self.assertEqual(lines[4 * n], "2")
-            cell = [
-                float(v) for v in _LSV_LATTICE.search(lines[4 * n + 1]).group(1).split()
-            ]
-            flat = [v for row in step["lattice"] for v in row]
-            for a, b in zip(cell, flat):
-                self.assertAlmostEqual(a, b, places=6)
-            self.assertTrue(lines[4 * n + 2].startswith("Si "))
+class TestSupercell(unittest.TestCase):
+    """The final structure repeated with the shared periodic cell model."""
 
-    def test_hub_lookup(self):
-        self.assertIsNone(U.trajectory_hub(object()))
-        mw = MagicMock()
-        mw.moleditpy_trajectory = MagicMock()
-        self.assertIs(U.trajectory_hub(mw), mw.moleditpy_trajectory)
-        mw.moleditpy_trajectory = None
-        self.assertIsNone(U.trajectory_hub(mw))
+    def setUp(self):
+        try:
+            import numpy  # noqa: F401  pylint: disable=import-outside-toplevel,unused-import
+        except ImportError:
+            self.skipTest("numpy is not installed")
+        self.data = parsed("si_vcrelax.out").data
+
+    def test_two_by_two_by_two(self):
+        d = self.data
+        cell = U.supercell(d["atoms"], d["coords"], d["lattice"], (2, 2, 2))
+        self.assertEqual(len(cell.atoms), 8 * len(d["atoms"]))
+        for row, big in zip(d["lattice"], cell.lattice):
+            for a, b in zip(row, big):
+                self.assertAlmostEqual(2 * a, float(b))
+        first = cell.atoms[0]
+        self.assertEqual(first.element, "Si")
+        for a, b in zip(d["coords"][0], first.cart):
+            self.assertAlmostEqual(a, float(b))
+
+    def test_one_by_one_by_one_is_the_cell(self):
+        d = self.data
+        cell = U.supercell(d["atoms"], d["coords"], d["lattice"], (1, 1, 1))
+        self.assertEqual(len(cell.atoms), len(d["atoms"]))
+
+    def test_isolated_molecule_keeps_its_bonds_source(self):
+        d = parsed("h2o_relax.out").data
+        cell = U.supercell(d["atoms"], d["coords"], d["lattice"], (2, 1, 1), isolated=True)
+        self.assertEqual(cell.source, "molecule")
+
+    def test_bad_input(self):
+        d = self.data
+        with self.assertRaises(ValueError):
+            U.supercell(d["atoms"], d["coords"], d["lattice"], (0, 1, 1))
+        with self.assertRaises(ValueError):
+            U.supercell(d["atoms"], d["coords"], [], (2, 2, 2))
+        with self.assertRaises(ValueError):
+            U.supercell([], [], d["lattice"], (2, 2, 2))
 
 
 class TestCellOnFrames(unittest.TestCase):

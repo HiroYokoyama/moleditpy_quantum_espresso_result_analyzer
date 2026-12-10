@@ -141,7 +141,6 @@ class BandsDialog(QDialog):
             self.bands, use_distance, shift
         ).items():
             colour, style = _SPIN_STYLE.get(channel, _SPIN_STYLE["none"])
-            marker = "" if use_distance else "o"
             for n, ys in enumerate(lines):
                 label = None
                 if n == 0 and channel in ("up", "down"):
@@ -151,7 +150,9 @@ class BandsDialog(QDialog):
                     ys,
                     color=colour,
                     linestyle=style,
-                    marker=marker,
+                    # One dot per computed k point: the path between them is
+                    # only a straight line drawn by the plot.
+                    marker="o",
                     markersize=3,
                     linewidth=1.2,
                     label=label,

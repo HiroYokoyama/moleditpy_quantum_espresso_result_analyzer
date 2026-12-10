@@ -211,3 +211,8 @@ quantum_espresso_result_analyzer/settings.json
 
 # Release packages are built by the release workflow, never committed
 *.zip
+
+# Materialized from the _periodic_shared submodule by scripts/materialize_shared.py
+quantum_espresso_result_analyzer/cell_model.py
+quantum_espresso_result_analyzer/cell_preview.py
+quantum_espresso_result_analyzer/elements.py

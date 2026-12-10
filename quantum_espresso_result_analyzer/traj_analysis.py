@@ -1,7 +1,7 @@
 """Optimization / MD dialog: energy profile plot, structure playback and export.
 
-Copied from the Gaussian Result Analyzer. Each frame carries its own cell, and
-the steps can be handed to the Large System Viewer, which plays the cell too.
+Copied from the Gaussian Result Analyzer. Each frame carries its own cell, drawn
+as a box in the main 3D view as the steps play.
 """
 
 import csv
@@ -42,15 +42,10 @@ from .results import cell_changes
 from .utils import (
     attach_cell_to,
     determine_bonds_without_dummies,
-    document_handoff,
+    draw_cell_box,
     get_default_export_path,
-    lsv_open_path,
     normalize_atom_symbol,
     notify,
-    path_not_open,
-    same_path,
-    trajectory_hub,
-    write_extxyz,
 )
 
 try:
@@ -339,70 +334,11 @@ class TrajectoryResultDialog(QDialog):
             self.btn_save_gif.setEnabled(False)
         btn_layout.addWidget(self.btn_save_gif)
 
-        self.btn_lsv = QPushButton("Play in Large System Viewer")
-        self.btn_lsv.clicked.connect(self.open_in_large_system_viewer)
-        has_lsv = trajectory_hub(self.gl_widget) is not None
-        self.btn_lsv.setEnabled(has_lsv and bool(self.all_steps))
-        self.btn_lsv.setToolTip(
-            "Play every step with its cell in the Large System Viewer"
-            if has_lsv
-            else "Install the Large System Viewer plugin to play the cell with the atoms"
-        )
-        btn_layout.addWidget(self.btn_lsv)
-
         btn_close = QPushButton("Close")
         btn_close.clicked.connect(self.close)
         btn_layout.addWidget(btn_close)
 
         self.layout().addLayout(btn_layout)
-
-    def open_in_large_system_viewer(self):
-        """Write the steps as extended XYZ (one cell per frame) and open them in LSV."""
-        hub = trajectory_hub(self.gl_widget)
-        if hub is None:
-            QMessageBox.information(
-                self,
-                "Large System Viewer",
-                "The Large System Viewer plugin is not installed.",
-            )
-            return
-        frames = [s for s in self.all_steps if s.get("atoms")]
-        stem = os.path.splitext(os.path.basename(self.output_path or "pwscf"))[0]
-        open_path = lsv_open_path(hub)
-        default = path_not_open(
-            get_default_export_path(
-                self.output_path, suffix="_steps", extension=".xyz"
-            ),
-            open_path,
-        )
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            "Save Steps for the Large System Viewer",
-            default,
-            "Extended XYZ (*.xyz)",
-        )
-        if not path:
-            return
-        try:
-            write_extxyz(path, frames, title=stem)
-        except OSError as e:
-            hint = (
-                "\n\nThe Large System Viewer has this file open; choose another name."
-                if same_path(path, open_path)
-                else ""
-            )
-            QMessageBox.critical(
-                self, "Large System Viewer", f"Could not write {path}: {e}{hint}"
-            )
-            return
-        with document_handoff():
-            opened = hub.open(path)
-        if not opened:
-            QMessageBox.warning(
-                self,
-                "Large System Viewer",
-                "The Large System Viewer did not open the steps.",
-            )
 
     def recalc_energies(self):
         """Recompute the raw and display energies (and their baseline) for the current step list."""
@@ -769,6 +705,7 @@ class TrajectoryResultDialog(QDialog):
             self.gl_widget.view_3d_manager.draw_molecule_3d(final_mol)
         elif hasattr(self.gl_widget, "draw_molecule_3d"):
             self.gl_widget.draw_molecule_3d(final_mol)
+        draw_cell_box(self.context, lattice, self.gl_widget)
 
     def on_scroll(self, event):
         """Step the slider one frame per mouse-wheel notch over the plot."""

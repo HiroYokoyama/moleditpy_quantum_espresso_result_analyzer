@@ -1,3 +1,13 @@
 
 # Common tool copies are validated and formatted only in their canonical repositories.
-extend-exclude = ["scripts/release_common.py", "scripts/update_zenodo.py", "tests/plugin_api_checker.py"]
+extend-exclude = [
+    "scripts/release_common.py",
+    "scripts/update_zenodo.py",
+    "scripts/materialize_shared.py",
+    "tests/plugin_api_checker.py",
+    # Materialized from the _periodic_shared submodule
+    "_periodic_shared",
+    "quantum_espresso_result_analyzer/cell_model.py",
+    "quantum_espresso_result_analyzer/cell_preview.py",
+    "quantum_espresso_result_analyzer/elements.py",
+]

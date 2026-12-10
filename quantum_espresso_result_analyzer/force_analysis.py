@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 
 from .loading import load_qe_parser
 from .settings import load_section, save_section
-from .utils import attach_cell_to
+from .utils import attach_cell_to, draw_cell_box
 
 try:
     from matplotlib.backends.backend_qtagg import (
@@ -820,8 +820,11 @@ class ForceViewerDialog(QDialog):
                     color = "#000000"
                     status_text = f" ({status})"
 
+                value = v.get("value")
+                if isinstance(value, float):
+                    value = f"{value:.3g}"
                 items.append(
-                    f"<span style='color: {color};'><b>{dn}:</b> {v.get('value')}{status_text}</span>"
+                    f"<span style='color: {color};'><b>{dn}:</b> {value}{status_text}</span>"
                 )
             else:
                 items.append(f"<b>{k}:</b> {v:.6f}")
@@ -962,6 +965,9 @@ class ForceViewerDialog(QDialog):
         # Update in main window
         if self.parent_dlg.context:
             self.parent_dlg.context.draw_molecule_3d(final_mol)
+            draw_cell_box(
+                self.parent_dlg.context, lattice, getattr(self.parent_dlg, "mw", None)
+            )
 
     def populate_force_table(self):
         """Populate the force and gradient table from current gradient data"""
