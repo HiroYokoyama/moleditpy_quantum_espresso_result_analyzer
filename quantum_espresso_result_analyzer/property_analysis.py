@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from .energy_analysis import energy_rows
 from .parser_electronic import RY_TO_EV
 from .tables import _make_table
 
@@ -119,6 +120,9 @@ class PropertiesDialog(QDialog):
             )
         else:
             tabs.addTab(QLabel("No properties found in this output."), "Summary")
+        energy = energy_rows(data)
+        if energy:
+            tabs.addTab(_make_table(["Term", "Ry", "eV"], energy), "Energy Terms")
         kpoints = kpoint_rows(data)
         if kpoints:
             tabs.addTab(

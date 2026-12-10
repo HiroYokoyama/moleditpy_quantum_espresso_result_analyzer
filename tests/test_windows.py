@@ -150,8 +150,6 @@ class TestHubButtons(unittest.TestCase):
                 "btn_scf",
                 "btn_bands",
                 "btn_dos",
-                "btn_cell",
-                "btn_energy",
                 "btn_props",
             )
         }
@@ -165,16 +163,14 @@ class TestHubButtons(unittest.TestCase):
                 "btn_scf": True,
                 "btn_bands": True,
                 "btn_dos": True,
-                "btn_cell": False,
-                "btn_energy": True,
                 "btn_props": True,
             },
         )
 
     def test_variable_cell(self):
         state = self.enabled("si_vcrelax.out")
-        self.assertTrue(state["btn_cell"])
-        self.assertTrue(state["btn_dos"])
+        self.assertEqual(len(state), 6)
+        self.assertTrue(all(state.values()))
 
     def test_single_point_has_no_trajectory(self):
         state = self.enabled("si_bands_scf.out")
@@ -185,7 +181,6 @@ class TestHubButtons(unittest.TestCase):
         state = self.enabled("si_bands.out")
         self.assertTrue(state["btn_bands"])
         self.assertFalse(state["btn_traj"])
-        self.assertFalse(state["btn_energy"])
 
     def test_failed_run(self):
         state = self.enabled("si_error.out")
@@ -285,3 +280,19 @@ class TestScfMagnetization(unittest.TestCase):
     def test_detected(self):
         self.assertTrue(SCF.has_magnetization(parsed("fe_scf.out").data["scf_traces"]))
         self.assertFalse(SCF.has_magnetization(parsed("si_scf.out").data["scf_traces"]))
+
+
+ENERGY = gui_harness.load_isolated("energy_analysis")
+
+
+class TestEnergyTermsTab(unittest.TestCase):
+    def test_rows_in_ry_and_ev_with_the_total_last(self):
+        rows = ENERGY.energy_rows(parsed("au_scf.out").data)
+        self.assertEqual(rows[0][0], "smearing contrib. (-TS)")
+        self.assertEqual(rows[-1][:2], ["Total energy", "-66.84229297"])
+        one = dict((r[0], r) for r in rows)["one-electron contribution"]
+        self.assertEqual(one[1], "8.35089760")
+        self.assertAlmostEqual(float(one[2]), 8.35089760 * 13.605693122990, places=5)
+
+    def test_none_for_md(self):
+        self.assertEqual(ENERGY.energy_rows(parsed("si_md.out").data), [])

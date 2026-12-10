@@ -51,7 +51,7 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
             "homo_ev": None,
             "lumo_ev": None,
             "scan_steps": [],  # one per converged SCF: structure, energy (Eh), forces
-            "gradients": [],  # last step, minus the force in Eh/Bohr
+            "gradients": [],  # last step, minus the force in Ry/Bohr
             "forces_ry": [],
             "total_force_ry": None,
             "pressure_kbar": None,

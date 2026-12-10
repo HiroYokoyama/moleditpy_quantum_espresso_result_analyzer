@@ -1,8 +1,9 @@
 """Force Analysis dialog: gradient/force table, 3D vector overlay and convergence graph.
 
 Copied from the Gaussian Result Analyzer. pw.x prints forces in Ry/Bohr; the
-parser hands them over as gradients in Eh/Bohr, and the BFGS energy and
-gradient errors as the convergence values (pw.x prints no thresholds).
+window shows them in that unit (gradients are minus the forces), with the
+BFGS energy and gradient errors as the convergence values in Ry and Ry/Bohr
+(pw.x prints no thresholds beside them).
 """
 
 import logging
@@ -67,7 +68,12 @@ class ConvergenceGraphDialog(QDialog):
         self.metric_combo = QComboBox()
         self.metric_combo.addItem("All")
         self.metric_combo.addItems(
-            ["RMS Grad", "MAX Grad", "RMS Step", "MAX Step", "Energy Change"]
+            [
+                "RMS Force (Ry/Bohr)",
+                "Max Force (Ry/Bohr)",
+                "Energy Error (Ry)",
+                "Cell Grad (kbar)",
+            ]
         )
         self.metric_combo.currentTextChanged.connect(self.redraw_graph)
         controls_layout.addWidget(self.metric_combo)
@@ -102,11 +108,11 @@ class ConvergenceGraphDialog(QDialog):
         from PySide6.QtWidgets import QFileDialog
 
         display_keys = {
-            "rms gradient": "RMS Grad",
-            "max gradient": "MAX Grad",
+            "rms gradient": "RMS Force (Ry/Bohr)",
+            "max gradient": "Max Force (Ry/Bohr)",
             "rms step": "RMS Step",
             "max step": "MAX Step",
-            "energy change": "Energy Change",
+            "energy change": "Energy Error (Ry)",
             "cell gradient": "Cell Grad (kbar)",
         }
 
@@ -159,11 +165,11 @@ class ConvergenceGraphDialog(QDialog):
         # current_idx is unused: the graph has no per-step highlight, unlike the trajectory plot.
         """Draw the selected convergence metric(s) with threshold lines and markers."""
         display_keys = {
-            "rms gradient": "RMS Grad",
-            "max gradient": "MAX Grad",
+            "rms gradient": "RMS Force (Ry/Bohr)",
+            "max gradient": "Max Force (Ry/Bohr)",
             "rms step": "RMS Step",
             "max step": "MAX Step",
-            "energy change": "Energy Change",
+            "energy change": "Energy Error (Ry)",
             "cell gradient": "Cell Grad (kbar)",
         }
 
@@ -441,7 +447,7 @@ class ForceViewerDialog(QDialog):
         main_layout.addWidget(view_group)
 
         # Force and Gradient Table
-        table_label = QLabel("Force and Gradient Data (Eh/Bohr):")
+        table_label = QLabel("Forces as pw.x prints them (Ry/Bohr); gradient = -force:")
         main_layout.addWidget(table_label)
 
         self.force_table = QTableWidget()
@@ -741,10 +747,10 @@ class ForceViewerDialog(QDialog):
         else:
             # Historical step
             step = self.traj_steps[val]
-            energy = step.get("energy")
+            energy = step.get("energy_ry")
             self.traj_label.setText(f"Step {val + 1}/{num_steps}")
             self.traj_info.setText(
-                f"Energy: {energy:.8f} Eh"
+                f"Energy: {energy:.8f} Ry"
                 if energy is not None
                 else "Energy: not available"
             )
@@ -783,11 +789,11 @@ class ForceViewerDialog(QDialog):
 
         # Map specific keys to display names (keys are now lowercased from parser)
         display_keys = {
-            "rms gradient": "RMS Grad",
-            "max gradient": "MAX Grad",
+            "rms gradient": "RMS Force (Ry/Bohr)",
+            "max gradient": "Max Force (Ry/Bohr)",
             "rms step": "RMS Step",
             "max step": "MAX Step",
-            "energy change": "Energy Change",
+            "energy change": "Energy Error (Ry)",
             "cell gradient": "Cell Grad (kbar)",
         }
 

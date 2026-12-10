@@ -1,4 +1,4 @@
-"""Cell window: how the cell changed over a vc-relax or vc-md run.
+"""Cell tab of the Optimization / MD window: how the cell changed over a vc-relax or vc-md run.
 
 One row per ionic step: lattice lengths a, b, c (Angstrom), angles alpha,
 beta, gamma (degrees), volume (Angstrom^3) and the pressure pw.x printed for
@@ -18,7 +18,6 @@ from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
-    QDialog,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -50,13 +49,12 @@ def _fmt(value, digits):
     return "" if value is None else f"{value:.{digits}f}"
 
 
-class CellDialog(QDialog):
+class CellPanel(QWidget):
     """Table and plot of the cell parameters per ionic step."""
 
-    def __init__(self, parent, steps):
+    def __init__(self, steps, output_path=None, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Cell")
-        self.resize(820, 640)
+        self.output_path = output_path
         self.rows = cell_rows(steps)
 
         layout = QVBoxLayout(self)
@@ -94,13 +92,6 @@ class CellDialog(QDialog):
         ]
         splitter.addWidget(_make_table(["Step"] + [t for _, t in COLUMNS], table_rows))
         layout.addWidget(splitter)
-
-        btn_row = QHBoxLayout()
-        btn_row.addStretch()
-        btn_close = QPushButton("Close")
-        btn_close.clicked.connect(self.close)
-        btn_row.addWidget(btn_close)
-        layout.addLayout(btn_row)
         self.update_plot()
 
     def update_plot(self, *_args):
@@ -120,9 +111,9 @@ class CellDialog(QDialog):
 
     def export_csv(self):
         """Write the table to CSV."""
-        owner = self.parent()
+        owner = self.window()
         default_path = get_default_export_path(
-            getattr(owner, "file_path", ""), suffix="_cell", extension=".csv"
+            self.output_path or "", suffix="_cell", extension=".csv"
         )
         path, _ = QFileDialog.getSaveFileName(
             self, "Export Cell Parameters", default_path, "CSV Files (*.csv)"

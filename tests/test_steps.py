@@ -55,12 +55,12 @@ class TestRelaxSteps(unittest.TestCase):
         self.assertAlmostEqual(first["total_force_ry"], 0.311644)
         grad = first["gradients"][0]
         self.assertEqual(grad["atom_idx"], 0)
-        self.assertAlmostEqual(grad["vector"][2], -0.22036574 / 2)
+        self.assertAlmostEqual(grad["vector"][2], -0.22036574)  # Ry/Bohr, as printed
 
     def test_bfgs_errors_become_the_convergence_values(self):
         conv = self.steps[0]["convergence"]
-        self.assertAlmostEqual(conv["energy change"]["value"], 9.7e-02 / 2)
-        self.assertAlmostEqual(conv["max gradient"]["value"], 2.2e-01 / 2)
+        self.assertAlmostEqual(conv["energy change"]["value"], 9.7e-02)  # Ry
+        self.assertAlmostEqual(conv["max gradient"]["value"], 2.2e-01)  # Ry/Bohr
         self.assertIn("rms gradient", conv)
         self.assertNotIn("cell gradient", conv)
 
@@ -185,9 +185,9 @@ class TestHelpers(unittest.TestCase):
         self.assertAlmostEqual(STEPS.cell_volume([[2, 0, 0], [0, 3, 0], [0, 0, 4]]), 24)
         self.assertIsNone(STEPS.cell_volume([]))
 
-    def test_gradient_is_minus_half_the_force(self):
+    def test_gradient_is_minus_the_force_in_ry_per_bohr(self):
         records = STEPS.gradient_records([[0.2, -0.4, 0.0]])
-        self.assertEqual(records, [{"atom_idx": 0, "vector": [-0.1, 0.2, -0.0]}])
+        self.assertEqual(records, [{"atom_idx": 0, "vector": [-0.2, 0.4, -0.0]}])
 
     def test_steps_without_a_structure_are_skipped(self):
         parser = P.QEParser()

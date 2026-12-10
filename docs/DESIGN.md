@@ -5,7 +5,7 @@ Gaussian, GAMESS and ORCA result analyzers show theirs: one hub window that
 loads the result, puts the structure in the main 3D view, and opens one window
 per kind of result.
 
-Status: under development. 0.0.3 reads every result a pw.x output holds: status,
+Status: under development. 0.0.4 reads every result a pw.x output holds: status,
 structure and cell, optimization and MD steps, forces, stress, cell changes,
 SCF trace (with magnetization), eigenvalues and DOS, energy terms, run
 settings, k points, symmetry and timing.
@@ -66,7 +66,7 @@ Planned `data` keys for pw.x (first version):
 | `lattice` | final cell, 3x3, Angstrom (from `alat` units, `bohr`, `angstrom` or `crystal`) |
 | `scf_traces` | estimated scf accuracy per iteration, per ionic step |
 | `scan_steps` | one per converged SCF (`!` line): the structure and cell it ran on, `energy` (Eh) and `energy_ry`, `forces_ry`, `gradients`, pressure and stress, BFGS errors as `convergence`, MD time, temperature and conserved energy |
-| `gradients`, `forces_ry` | last step: minus the force in Eh/Bohr (what the copied windows read) and the forces in Ry/Bohr as printed |
+| `gradients`, `forces_ry` | last step: minus the force and the force, both in Ry/Bohr as printed |
 | `pressure_kbar`, `stress_kbar` | last stress tensor and pressure |
 | `energy_components` | the terms after the last `!` line, in Ry |
 | `total_magnetization`, `absolute_magnetization`, `site_moments` | spin-polarized runs |
@@ -80,8 +80,9 @@ key name where a window shows both.
 
 ## Windows
 
-pw.x output (0.0.2). The Optimization / MD and Forces windows are the Gaussian
-analyzer's, copied; the parser hands them Gaussian-shaped data.
+pw.x output (0.0.4): six buttons. The Optimization / MD and Forces windows
+are the Gaussian analyzer's, copied; the parser hands them Gaussian-shaped
+data, with forces kept in pw.x's Ry/Bohr.
 
 - **Hub**: file, status, version, calculation type, buttons enabled by what was
   found.
@@ -89,9 +90,12 @@ analyzer's, copied; the parser hands them Gaussian-shaped data.
   with its cell attached to every frame. "Play in Large System Viewer" writes
   the steps as extended XYZ with a `Lattice` per frame and opens them through
   LSV's trajectory API, which draws the cell as it changes (vc-relax, vc-md).
-  LSV is optional; the button is off without it.
-- **Forces**: forces per atom (arrows in the 3D view) for every step, and the
-  convergence graph of the BFGS energy and gradient errors. pw.x prints no
+  LSV is optional; the button is off without it. For vc-relax and vc-md a
+  Cell tab beside the energy plot lists a, b, c, the angles, volume and
+  pressure per step, with a plot.
+- **Forces**: forces per atom in Ry/Bohr, as pw.x prints them (arrows in the
+  3D view), for every step, and the convergence graph of the BFGS energy
+  error (Ry), gradient error (Ry/Bohr) and cell gradient error (kbar). pw.x prints no
   thresholds, so values are shown without a met/not-met mark.
 - **SCF Trace**: total energy, estimated scf accuracy, or total and absolute
   magnetization (spin-polarized runs) per iteration.
@@ -100,13 +104,11 @@ analyzer's, copied; the parser hands them Gaussian-shaped data.
 - **DOS**: Gaussian-broadened DOS from the SCF eigenvalues and k-point
   weights, spin down below the axis; an estimate from the SCF grid, not
   dos.x. Off for a `bands` run (its weights are not a grid).
-- **Cell**: a, b, c, angles, volume and pressure per step, table and plot;
-  on only when the cell changes (vc-relax, vc-md).
-- **Energy Terms**: one-electron, Hartree, xc, Ewald, smearing and the other
-  terms pw.x lists, in Ry and eV.
 - **Properties**: tabs for the summary (run settings, symmetry, final
   energies, pressure and stress tensor, magnetization and site moments, wall
-  time), the k-point list with weights, and the timing report.
+  time), the energy terms (one-electron, Hartree, xc, Ewald, smearing and the
+  others pw.x lists, in Ry and eV), the k-point list with weights, and the
+  timing report.
 
 Later, each with its own program's output:
 

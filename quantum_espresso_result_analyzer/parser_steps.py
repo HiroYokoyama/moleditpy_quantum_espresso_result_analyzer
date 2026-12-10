@@ -5,9 +5,10 @@ takes the structure that was in force when its SCF ran, and everything pw.x
 printed after it up to the next SCF: forces, stress, the BFGS errors, or the
 molecular-dynamics temperature and time.
 
-The windows copied from the Gaussian Result Analyzer read Hartree and
-Hartree/Bohr, so steps carry ``energy`` in Hartree and ``gradients`` (minus the
-force) in Hartree/Bohr. The values pw.x printed, in Ry, are kept beside them.
+The Optimization window copied from the Gaussian Result Analyzer converts
+energies from Hartree, so steps carry ``energy`` in Hartree beside
+``energy_ry``. Forces stay in pw.x's units: ``gradients`` are minus the force
+in Ry/Bohr, and the convergence values are in Ry and Ry/Bohr.
 """
 
 import math
@@ -85,9 +86,9 @@ def cell_volume(lattice):
 
 
 def gradient_records(forces_ry):
-    """Gradient records for the copied windows: minus the force, Hartree/Bohr."""
+    """Gradient records for the Forces window: minus the force, Ry/Bohr."""
     return [
-        {"atom_idx": i, "vector": [-v * RY_TO_HARTREE for v in force]}
+        {"atom_idx": i, "vector": [-v for v in force]}
         for i, force in enumerate(forces_ry)
     ]
 
@@ -96,17 +97,17 @@ def _convergence(point):
     """The BFGS errors and the force size, in the Gaussian window's keys."""
     conv = {}
     if point.get("energy_error_ry") is not None:
-        conv["energy change"] = {"value": point["energy_error_ry"] * RY_TO_HARTREE}
+        conv["energy change"] = {"value": point["energy_error_ry"]}
     if point.get("gradient_error_ry") is not None:
-        conv["max gradient"] = {"value": point["gradient_error_ry"] * RY_TO_HARTREE}
+        conv["max gradient"] = {"value": point["gradient_error_ry"]}
     forces = point.get("forces_ry") or []
     if forces:
         squares = [v * v for force in forces for v in force]
-        rms = math.sqrt(sum(squares) / len(squares)) * RY_TO_HARTREE
+        rms = math.sqrt(sum(squares) / len(squares))
         conv["rms gradient"] = {"value": rms}
         if "max gradient" not in conv:
             biggest = max(abs(v) for force in forces for v in force)
-            conv["max gradient"] = {"value": biggest * RY_TO_HARTREE}
+            conv["max gradient"] = {"value": biggest}
     if point.get("cell_error_kbar") is not None:
         conv["cell gradient"] = {"value": point["cell_error_kbar"]}
     # pw.x prints no thresholds beside these, so no value is marked as met or not.

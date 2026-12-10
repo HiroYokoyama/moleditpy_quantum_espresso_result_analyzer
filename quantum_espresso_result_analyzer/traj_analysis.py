@@ -31,10 +31,14 @@ from PySide6.QtWidgets import (
     QRadioButton,
     QSlider,
     QSpinBox,
+    QTabWidget,
     QVBoxLayout,
+    QWidget,
 )
 
+from .cell_analysis import CellPanel
 from .gif_export import HAS_PIL, Image, encode_frames_to_gif
+from .results import cell_changes
 from .utils import (
     attach_cell_to,
     determine_bonds_without_dummies,
@@ -132,8 +136,19 @@ class TrajectoryResultDialog(QDialog):
         # 1. Matplotlib Canvas
         self.canvas = MplCanvas(self, width=5, height=4, dpi=100)
         self.toolbar = NavigationToolbar2QT(self.canvas, self)
-        layout.addWidget(self.toolbar)
-        layout.addWidget(self.canvas)
+        # The energy plot, and for vc-relax / vc-md a Cell tab beside it.
+        self.tabs = QTabWidget()
+        energy_tab = QWidget()
+        energy_layout = QVBoxLayout(energy_tab)
+        energy_layout.setContentsMargins(0, 0, 0, 0)
+        energy_layout.addWidget(self.toolbar)
+        energy_layout.addWidget(self.canvas)
+        self.tabs.addTab(energy_tab, "Energy")
+        self.cell_panel = None
+        if cell_changes(self.all_steps):
+            self.cell_panel = CellPanel(self.all_steps, output_path=self.output_path)
+            self.tabs.addTab(self.cell_panel, "Cell")
+        layout.addWidget(self.tabs)
 
         # Connect events
         self.canvas.mpl_connect("pick_event", self.on_pick)
