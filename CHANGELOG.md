@@ -1,0 +1,100 @@
+# Changelog
+
+Compiled from the git history. All versions so far were released on
+2026-12-10. Bugs that gave wrong results are marked **Wrong results**, with the
+versions they affected.
+
+## 0.1.0 — 2026-12-10
+
+Fixes from a full debug pass: every post-processing window driven offscreen
+on every sample, the readers fed truncated and damaged files.
+
+- bands.x window: opening it raised an error inside Qt (the representation
+  choice redrew the plot before the "Zero at E_F" box existed). The window
+  still appeared, but the error went to the console.
+- Phonon modes in 3D: when a mode's displacement vector was cut short (an
+  output still being written), the atoms after it were dropped from the
+  view. They now stay at rest.
+- Phonon modes in 3D: hexagonal, trigonal R, tetragonal (P and I) and
+  orthorhombic P cells (ibrav 4 to 8) now get their lattice from the dyn or
+  force-constant file. Before, only the cubic ones did, so the supercell
+  could not be built for the others.
+- matdyn.x `fleig` files (eigenvectors of the dynamical matrix, laid out like
+  `flvec`) open in the Modes window and are divided by the square root of the
+  mass into displacements, with a note in the window. Their q-path labels are
+  read too.
+- A damaged dyn or force-constant header (unreadable basis vectors, missing
+  species or atom lines) gives a "Could not read" message instead of an
+  unhandled error.
+- Tests: a real-Qt offscreen run opens every sample window and drives every
+  control, the mode animation and GIF export (skipped without PySide6).
+
+## 0.0.9 — 2026-12-10
+
+- Modes along the q path: matdyn.x's `flvec` file opens in the Modes window,
+  with the structure from the force constants its input read. The dispersion
+  is drawn; a click on a branch picks the q point and mode.
+- 3D view of a mode, at Gamma or along the path: an arrow on each atom, or
+  the mode moving, on an a x b x c supercell where each cell moves with its
+  phase exp(iq·R). One period can be saved as a GIF.
+- **Wrong results, 0.0.8: mode displacements were divided by sqrt(mass)
+  twice.** ph.x prints displacements, not eigenvectors, so the light atoms
+  moved too far (C 3.6 times as far as Si in 3C-SiC's optical mode instead of
+  2.34). Only the 3D animation was affected; frequencies, IR and Raman were
+  right.
+
+## 0.0.8 — 2026-12-10
+
+- Post-processing: a Post-processing button and menu entry list the files
+  beside the output, and they can be dropped on the window.
+  - projwfc.x: projected DOS by element, atom or orbital, spin up and down;
+    fat bands and Löwdin charges from its standard output.
+  - dos.x DOS and integrated DOS; bands.x band structure with the symmetry of
+    each level; matdyn.x phonon dispersion and phonon DOS in cm-1, THz or meV.
+  - ph.x / dynmat.x at Gamma: frequencies, IR and Raman activities, a
+    broadened spectrum and the mode in 3D; epsilon.x dielectric function.
+  - E_F is taken from the run with the same prefix, never from another run.
+- README with a screenshot of each window.
+
+## 0.0.7 — 2026-12-10
+
+- Band-structure path corners labelled, by the names in the pw.x input's
+  K_POINTS comments, the standard names of the cubic lattices, or
+  coordinates.
+- The input is found by the name pw.x prints in "Reading input from".
+- GitHub Pages site.
+
+## 0.0.6 — 2026-12-10
+
+- The cell is drawn as a box in the main 3D view (moleditpy-periodic-shared)
+  and follows each step during playback; a supercell row repeats the final
+  structure. The Large System Viewer hand-off is gone.
+- Hub buttons follow the order pw.x prints the results.
+
+## 0.0.5 — 2026-12-10
+
+- Fixes found by driving every window on complete and cut-off outputs: the
+  vc-relax convergence graph raised KeyError; the Bands window failed when an
+  output ended inside the eigenvalue listing.
+
+## 0.0.4 — 2026-12-10
+
+- Six hub buttons; cell changes and energy terms became tabs.
+- Forces and convergence values in pw.x's own units (Ry/Bohr, Ry).
+
+## 0.0.3 — 2026-12-10
+
+- DOS estimated from the SCF eigenvalues, Cell window (a, b, c, angles,
+  volume, pressure per step), magnetization in the SCF trace, k-point and
+  timing tabs.
+
+## 0.0.2 — 2026-12-10
+
+- Optimization / MD steps, forces, band structure, energy terms, properties
+  (pressure, stress, magnetization, wall time).
+
+## 0.0.1 — 2026-12-10
+
+- First release: reads pw.x output (status, structure and cell, SCF trace,
+  energies, Fermi level), with the final cell stored for the periodic
+  plugins.

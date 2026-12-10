@@ -5,7 +5,7 @@ Gaussian, GAMESS and ORCA result analyzers show theirs: one hub window that
 loads the result, puts the structure in the main 3D view, and opens one window
 per kind of result.
 
-Status: under development. 0.0.9 reads every result a pw.x output holds: status,
+Status: under development. 0.1.0 reads every result a pw.x output holds: status,
 structure and cell, optimization and MD steps, forces, stress, cell changes,
 SCF trace (with magnetization), eigenvalues and DOS, energy terms, run
 settings, k points, symmetry and timing.
@@ -133,7 +133,7 @@ listed by its `pdos_tot`; an epsilon.x run by its `epsr_` file).
 | `filband` | bands.x `filband`, `.rap`, standard output | bands with representations |
 | `freq` / `phdos` | matdyn.x `flfrq`, `fldos` | dispersion + phonon DOS |
 | `dyn` | ph.x `fildyn`, dynmat.x output | Gamma modes, IR / Raman, 3D |
-| `modes` | matdyn.x `flvec` (+ `flfrc` for the structure) | modes along the path, 3D |
+| `modes` | matdyn.x `flvec` or `fleig` (+ `flfrc` for the structure) | modes along the path, 3D |
 | `eps` | epsilon.x `epsr_`/`epsi_`/`eels_`/`ieps_` | dielectric function |
 
 - A file's Fermi level comes from its own run: `prefix_for` finds the pw.x

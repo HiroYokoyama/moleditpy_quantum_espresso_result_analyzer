@@ -101,7 +101,7 @@ All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
     THz or meV;
   - ph.x / dynmat.x at Γ: frequencies, IR and Raman activities and a
     broadened spectrum;
-  - matdyn.x `flvec` (modes at every q of the path): the dispersion, where a
+  - matdyn.x `flvec` or `fleig` (modes at every q of the path): the dispersion, where a
     click picks the q point and branch;
   - for either, the selected mode in the 3D view, with an arrow on each atom
     or moving, on a supercell where each cell moves with its phase
