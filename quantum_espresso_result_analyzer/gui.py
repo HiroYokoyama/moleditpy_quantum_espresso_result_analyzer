@@ -532,7 +532,7 @@ class QEResultAnalyzerDialog(QDialog):
                 (
                     "btn_postproc",
                     "Post-processing",
-                    "icon_dos.svg",
+                    "icon_postproc.svg",
                     self.show_postproc,
                 ),
             )
