@@ -325,6 +325,10 @@ class PDOSDialog(PlotDialog):
             ax.axhline(0, color="#444444", linewidth=0.8)
         if self.fermi is not None:
             ax.axvline(self.fermi - shift, color="#888888", linestyle=":")
+            # Empty bands far above E_F (a large nbnd) would squeeze the
+            # interesting part; the toolbar still pans out to the rest.
+            if xs and xs[-1] > self.fermi - shift + 10:
+                ax.set_xlim(xs[0], self.fermi - shift + 10)
         ax.set_xlabel("E - E_F (eV)" if shift else "Energy (eV)")
         ax.set_ylabel(
             "PDOS (states/eV)" + (" (spin down below 0)" if self.pdos["spin"] else "")
@@ -895,7 +899,12 @@ class ModesDialog(PlotDialog):
         self.grid.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.ResizeToContents
         )
-        self.grid.setMaximumHeight(200)
+        self.grid.resizeRowsToContents()
+        rows_height = sum(self.grid.rowHeight(r) for r in range(len(rows)))
+        # Short tables fit their rows; long ones scroll.
+        self.grid.setFixedHeight(
+            min(240, self.grid.horizontalHeader().sizeHint().height() + rows_height + 6)
+        )
         self.layout_main.insertWidget(2, self.grid)
 
         anim = QHBoxLayout()
@@ -936,6 +945,7 @@ class ModesDialog(PlotDialog):
         self.ax = self.figure.add_subplot(111)
         if rows:
             self.grid.selectRow(len(rows) - 1)
+            self.grid.scrollToTop()
         self.update_plot()
 
     def update_plot(self, *_args):
@@ -1012,7 +1022,8 @@ class ModesDialog(PlotDialog):
             for atom, shift in zip(self.dyn["atoms"], shifts)
         ]
         self.hub.load_structure_3d(
-            structure=(elements, coords, self.dyn["lattice"] or [])
+            fit_camera=self.phase == 1,  # the first frame: the view takes in this cell
+            structure=(elements, coords, self.dyn["lattice"] or []),
         )
 
     def closeEvent(self, event):  # pylint: disable=invalid-name

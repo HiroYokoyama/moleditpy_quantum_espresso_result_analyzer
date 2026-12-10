@@ -12,7 +12,8 @@ view, and one window per kind of result.
 ## Screenshots
 
 **Main window**: the run's status, energy and Fermi level, one button per
-result (enabled when the output holds it), and a supercell control. Here a
+result (enabled when the output holds it), Post-processing for the files of
+the programs run after pw.x, and a supercell control. Here a
 silicon vc-relax result is shown as a 3 x 3 x 3 supercell.
 
 ![MoleditPy with the analyzer open on a silicon vc-relax run, shown as a 3 x 3 x 3 supercell](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/main.png)
@@ -32,6 +33,25 @@ silicon vc-relax result is shown as a 3 x 3 x 3 supercell.
 **Properties**: summary, energy terms, k points and timing.
 
 ![Energy terms of a silicon vc-relax](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/properties.png)
+
+**Post-processing**: the files projwfc.x, dos.x, bands.x, matdyn.x, ph.x /
+dynmat.x and epsilon.x write.
+
+| Projected DOS (projwfc.x) | Fat bands (projwfc.x) |
+|---|---|
+| ![Spin-resolved PDOS of bcc iron by element and orbital](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/pdos.png) | ![Silicon bands with markers sized by the s, p and d projections](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/fatbands.png) |
+
+| Phonons (matdyn.x) | Gamma-point modes, IR and Raman (ph.x, dynmat.x) |
+|---|---|
+| ![Silicon phonon dispersion along Γ-X-W-L-Γ with the phonon DOS](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/phonons.png) | ![3C-SiC modes with IR and Raman activities](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/modes.png) |
+
+| Band symmetry (bands.x) | Dielectric function (epsilon.x) |
+|---|---|
+| ![Silicon bands with the representation of each level at Γ](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/bandsx.png) | ![Real and imaginary dielectric function of silicon](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/epsilon.png) |
+
+| DOS (dos.x) |
+|---|
+| ![Silicon DOS and integrated DOS from dos.x](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/dosx.png) |
 
 All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
 
@@ -63,6 +83,23 @@ All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
 - **Optimization / MD**: energy against step for `relax`, `vc-relax` and `md`,
   with playback in the 3D view (the cell box follows each step), and a Cell tab
   with lengths, angles and volume for `vc-relax`.
+- **Post-processing**: the Post-processing button lists the files of the
+  programs run after pw.x that sit beside the output, and opens any other by
+  Browse or by dropping it on the analyzer window:
+  - projwfc.x: projected DOS by element, atom and orbital (spin down below
+    the axis), and fat bands from its output, with the Löwdin charges;
+  - dos.x: DOS and integrated DOS;
+  - bands.x: band structure with each level's representation at the path's
+    corners (`lsym = .true.`);
+  - matdyn.x: phonon dispersion, named along the path from the `!` comments
+    of its `q_in_band_form` input, with the phonon DOS beside it, in cm⁻¹,
+    THz or meV;
+  - ph.x / dynmat.x at Γ: frequencies, IR and Raman activities, a broadened
+    spectrum, and the selected mode moving in the 3D view;
+  - epsilon.x: real and imaginary dielectric function, EELS.
+
+  E_F comes from the same run, matched by the `prefix` in the inputs beside
+  the files (dos.x first, then the pw.x output).
 - **Export**: CSV from the tables and graphs, PNG graphs, and GIF of the steps.
 
 There is no molecular orbital window. pw.x output holds no orbital
@@ -91,8 +128,9 @@ python scripts/materialize_shared.py
 python run_tests.py
 ```
 
-The sample outputs in `tests/sample_outputs/` are textbook systems computed
-with `pw.x` 7.4.1 (their inputs are beside them) and cleaned with
+The sample outputs in `tests/sample_outputs/` (and `postproc/` for the
+post-processing programs) are textbook systems computed with Quantum ESPRESSO
+7.4.1 (their inputs are beside them) and cleaned with
 `tools/sanitize_qe_output.py`. The design is in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## License

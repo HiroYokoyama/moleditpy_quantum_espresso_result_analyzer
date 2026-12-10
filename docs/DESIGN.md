@@ -5,7 +5,7 @@ Gaussian, GAMESS and ORCA result analyzers show theirs: one hub window that
 loads the result, puts the structure in the main 3D view, and opens one window
 per kind of result.
 
-Status: under development. 0.0.7 reads every result a pw.x output holds: status,
+Status: under development. 0.0.8 reads every result a pw.x output holds: status,
 structure and cell, optimization and MD steps, forces, stress, cell changes,
 SCF trace (with magnetization), eigenvalues and DOS, energy terms, run
 settings, k points, symmetry and timing.
@@ -118,18 +118,38 @@ data, with forces kept in pw.x's Ry/Bohr.
   others pw.x lists, in Ry and eV), the k-point list with weights, and the
   timing report.
 
-Later, each with its own program's output:
+### Post-processing (`postproc.py`, `postproc_windows.py`)
 
-- **dos.x DOS and PDOS** from dos.x and projwfc.x (Lowdin charges come with
-  projwfc.x).
-- **Phonons** from ph.x and dynmat.x: Gamma-point modes with IR and Raman
-  intensities. Imaginary modes are printed as negative numbers; acoustic modes
-  are not exactly zero. All modes are listed with Quantum ESPRESSO's numbers.
+The programs run after pw.x write their own files. `postproc.py` reads them
+with no Qt and no numpy; `detect_kind` tells them apart by name and first
+lines, and `find_files` lists one entry per run (a PDOS run is many files,
+listed by its `pdos_tot`; an epsilon.x run by its `epsr_` file).
+
+| Kind | Program and file | Window |
+|---|---|---|
+| `pdos` | projwfc.x `prefix.pdos_tot` + `pdos_atm#` files | PDOS grouped by element, atom, l |
+| `projwfc` | projwfc.x standard output | fat bands, Lowdin charges |
+| `dos` | dos.x `fildos` | DOS + integrated DOS |
+| `filband` | bands.x `filband`, `.rap`, standard output | bands with representations |
+| `freq` / `phdos` | matdyn.x `flfrq`, `fldos` | dispersion + phonon DOS |
+| `dyn` | ph.x `fildyn`, dynmat.x output | Gamma modes, IR / Raman, 3D animation |
+| `eps` | epsilon.x `epsr_`/`epsi_`/`eels_`/`ieps_` | dielectric function |
+
+- A file's Fermi level comes from its own run: `prefix_for` finds the pw.x
+  prefix in the program's input beside it (same stem, or the input naming the
+  file), and `fermi_for` reads it from that prefix's dos.x file, else its
+  pw.x output (nscf before scf). A file never borrows another run's level.
+- Path labels reuse `klabels.py`: matdyn's `q_in_band_form` comments, the
+  cubic names from the force-constant file's ibrav, or the hub's run.
+- Modes: the dyn file's eigenvectors divided by sqrt(mass) are the
+  displacements. dynmat.x's table (acoustic sum rule applied) is preferred to
+  the raw ph.x frequencies. Imaginary modes are negative numbers; every mode
+  is listed with Quantum ESPRESSO's numbers.
 
 ## Sample outputs and privacy
 
-Tests use only outputs of textbook systems (Si, Au, bcc Fe, an N2 and a water
-molecule in a box) computed for this repository. Quantum ESPRESSO prints the
+Tests use only outputs of textbook systems (Si, Au, bcc Fe, 3C-SiC, an N2 and
+a water molecule in a box) computed for this repository. Quantum ESPRESSO prints the
 pseudopotential directory, the working directory, the host and the user in its
 output, so every sample goes through `tools/sanitize_qe_output.py` before it is
 committed, and a test checks that no sample contains a path, host or user name.
