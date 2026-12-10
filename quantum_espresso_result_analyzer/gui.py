@@ -928,7 +928,7 @@ class QEResultAnalyzerDialog(QDialog):
         def factory():
             from .bands_analysis import BandsDialog
 
-            return BandsDialog(self, self.parser.data)
+            return BandsDialog(self, self.parser.data, self.file_path)
 
         self._show("bands_dlg", factory, "Bands")
 

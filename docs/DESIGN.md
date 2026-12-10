@@ -5,7 +5,7 @@ Gaussian, GAMESS and ORCA result analyzers show theirs: one hub window that
 loads the result, puts the structure in the main 3D view, and opens one window
 per kind of result.
 
-Status: under development. 0.0.6 reads every result a pw.x output holds: status,
+Status: under development. 0.0.7 reads every result a pw.x output holds: status,
 structure and cell, optimization and MD steps, forces, stress, cell changes,
 SCF trace (with magnetization), eigenvalues and DOS, energy terms, run
 settings, k points, symmetry and timing.
@@ -105,6 +105,10 @@ data, with forces kept in pw.x's Ry/Bohr.
   magnetization (spin-polarized runs) per iteration.
 - **Bands**: eigenvalues per k point; a band structure along the path for a
   `bands` run, spin channels in two colours, zero at the Fermi level or HOMO.
+  The path's corners (changes of direction) get lines and labels, each
+  switchable: names from the input's `K_POINTS` comments, else the standard
+  cubic names (ibrav 1-3, matched up to the point group and a reciprocal
+  lattice vector), else the coordinates (`klabels.py`).
 - **DOS**: Gaussian-broadened DOS from the SCF eigenvalues and k-point
   weights, spin down below the axis; an estimate from the SCF grid, not
   dos.x. Off for a `bands` run (its weights are not a grid).

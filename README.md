@@ -19,7 +19,7 @@ silicon vc-relax result is shown as a 3 x 3 x 3 supercell.
 
 | SCF trace | Bands |
 |---|---|
-| ![Total energy per SCF iteration for bcc iron](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/scf.png) | ![Silicon band structure, one dot per computed k point](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/bands.png) |
+| ![Total energy per SCF iteration for bcc iron](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/scf.png) | ![Silicon band structure along L-Γ-X-W, one dot per computed k point](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/bands.png) |
 
 | DOS | Forces |
 |---|---|
@@ -52,7 +52,11 @@ All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
 - **SCF trace**: total energy, estimated accuracy and magnetization per
   iteration, for every SCF of the run.
 - **Bands and DOS**: eigenvalues along the k path, and a broadened DOS, spin
-  resolved when the run is spin polarized.
+  resolved when the run is spin polarized. The path's corners can be marked
+  with lines and labelled by name or by coordinates. pw.x prints no names, so
+  they come from the input beside the output (`K_POINTS` comments such as
+  `0.5 0.5 0.5 10 ! L`), else from the standard names of the cubic lattices
+  (ibrav 1-3); Γ is recognised in any lattice.
 - **Forces**: forces per atom in Ry/Bohr as pw.x prints them, and a
   convergence graph of the force, energy and cell-gradient criteria.
 - **Optimization / MD**: energy against step for `relax`, `vc-relax` and `md`,

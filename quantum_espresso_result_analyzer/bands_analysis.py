@@ -10,6 +10,7 @@ level) is zero.
 import csv
 import logging
 import math
+import os
 
 from matplotlib.backends.backend_qtagg import (
     FigureCanvasQTAgg as FigureCanvas,
@@ -30,6 +31,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from . import klabels
 from .utils import get_default_export_path, notify
 
 _SPIN_STYLE = {
@@ -80,10 +82,13 @@ def band_series(bands, use_distance=True, shift=0.0):
 class BandsDialog(QDialog):
     """Plots the eigenvalues of each band against the k points."""
 
-    def __init__(self, parent, data):
+    def __init__(self, parent, data, output_path=None):
         super().__init__(parent)
         self.data = data
         self.bands = data["bands"]
+        self.ibrav = klabels.bravais_index(data)
+        self.axes = klabels.axes_in_alat(data)
+        self.input_path, self.input_labels = self._find_input_labels(output_path)
         self.setWindowTitle("Bands")
         self.resize(760, 560)
         is_path = data.get("calculation") == "nscf/bands"
@@ -113,6 +118,44 @@ class BandsDialog(QDialog):
         controls.addWidget(btn_csv)
         layout.addLayout(controls)
 
+        # k-point labels along the path; a grid of an SCF run has no corners.
+        labels_row = QHBoxLayout()
+        self.chk_corners = QCheckBox("Path corners")
+        self.chk_corners.setToolTip("Vertical lines where the k path changes direction")
+        self.chk_corners.setChecked(is_path)
+        self.chk_corners.toggled.connect(self.update_plot)
+        labels_row.addWidget(self.chk_corners)
+        labels_row.addWidget(QLabel("Labels:"))
+        self.combo_labels = QComboBox()
+        self.combo_labels.addItem("Names", "names")
+        self.combo_labels.addItem("Coordinates (2π/alat)", "coordinates")
+        self.combo_labels.addItem("None", "none")
+        self.combo_labels.setToolTip(
+            "Names: from the input file's K_POINTS comments, else the standard "
+            "names of cubic lattices (ibrav 1-3), else the coordinates"
+        )
+        self.combo_labels.setCurrentIndex(0 if is_path else 2)
+        self.combo_labels.currentIndexChanged.connect(self.update_plot)
+        labels_row.addWidget(self.combo_labels)
+        self.chk_input = QCheckBox(
+            f"Names from {os.path.basename(self.input_path)}"
+            if self.input_path
+            else "Names from the input file"
+        )
+        self.chk_input.setChecked(bool(self.input_labels))
+        self.chk_input.setEnabled(bool(self.input_labels))
+        self.chk_input.setToolTip(
+            "K_POINTS comments such as '0.5 0.5 0.5 10 ! L'"
+            if self.input_labels
+            else "No input file beside the output with labelled K_POINTS (*_b) found"
+        )
+        self.chk_input.toggled.connect(self.update_plot)
+        labels_row.addWidget(self.chk_input)
+        labels_row.addStretch()
+        for widget in (self.chk_corners, self.combo_labels, self.chk_input):
+            widget.setEnabled(widget.isEnabled() and is_path)
+        layout.addLayout(labels_row)
+
         self.figure = Figure(figsize=(6, 4), dpi=100)
         self.canvas = FigureCanvas(self.figure)
         self.ax = self.figure.add_subplot(111)
@@ -126,6 +169,36 @@ class BandsDialog(QDialog):
         btn_row.addWidget(btn_close)
         layout.addLayout(btn_row)
         self.update_plot()
+
+    def _find_input_labels(self, output_path):
+        """(input path, {k index: label}) from the first labelled input beside it."""
+        n_k = len(self.bands.get("kpoints") or [])
+        for candidate in klabels.input_candidates(output_path):
+            if os.path.isfile(candidate):
+                labels = klabels.read_input_labels(candidate, n_k)
+                if labels:
+                    return candidate, labels
+        return None, {}
+
+    def k_ticks(self, xs):
+        """[(x, label)] for the path corners under the current options."""
+        kpoints = self.bands.get("kpoints") or []
+        n = min(len(xs), len(kpoints))
+        if not n:
+            return []
+        vertices = klabels.path_vertices(kpoints[:n])
+        mode = self.combo_labels.currentData()
+        if mode == "none":
+            return [(xs[i], "") for i in vertices]
+        labels = klabels.vertex_labels(
+            kpoints,
+            vertices,
+            mode,
+            self.input_labels if self.chk_input.isChecked() else None,
+            self.ibrav,
+            self.axes,
+        )
+        return klabels.merged_ticks(xs, labels)
 
     def _shift(self):
         if self.reference is not None and self.chk_shift.isChecked():
@@ -157,6 +230,20 @@ class BandsDialog(QDialog):
                     linewidth=1.2,
                     label=label,
                 )
+        xs_all = None
+        for xs, _lines in band_series(self.bands, use_distance, shift).values():
+            xs_all = xs
+            break
+        if xs_all and self.chk_corners.isEnabled():
+            ticks = self.k_ticks(xs_all)
+            if self.chk_corners.isChecked():
+                for x, _label in ticks:
+                    self.ax.axvline(x, color="#999999", linewidth=0.8, zorder=0)
+            if any(label for _x, label in ticks):
+                self.ax.set_xticks([x for x, _label in ticks])
+                self.ax.set_xticklabels([label for _x, label in ticks])
+            if ticks:
+                self.ax.set_xlim(xs_all[0], xs_all[-1])
         if self.reference is not None:
             level = self.reference - shift
             self.ax.axhline(level, color="#888888", linestyle=":", linewidth=1)
