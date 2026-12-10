@@ -4,3 +4,7 @@ extension-pkg-whitelist = PySide6
 
 [FORMAT]
 max-line-length = 100
+
+[TYPECHECK]
+# Qt signals are created at run time; pylint cannot see their connect().
+generated-members = connect

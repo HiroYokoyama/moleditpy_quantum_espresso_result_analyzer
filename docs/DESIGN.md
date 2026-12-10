@@ -5,7 +5,9 @@ Gaussian, GAMESS and ORCA result analyzers show theirs: one hub window that
 loads the result, puts the structure in the main 3D view, and opens one window
 per kind of result.
 
-Status: under development. 0.0.1 reads pw.x output: status, structure and cell, SCF trace and energies.
+Status: under development. 0.0.2 reads every result a pw.x output holds: status,
+structure and cell, optimization and MD steps, forces, stress, SCF trace,
+eigenvalues, energy terms, run settings and magnetization.
 
 ## Principles
 
@@ -58,42 +60,56 @@ Planned `data` keys for pw.x (first version):
 | `program`, `version` | `PWSCF`, the version string |
 | `termination_status` | `Terminated normally` on `JOB DONE.`; `SCF not converged` when pw.x stopped on `convergence NOT achieved` (it still prints `JOB DONE.`); `Error termination (routine: message)`; `Running` otherwise |
 | `calculation` | scf, nscf, bands, relax, vc-relax, md, vc-md |
-| `settings` | ecutwfc, ecutrho, k points, smearing, nspin, functional |
+| `settings` | [label, value] rows from the run summary: cutoffs, electrons, k points and smearing, functional, mixing |
 | `atoms`, `coords` | final structure, Angstrom |
 | `lattice` | final cell, 3x3, Angstrom (from `alat` units, `bohr`, `angstrom` or `crystal`) |
 | `scf_traces` | estimated scf accuracy per iteration, per ionic step |
-| `scan_steps` | per ionic step: energy, structure, cell, max force, pressure |
-| `gradients` | forces per atom, Ry/Bohr as printed, plus the converted values |
-| `stress` | stress tensor (kbar) and pressure |
-| `energies` | total energy in Ry and eV, Fermi energy or HOMO/LUMO |
+| `scan_steps` | one per converged SCF (`!` line): the structure and cell it ran on, `energy` (Eh) and `energy_ry`, `forces_ry`, `gradients`, pressure and stress, BFGS errors as `convergence`, MD time, temperature and conserved energy |
+| `gradients`, `forces_ry` | last step: minus the force in Eh/Bohr (what the copied windows read) and the forces in Ry/Bohr as printed |
+| `pressure_kbar`, `stress_kbar` | last stress tensor and pressure |
+| `energy_components` | the terms after the last `!` line, in Ry |
+| `total_magnetization`, `absolute_magnetization`, `site_moments` | spin-polarized runs |
+| `bands` | k points (2pi/alat) and eigenvalues (eV) of the last listing, per spin channel |
+| energies | `final_energy_ry`, `optimized_energy_ry` (Final energy or enthalpy), Fermi energy or HOMO/LUMO |
 
 Units are converted once, in the parser, and the original unit is kept in the
 key name where a window shows both.
 
 ## Windows
 
-First version (pw.x):
+pw.x output (0.0.2). The Optimization / MD and Forces windows are the Gaussian
+analyzer's, copied; the parser hands them Gaussian-shaped data.
 
 - **Hub**: file, status, version, calculation type, buttons enabled by what was
   found.
-- **SCF Trace**: estimated scf accuracy per iteration.
-- **Optimization / MD**: energy, max force, pressure and volume per step, with
-  the structure animated in the 3D view.
-- **Forces / Stress**: forces per atom (arrows in the 3D view) and the stress
-  tensor.
+- **Optimization / MD**: energy per step, the structure played in the 3D view
+  with its cell attached to every frame. "Play in Large System Viewer" writes
+  the steps as extended XYZ with a `Lattice` per frame and opens them through
+  LSV's trajectory API, which draws the cell as it changes (vc-relax, vc-md).
+  LSV is optional; the button is off without it.
+- **Forces**: forces per atom (arrows in the 3D view) for every step, and the
+  convergence graph of the BFGS energy and gradient errors. pw.x prints no
+  thresholds, so values are shown without a met/not-met mark.
+- **SCF Trace**: total energy or estimated scf accuracy per iteration.
+- **Bands**: eigenvalues per k point; a band structure along the path for a
+  `bands` run, spin channels in two colours, zero at the Fermi level or HOMO.
+- **Energy Terms**: one-electron, Hartree, xc, Ewald, smearing and the other
+  terms pw.x lists, in Ry and eV.
+- **Properties**: run settings, final energies, pressure and stress tensor,
+  magnetization and site moments, wall time.
 
 Later, each with its own program's output:
 
-- **Bands / DOS / PDOS** from bands.x, dos.x and projwfc.x (Lowdin charges come
-  with projwfc.x).
+- **DOS / PDOS** from dos.x and projwfc.x (Lowdin charges come with
+  projwfc.x).
 - **Phonons** from ph.x and dynmat.x: Gamma-point modes with IR and Raman
   intensities. Imaginary modes are printed as negative numbers; acoustic modes
   are not exactly zero. All modes are listed with Quantum ESPRESSO's numbers.
 
 ## Sample outputs and privacy
 
-Tests use only outputs of textbook systems (Si, Al, a CO molecule in a box,
-and similar) computed for this repository. Quantum ESPRESSO prints the
+Tests use only outputs of textbook systems (Si, Au, bcc Fe, an N2 and a water
+molecule in a box) computed for this repository. Quantum ESPRESSO prints the
 pseudopotential directory, the working directory, the host and the user in its
 output, so every sample goes through `tools/sanitize_qe_output.py` before it is
 committed, and a test checks that no sample contains a path, host or user name.

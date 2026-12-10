@@ -7,6 +7,7 @@ every window reads from that dict. The steps live in topic mixins.
 import re
 
 from .parser_electronic import _ElectronicParsingMixin
+from .parser_steps import _StepsParsingMixin
 from .parser_structure import _StructureParsingMixin
 
 __all__ = ["ParseCancelled", "QEParser"]
@@ -20,7 +21,7 @@ class ParseCancelled(Exception):
     """Raised by a progress callback to abort ``parse_all`` between steps."""
 
 
-class QEParser(_StructureParsingMixin, _ElectronicParsingMixin):
+class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMixin):
     """Parser for pw.x output files."""
 
     def __init__(self):
@@ -49,6 +50,19 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin):
             "fermi_energy_ev": None,
             "homo_ev": None,
             "lumo_ev": None,
+            "scan_steps": [],  # one per converged SCF: structure, energy (Eh), forces
+            "gradients": [],  # last step, minus the force in Eh/Bohr
+            "forces_ry": [],
+            "total_force_ry": None,
+            "pressure_kbar": None,
+            "stress_kbar": None,
+            "energy_components": [],
+            "settings": [],
+            "total_magnetization": None,
+            "absolute_magnetization": None,
+            "site_moments": [],
+            "wall_time": None,
+            "bands": None,
         }
 
     #: (method name, label) in execution order.
@@ -58,6 +72,10 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin):
         ("parse_structure", "Reading structures"),
         ("parse_scf_traces", "Reading SCF iterations"),
         ("parse_energies", "Reading energies"),
+        ("parse_steps", "Reading ionic steps and forces"),
+        ("parse_energy_terms", "Reading energy terms"),
+        ("parse_settings", "Reading run settings"),
+        ("parse_bands", "Reading eigenvalues"),
     )
 
     def load_from_memory(self, content, filename="", progress=None):

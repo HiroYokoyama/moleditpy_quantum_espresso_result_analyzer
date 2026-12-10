@@ -1,8 +1,6 @@
 """Main window: file loading, the 3D structure view and the analysis launchers."""
 
-import json
 import logging
-import math
 import os
 from datetime import datetime
 
@@ -29,6 +27,8 @@ from . import PLUGIN_VERSION
 from .loading import load_qe_parser
 from .settings import load_section, save_section
 from .utils import (
+    attach_cell_to,
+    cell_property_json,  # noqa: F401  # pylint: disable=unused-import  (re-exported)
     determine_bonds_without_dummies,
     list_qe_output_files,
     normalize_atom_symbol,
@@ -59,30 +59,6 @@ _STATUS_COLOURS = {
     "idle": "#6c757d",
     "error": "#dc3545",
 }
-
-
-def cell_property_json(lattice):
-    """The suite-wide ``moleditpy_cell`` record for a 3x3 lattice (Angstrom).
-
-    The periodic plugins (the Quantum ESPRESSO Input Generator among them)
-    read this molecule property. None when the lattice cannot form a cell.
-    """
-    rows = [[float(v) for v in row] for row in lattice]
-    if any(not math.isfinite(v) for row in rows for v in row):
-        return None
-    (ax, ay, az), (bx, by, bz), (cx, cy, cz) = rows
-    volume = (
-        ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)
-    )
-    if abs(volume) < 1e-6:
-        return None
-    record = {
-        "version": 1,
-        "lattice": [[round(v, 8) for v in row] for row in rows],
-        "origin": [0.0, 0.0, 0.0],
-        "pbc": [True, True, True],
-    }
-    return json.dumps(record, separators=(",", ":"))
 
 
 def accept_drop_as_copy(event) -> bool:
@@ -227,7 +203,14 @@ class QEResultAnalyzerDialog(QDialog):
     # pylint: disable=attribute-defined-outside-init
     # Qt pattern: widget attributes are set in init_ui(), called from __init__.
 
-    SUB_DIALOGS = ("scf_dlg",)
+    SUB_DIALOGS = (
+        "scf_dlg",
+        "traj_dlg",
+        "forces_dlg",
+        "bands_dlg",
+        "energy_dlg",
+        "props_dlg",
+    )
 
     def __init__(self, parent, parser, file_path, context=None):
         super().__init__(parent)
@@ -236,6 +219,11 @@ class QEResultAnalyzerDialog(QDialog):
         self.file_path = file_path
         self.context = context
         self.scf_dlg = None
+        self.traj_dlg = None
+        self.forces_dlg = None
+        self.bands_dlg = None
+        self.energy_dlg = None
+        self.props_dlg = None
         self.settings_file = os.path.join(os.path.dirname(__file__), "settings.json")
         self.attach_cell = bool(
             load_section(self.settings_file, "structure_settings").get(
@@ -370,9 +358,21 @@ class QEResultAnalyzerDialog(QDialog):
         file_menu.addAction(close_action)
 
         analysis_menu = menu_bar.addMenu("&Analysis")
-        scf_action = QAction("SCF Trace", self)
-        scf_action.triggered.connect(self.show_scf_trace)
-        analysis_menu.addAction(scf_action)
+        for label, slot in (
+            ("Optimization / MD", self.show_trajectory),
+            ("Forces", self.show_forces),
+            ("SCF Trace", self.show_scf_trace),
+            ("Bands", self.show_bands),
+            (None, None),
+            ("Energy Terms", self.show_energy_components),
+            ("Properties", self.show_properties),
+        ):
+            if label is None:
+                analysis_menu.addSeparator()
+                continue
+            action = QAction(label, self)
+            action.triggered.connect(slot)
+            analysis_menu.addAction(action)
 
         help_menu = menu_bar.addMenu("&Help")
         about_action = QAction("&About Quantum ESPRESSO Result Analyzer", self)
@@ -496,12 +496,33 @@ class QEResultAnalyzerDialog(QDialog):
                 color: #999999;
             }
         """
-        self.btn_scf = QPushButton("SCF Trace")
-        self.btn_scf.setIcon(self.get_icon("icon_scf.svg"))
-        self.btn_scf.setIconSize(QSize(32, 32))
-        self.btn_scf.setStyleSheet(button_style)
-        self.btn_scf.clicked.connect(self.show_scf_trace)
-        grid.addWidget(self.btn_scf, 0, 0)
+        for n, (attr, label, icon, slot) in enumerate(
+            (
+                (
+                    "btn_traj",
+                    "Optimization / MD",
+                    "icon_traj.svg",
+                    self.show_trajectory,
+                ),
+                ("btn_forces", "Forces", "icon_forces.svg", self.show_forces),
+                ("btn_scf", "SCF Trace", "icon_scf.svg", self.show_scf_trace),
+                ("btn_bands", "Bands", "icon_mo.svg", self.show_bands),
+                (
+                    "btn_energy",
+                    "Energy Terms",
+                    "icon_therm.svg",
+                    self.show_energy_components,
+                ),
+                ("btn_props", "Properties", "menu_output.svg", self.show_properties),
+            )
+        ):
+            button = QPushButton(label)
+            button.setIcon(self.get_icon(icon))
+            button.setIconSize(QSize(32, 32))
+            button.setStyleSheet(button_style)
+            button.clicked.connect(slot)
+            setattr(self, attr, button)
+            grid.addWidget(button, n // 2, n % 2)
 
         layout.addStretch()
         btn_layout = QHBoxLayout()
@@ -660,9 +681,31 @@ class QEResultAnalyzerDialog(QDialog):
 
     def update_button_states(self):
         """Enable each analysis button only when its data was found."""
-        has_scf = bool(self.parser.data.get("scf_traces"))
-        self.btn_scf.setEnabled(has_scf)
-        self.btn_scf.setToolTip("" if has_scf else "No SCF iteration data found")
+        data = self.parser.data
+        steps = data.get("scan_steps") or []
+        checks = (
+            (
+                self.btn_traj,
+                len(steps) > 1,
+                "Only one structure: no optimization or MD steps",
+            ),
+            (
+                self.btn_forces,
+                any(s.get("gradients") for s in steps),
+                "No forces printed (tprnfor)",
+            ),
+            (self.btn_scf, bool(data.get("scf_traces")), "No SCF iteration data found"),
+            (self.btn_bands, bool(data.get("bands")), "No eigenvalues printed"),
+            (
+                self.btn_energy,
+                bool(data.get("energy_components")),
+                "No energy terms printed",
+            ),
+            (self.btn_props, bool(data.get("version")), "No pw.x output loaded"),
+        )
+        for button, enabled, reason in checks:
+            button.setEnabled(enabled)
+            button.setToolTip("" if enabled else reason)
 
     def _toggle_attach_cell(self, checked):
         """Persist the unit-cell option and redraw the structure with it applied."""
@@ -691,10 +734,7 @@ class QEResultAnalyzerDialog(QDialog):
             mol, charge=0, bond_orders=bool(self.parser.data.get("isolated_molecule"))
         )
         final_mol = mol.GetMol()
-        if self.attach_cell and len(lattice) == 3:
-            record = cell_property_json(lattice)
-            if record is not None:
-                final_mol.SetProp("moleditpy_cell", record)
+        attach_cell_to(final_mol, lattice, self.attach_cell)
         return final_mol
 
     def load_structure_3d(self, fit_camera=False):
@@ -745,3 +785,100 @@ class QEResultAnalyzerDialog(QDialog):
         except Exception as e:  # pylint: disable=broad-exception-caught
             logging.error("Opening the SCF Trace window failed: %s", e, exc_info=True)
             QMessageBox.critical(self, "Error", f"Could not open SCF Trace:\n{e}")
+
+    def _show(self, attr, factory, title):
+        """Close the window stored in *attr*, open a new one from *factory*."""
+        try:
+            old = getattr(self, attr, None)
+            if old is not None:
+                old.close()
+            dlg = factory()
+            setattr(self, attr, dlg)
+            dlg.show()
+        # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            logging.error("Opening the %s window failed: %s", title, e, exc_info=True)
+            QMessageBox.critical(self, "Error", f"Could not open {title}:\n{e}")
+
+    def show_trajectory(self):
+        """Open the Optimization / MD window on the ionic steps."""
+        steps = self.parser.data.get("scan_steps") or []
+        if len(steps) < 2:
+            QMessageBox.information(
+                self, "Optimization / MD", "No optimization or MD steps found."
+            )
+            return
+
+        def factory():
+            from .traj_analysis import TrajectoryResultDialog
+
+            md = (self.parser.data.get("calculation") or "").endswith("md")
+            return TrajectoryResultDialog(
+                self.mw,
+                steps,
+                charge=0,
+                title="Molecular Dynamics" if md else "Optimization",
+                base_dir=os.path.dirname(self.file_path) if self.file_path else None,
+                output_path=self.file_path,
+                context=self.context,
+                isolated=bool(self.parser.data.get("isolated_molecule")),
+                attach_cell=self.attach_cell,
+            )
+
+        self._show("traj_dlg", factory, "Optimization / MD")
+
+    def show_forces(self):
+        """Open the Forces window (table, 3D arrows, convergence graph)."""
+        steps = self.parser.data.get("scan_steps") or []
+        if not any(s.get("gradients") for s in steps):
+            QMessageBox.information(self, "Forces", "No forces found in this output.")
+            return
+
+        def factory():
+            from .force_analysis import ForceViewerDialog
+
+            return ForceViewerDialog(
+                self, self.parser.data.get("gradients", []), parser=self.parser
+            )
+
+        self._show("forces_dlg", factory, "Forces")
+
+    def show_bands(self):
+        """Open the Bands window on the eigenvalues pw.x printed."""
+        if not self.parser.data.get("bands"):
+            QMessageBox.information(
+                self, "Bands", "No eigenvalues found in this output."
+            )
+            return
+
+        def factory():
+            from .bands_analysis import BandsDialog
+
+            return BandsDialog(self, self.parser.data)
+
+        self._show("bands_dlg", factory, "Bands")
+
+    def show_energy_components(self):
+        """Open the Energy Terms window."""
+        if not self.parser.data.get("energy_components"):
+            QMessageBox.information(
+                self, "Energy Terms", "No energy terms found in this output."
+            )
+            return
+
+        def factory():
+            from .energy_analysis import EnergyComponentsDialog
+
+            return EnergyComponentsDialog(self, self.parser.data)
+
+        self._show("energy_dlg", factory, "Energy Terms")
+
+    def show_properties(self):
+        """Open the Properties window: run settings, stress, magnetization."""
+
+        def factory():
+            from .property_analysis import PropertiesDialog
+
+            return PropertiesDialog(self, self.parser.data)
+
+        self._show("props_dlg", factory, "Properties")

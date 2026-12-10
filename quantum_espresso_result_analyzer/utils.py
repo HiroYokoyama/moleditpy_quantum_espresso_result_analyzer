@@ -2,6 +2,7 @@
 
 import json
 import logging
+import math
 import os
 import stat
 import time
@@ -240,3 +241,68 @@ def notify(owner, message, timeout=3000):
             logging.warning("Status message rejected by host: %s", exc)
     logging.info("%s", message)
     return False
+
+
+def cell_property_json(lattice):
+    """The suite-wide ``moleditpy_cell`` record for a 3x3 lattice (Angstrom).
+
+    The periodic plugins (the Quantum ESPRESSO Input Generator among them)
+    read this molecule property. None when the lattice cannot form a cell.
+    """
+    rows = [[float(v) for v in row] for row in lattice]
+    if any(not math.isfinite(v) for row in rows for v in row):
+        return None
+    (ax, ay, az), (bx, by, bz), (cx, cy, cz) = rows
+    volume = (
+        ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)
+    )
+    if abs(volume) < 1e-6:
+        return None
+    record = {
+        "version": 1,
+        "lattice": [[round(v, 8) for v in row] for row in rows],
+        "origin": [0.0, 0.0, 0.0],
+        "pbc": [True, True, True],
+    }
+    return json.dumps(record, separators=(",", ":"))
+
+
+def attach_cell_to(mol, lattice, enabled=True):
+    """Store *lattice* on *mol* as ``moleditpy_cell`` when enabled and valid."""
+    if not enabled or mol is None or not lattice or len(lattice) != 3:
+        return
+    record = cell_property_json(lattice)
+    if record is not None:
+        mol.SetProp("moleditpy_cell", record)
+
+
+def write_extxyz(path, steps, title=""):
+    """Write *steps* as extended XYZ: one frame per step, each with its own cell.
+
+    The Large System Viewer reads the ``Lattice`` of every frame and draws it.
+    """
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        for n, step in enumerate(steps, start=1):
+            atoms, coords = step["atoms"], step["coords"]
+            fields = []
+            lattice = step.get("lattice") or []
+            if len(lattice) == 3:
+                flat = " ".join(f"{v:.8f}" for row in lattice for v in row)
+                fields.append(f'Lattice="{flat}"')
+                fields.append('pbc="T T T"')
+            fields.append("Properties=species:S:1:pos:R:3")
+            if step.get("energy_ry") is not None:
+                fields.append(f"energy_Ry={step['energy_ry']:.8f}")
+            label = f"{title} step {n}".strip()
+            fields.append(f'comment="{label}"')
+            f.write(f"{len(atoms)}\n{' '.join(fields)}\n")
+            for sym, (x, y, z) in zip(atoms, coords):
+                f.write(f"{sym:<3s} {x:16.8f} {y:16.8f} {z:16.8f}\n")
+
+
+def trajectory_hub(mw):
+    """The Large System Viewer's trajectory hub on the main window, or None."""
+    hub = getattr(mw, "moleditpy_trajectory", None)
+    if hub is None or not callable(getattr(hub, "open", None)):
+        return None
+    return hub

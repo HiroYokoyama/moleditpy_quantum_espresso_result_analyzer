@@ -53,6 +53,7 @@ class _StructureParsingMixin:
         species = {}
         axes = {}
         start_labels, start_tau = [], []
+        start_line = None
         for i, line in enumerate(lines):
             if alat_bohr is None:
                 match = _ALAT.search(line)
@@ -72,6 +73,7 @@ class _StructureParsingMixin:
                             float(v) for v in match.groups()[1:]
                         ]
             if not start_labels and "positions (alat units)" in line:
+                start_line = i
                 for row in lines[i + 1 :]:
                     match = _TAU.match(row)
                     if not match:
@@ -93,6 +95,7 @@ class _StructureParsingMixin:
                     "atoms": [element_of(l, species) for l in start_labels],
                     "coords": [[v * alat for v in t] for t in start_tau],
                     "lattice": lattice,
+                    "line": start_line,
                 }
             )
         steps.extend(self._later_structures(alat_bohr, lattice, species))
@@ -123,7 +126,14 @@ class _StructureParsingMixin:
                     lines[i + 1 :], positions.group(1), alat_bohr, current, species
                 )
                 if atoms:
-                    steps.append({"atoms": atoms, "coords": coords, "lattice": current})
+                    steps.append(
+                        {
+                            "atoms": atoms,
+                            "coords": coords,
+                            "lattice": current,
+                            "line": start + i,
+                        }
+                    )
         return steps
 
     def _final_structure(self, alat_bohr, lattice, species):
