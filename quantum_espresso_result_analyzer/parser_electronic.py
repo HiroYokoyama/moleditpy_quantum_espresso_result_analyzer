@@ -6,6 +6,9 @@ _ITERATION = re.compile(r"^\s*iteration #\s*(\d+)")
 _TOTAL = re.compile(r"^\s*total energy\s+=\s+([-\d.]+)\s+Ry")
 _FINAL = re.compile(r"^!+\s+total energy\s+=\s+([-\d.]+)\s+Ry")
 _ACCURACY = re.compile(r"^\s*estimated scf accuracy\s+<\s+([-\d.Ee+]+)\s+Ry")
+_MAGNET = re.compile(
+    r"^\s*(total|absolute) magnetization\s+=\s+([-\d.Ee+]+)\s+Bohr mag/cell"
+)
 _FERMI = re.compile(r"the Fermi energy is\s+([-\d.]+)\s+ev")
 _FERMI_SPIN = re.compile(
     r"the spin up/dw Fermi energies are\s+([-\d.]+)\s+([-\d.]+)\s+ev"
@@ -50,6 +53,15 @@ class _ElectronicParsingMixin:
             match = _ACCURACY.match(line)
             if match and last is not None:
                 last["accuracy"] = float(match.group(1))
+                continue
+            match = _MAGNET.match(line)
+            if match and last is not None:
+                key = (
+                    "magnetization"
+                    if match.group(1) == "total"
+                    else "abs_magnetization"
+                )
+                last[key] = float(match.group(2))
         for trace in traces:
             # The last iteration's energy is printed only once, as the "!" line.
             trace["iterations"] = [

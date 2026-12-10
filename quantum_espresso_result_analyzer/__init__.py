@@ -1,12 +1,12 @@
 """Plugin entry points and metadata for the Quantum ESPRESSO Result Analyzer plugin."""
 
 PLUGIN_NAME = "Quantum ESPRESSO Result Analyzer"
-PLUGIN_VERSION = "0.0.2"
+PLUGIN_VERSION = "0.0.3"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "[Under development] Analyzer for Quantum ESPRESSO pw.x output files "
     "(.out, .log, .pwo): structure and cell, optimization and MD steps, "
-    "forces, stress, SCF trace, bands, energy terms."
+    "forces, stress, cell changes, SCF trace, bands, DOS, energy terms."
 )
 PLUGIN_TAGS = ["Analysis", "DFT", "File", "Periodic"]
 PLUGIN_SUPPORTED_MOLEDITPY_VERSION = ">=5.0.0, <6.0.0"

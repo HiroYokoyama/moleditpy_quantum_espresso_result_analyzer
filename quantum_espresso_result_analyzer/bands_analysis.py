@@ -115,7 +115,7 @@ class BandsDialog(QDialog):
         self.canvas = FigureCanvas(self.figure)
         self.ax = self.figure.add_subplot(111)
         layout.addWidget(NavigationToolbar(self.canvas, self))
-        layout.addWidget(self.canvas)
+        layout.addWidget(self.canvas, 1)
 
         btn_row = QHBoxLayout()
         btn_row.addStretch()

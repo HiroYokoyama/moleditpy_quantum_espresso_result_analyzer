@@ -1,4 +1,4 @@
-"""Properties panel: run settings, final values, stress and magnetization.
+"""Properties panel: run settings, final values, stress, magnetization, k points, timing.
 
 Copied from the Gaussian Result Analyzer's Properties panel; the rows are the
 ones a pw.x output has.
@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QTabWidget,
     QVBoxLayout,
 )
 
@@ -25,6 +26,8 @@ def property_rows(data):
         rows.append(["Calculation", data["calculation"]])
     rows.append(["Status", data.get("termination_status", "")])
     rows.extend([label, value] for label, value in data.get("settings") or [])
+    if data.get("symmetry"):
+        rows.append(["Symmetry", data["symmetry"]])
     energy = data.get("final_energy_ry")
     if energy is not None:
         rows.append(["Total energy", f"{energy:.8f} Ry ({energy * RY_TO_EV:.6f} eV)"])
@@ -77,6 +80,28 @@ def property_rows(data):
     return rows
 
 
+def kpoint_rows(data):
+    """[n, kx, ky, kz, weight] rows of the k-point list (cartesian, 2pi/alat)."""
+    return [
+        [n, *(f"{v:.7f}" for v in p["k"]), f"{p['weight']:.7f}"]
+        for n, p in enumerate(data.get("kpoint_list") or [], start=1)
+    ]
+
+
+def timing_rows(data):
+    """[routine, called by, CPU, wall, calls] rows of the timing report."""
+    return [
+        [
+            r["routine"],
+            r["group"],
+            r["cpu"],
+            r["wall"],
+            "" if r["calls"] is None else r["calls"],
+        ]
+        for r in data.get("timing") or []
+    ]
+
+
 class PropertiesDialog(QDialog):
     """Dialog listing the run settings and the scalar results of a pw.x run."""
 
@@ -86,11 +111,27 @@ class PropertiesDialog(QDialog):
         self.resize(560, 560)
 
         layout = QVBoxLayout(self)
+        tabs = QTabWidget()
         rows = property_rows(data)
         if rows:
-            layout.addWidget(_make_table(["Property", "Value"], rows, weights=[2, 3]))
+            tabs.addTab(
+                _make_table(["Property", "Value"], rows, weights=[2, 3]), "Summary"
+            )
         else:
-            layout.addWidget(QLabel("No properties found in this output."))
+            tabs.addTab(QLabel("No properties found in this output."), "Summary")
+        kpoints = kpoint_rows(data)
+        if kpoints:
+            tabs.addTab(
+                _make_table(["#", "kx", "ky", "kz", "Weight"], kpoints),
+                f"k Points ({len(kpoints)})",
+            )
+        timing = timing_rows(data)
+        if timing:
+            tabs.addTab(
+                _make_table(["Routine", "Group", "CPU", "Wall", "Calls"], timing),
+                "Timing",
+            )
+        layout.addWidget(tabs)
 
         btn_row = QHBoxLayout()
         btn_row.addStretch()

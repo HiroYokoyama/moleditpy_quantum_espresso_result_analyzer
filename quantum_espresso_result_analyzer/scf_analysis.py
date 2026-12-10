@@ -1,4 +1,4 @@
-"""SCF Trace window: total energy or estimated scf accuracy per iteration."""
+"""SCF Trace window: total energy, estimated scf accuracy or magnetization per iteration."""
 
 import csv
 import logging
@@ -24,6 +24,20 @@ from PySide6.QtWidgets import (
 )
 
 from .utils import get_default_export_path, notify
+
+_MAGNETIZATION = (
+    ("magnetization", "Total magnetization (Bohr mag/cell)"),
+    ("abs_magnetization", "Absolute magnetization (Bohr mag/cell)"),
+)
+
+
+def has_magnetization(scf_traces):
+    """Whether any iteration carries a magnetization (spin-polarized run)."""
+    return any(
+        d.get("magnetization") is not None
+        for trace in scf_traces
+        for d in trace.get("iterations", [])
+    )
 
 
 class SCFTraceDialog(QDialog):
@@ -67,6 +81,9 @@ class SCFTraceDialog(QDialog):
         self.combo_quantity = QComboBox()
         self.combo_quantity.addItem("Total energy (Ry)", "energy")
         self.combo_quantity.addItem("Estimated scf accuracy (Ry)", "accuracy")
+        if has_magnetization(self.scf_traces):
+            for key, label in _MAGNETIZATION:
+                self.combo_quantity.addItem(label, key)
         self.combo_quantity.currentIndexChanged.connect(self.update_plot)
         ctrl_layout.addWidget(self.combo_quantity)
         ctrl_layout.addStretch()
@@ -227,6 +244,9 @@ class SCFTraceDialog(QDialog):
         if not path:
             return
 
+        mag = has_magnetization(self.scf_traces)
+        mag_keys = [k for k, _ in _MAGNETIZATION] if mag else []
+        mag_headers = [label for _, label in _MAGNETIZATION] if mag else []
         try:
             if idx == -1:
                 # Export all
@@ -240,6 +260,7 @@ class SCFTraceDialog(QDialog):
                             "Total energy (Ry)",
                             "Estimated scf accuracy (Ry)",
                         ]
+                        + mag_headers
                     )
                     cum_idx = 1
                     for i, trace in enumerate(self.scf_traces):
@@ -253,6 +274,7 @@ class SCFTraceDialog(QDialog):
                                     d.get("energy"),
                                     d.get("accuracy"),
                                 ]
+                                + [d.get(k) for k in mag_keys]
                             )
                             cum_idx += 1
             else:
@@ -265,9 +287,13 @@ class SCFTraceDialog(QDialog):
                             "Total energy (Ry)",
                             "Estimated scf accuracy (Ry)",
                         ]
+                        + mag_headers
                     )
                     for d in trace.get("iterations", []):
-                        writer.writerow([d["iter"], d.get("energy"), d.get("accuracy")])
+                        writer.writerow(
+                            [d["iter"], d.get("energy"), d.get("accuracy")]
+                            + [d.get(k) for k in mag_keys]
+                        )
             notify(self, f"Data exported to {path}", 5000)
         # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
         except Exception as e:  # pylint: disable=broad-exception-caught

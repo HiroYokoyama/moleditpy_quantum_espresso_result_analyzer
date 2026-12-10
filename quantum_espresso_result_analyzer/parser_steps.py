@@ -41,6 +41,14 @@ _KPOINT = re.compile(r"^\s*k =\s*(.*?)\s*\(\s*\d+ PWs\)\s+bands \(ev\):")
 _FLOAT = re.compile(r"-?\d+\.\d+")
 _WALL = re.compile(r"^\s*PWSCF\s+:\s+(.*?)\s+CPU\s+(.*?)\s+WALL")
 _PROCS = re.compile(r"running on\s+(\d+) processors")
+_KLIST = re.compile(
+    rf"k\(\s*\d+\)\s*=\s*\(\s*({_NUM})\s+({_NUM})\s+({_NUM})\s*\),\s*wk\s*=\s*({_NUM})"
+)
+_TIMING_HEADER = re.compile(r"^\s*(Called by \S+:|[A-Za-z][A-Za-z ]* routines)\s*$")
+_SYMMETRY = re.compile(r"^\s*(\d+ Sym\. Ops\..*found.*|No symmetry found.*)$")
+_TIMING = re.compile(
+    r"^\s*(\S+)\s+:\s*(.+?)\s+CPU\s+(.+?)\s+WALL(?:\s*\(\s*(\d+)\s+calls\))?"
+)
 
 #: (label shown, text before "=" in the pw.x summary), in display order.
 _SETTINGS = (
@@ -291,6 +299,69 @@ class _StepsParsingMixin:
             match = _WALL.match(line)
             if match:
                 self.data["wall_time"] = match.group(2)
+        self.data["kpoint_list"] = self._kpoint_list()
+        self.data["symmetry"] = None
+        for line in self.lines:
+            match = _SYMMETRY.match(line)
+            if match:
+                self.data["symmetry"] = match.group(1).strip()
+                break
+        self.data["timing"] = self._timing()
+
+    def _kpoint_list(self):
+        """The first k-point list (cartesian, 2pi/alat) with the weights pw.x uses."""
+        for i, line in enumerate(self.lines):
+            if "number of k points=" not in line:
+                continue
+            points = []
+            for row in self.lines[i + 1 :]:
+                match = _KLIST.search(row)
+                if match:
+                    k = [_f(match.group(n)) for n in (1, 2, 3)]
+                    points.append({"k": k, "weight": _f(match.group(4))})
+                elif points:
+                    break
+                elif row.strip() and "coord" not in row:
+                    break
+            return points
+        return []
+
+    def _timing(self):
+        """Rows of the timing report: routine, CPU, wall, calls, and the caller group."""
+        rows = []
+        start = None
+        for i in range(len(self.lines) - 1, -1, -1):
+            if _WALL.match(self.lines[i]):
+                start = i
+                break
+        if start is None:
+            return rows
+        first = start
+        while first > 0 and (
+            _TIMING.match(self.lines[first - 1])
+            or not self.lines[first - 1].strip()
+            or _TIMING_HEADER.match(self.lines[first - 1])
+        ):
+            first -= 1
+        group = ""
+        for line in self.lines[first : start + 1]:
+            header = _TIMING_HEADER.match(line)
+            if header:
+                group = header.group(1).rstrip(":").replace("Called by ", "called by ")
+                continue
+            match = _TIMING.match(line)
+            if not match:
+                continue
+            rows.append(
+                {
+                    "routine": match.group(1).strip(),
+                    "cpu": match.group(2).strip(),
+                    "wall": match.group(3).strip(),
+                    "calls": int(match.group(4)) if match.group(4) else None,
+                    "group": "" if match.group(1).strip() == "PWSCF" else group,
+                }
+            )
+        return rows
 
     def parse_bands(self):
         """Eigenvalues (eV) at each k point of the last band listing pw.x printed."""

@@ -149,6 +149,8 @@ class TestHubButtons(unittest.TestCase):
                 "btn_forces",
                 "btn_scf",
                 "btn_bands",
+                "btn_dos",
+                "btn_cell",
                 "btn_energy",
                 "btn_props",
             )
@@ -162,10 +164,17 @@ class TestHubButtons(unittest.TestCase):
                 "btn_forces": True,
                 "btn_scf": True,
                 "btn_bands": True,
+                "btn_dos": True,
+                "btn_cell": False,
                 "btn_energy": True,
                 "btn_props": True,
             },
         )
+
+    def test_variable_cell(self):
+        state = self.enabled("si_vcrelax.out")
+        self.assertTrue(state["btn_cell"])
+        self.assertTrue(state["btn_dos"])
 
     def test_single_point_has_no_trajectory(self):
         state = self.enabled("si_bands_scf.out")
@@ -191,3 +200,88 @@ class TestHubButtons(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+R = gui_harness.load_isolated("results")
+DOS = gui_harness.load_isolated("dos_analysis")
+SCF = gui_harness.load_isolated("scf_analysis")
+
+
+class TestDOS(unittest.TestCase):
+    def test_available(self):
+        self.assertTrue(R.dos_available(parsed("si_scf.out").data))
+        self.assertTrue(R.dos_available(parsed("fe_scf.out").data))
+        self.assertFalse(R.dos_available(parsed("si_bands.out").data))
+        self.assertFalse(R.dos_available(parsed("si_error.out").data))
+
+    def test_silicon_holds_eight_valence_electrons(self):
+        data = parsed("si_scf.out").data
+        sigma = 0.05
+        grid = DOS.energy_grid(data, sigma)
+        dos = DOS.gaussian_dos(data, grid, sigma)["none"]
+        # Midway into the gap, above the highest occupied level.
+        self.assertAlmostEqual(
+            DOS.integrate(grid, dos, data["homo_ev"] + 0.3), 8.0, places=2
+        )
+
+    def test_iron_both_spins(self):
+        data = parsed("fe_scf.out").data
+        grid = DOS.energy_grid(data, 0.1)
+        dos = DOS.gaussian_dos(data, grid, 0.1)
+        self.assertEqual(set(dos), {"up", "down"})
+        up = DOS.integrate(grid, dos["up"], data["fermi_energy_ev"])
+        down = DOS.integrate(grid, dos["down"], data["fermi_energy_ev"])
+        self.assertAlmostEqual(up + down, 8.0, delta=0.5)
+        self.assertGreater(up, down)
+
+    def test_pure_python_matches_numpy(self):
+        data = parsed("si_scf.out").data
+        grid = DOS.energy_grid(data, 0.2, points=200)
+        fast = DOS.gaussian_dos(data, grid, 0.2)["none"]
+        saved = DOS.np
+        DOS.np = None
+        try:
+            slow = DOS.gaussian_dos(data, grid, 0.2)["none"]
+        finally:
+            DOS.np = saved
+        for a, b in zip(fast, slow):
+            # The loop stops at 6 sigma; numpy sums the whole tail.
+            self.assertAlmostEqual(a, b, places=7)
+
+
+class TestCellTable(unittest.TestCase):
+    def test_parameters(self):
+        p = R.cell_parameters([[2, 0, 0], [0, 3, 0], [0, 0, 4]])
+        self.assertEqual((p["a"], p["b"], p["c"]), (2, 3, 4))
+        self.assertAlmostEqual(p["gamma"], 90.0)
+        self.assertAlmostEqual(p["volume"], 24.0)
+        fcc = R.cell_parameters([[0, 1, 1], [1, 0, 1], [1, 1, 0]])
+        self.assertAlmostEqual(fcc["alpha"], 60.0)
+
+    def test_vc_relax_rows(self):
+        steps = parsed("si_vcrelax.out").data["scan_steps"]
+        rows = R.cell_rows(steps)
+        self.assertEqual(len(rows), 7)
+        self.assertAlmostEqual(rows[1]["volume"], 41.66588, places=3)
+        self.assertEqual(rows[0]["pressure"], -101.73)
+        self.assertTrue(R.cell_changes(steps))
+
+    def test_fixed_cell_does_not_change(self):
+        self.assertFalse(R.cell_changes(parsed("n2_relax.out").data["scan_steps"]))
+        self.assertFalse(R.cell_changes(parsed("si_md.out").data["scan_steps"]))
+
+
+class TestPropertyTabs(unittest.TestCase):
+    def test_rows(self):
+        data = parsed("si_scf.out").data
+        self.assertIn("Symmetry", dict(PROPS.property_rows(data)))
+        k = PROPS.kpoint_rows(data)
+        self.assertEqual(k[0], [1, "-0.1250000", "0.1250000", "0.1250000", "0.0625000"])
+        t = PROPS.timing_rows(data)
+        self.assertEqual(t[-1], ["PWSCF", "", "0.13s", "0.19s", ""])
+
+
+class TestScfMagnetization(unittest.TestCase):
+    def test_detected(self):
+        self.assertTrue(SCF.has_magnetization(parsed("fe_scf.out").data["scf_traces"]))
+        self.assertFalse(SCF.has_magnetization(parsed("si_scf.out").data["scf_traces"]))

@@ -63,6 +63,9 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
             "site_moments": [],
             "wall_time": None,
             "bands": None,
+            "kpoint_list": [],  # [{"k": [kx, ky, kz] (2pi/alat), "weight"}]
+            "symmetry": None,
+            "timing": [],  # [{"routine", "cpu", "wall", "calls", "group"}]
         }
 
     #: (method name, label) in execution order.

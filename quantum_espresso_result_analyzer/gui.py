@@ -25,10 +25,10 @@ from PySide6.QtWidgets import (
 
 from . import PLUGIN_VERSION
 from .loading import load_qe_parser
+from .results import cell_changes, dos_available
 from .settings import load_section, save_section
 from .utils import (
     attach_cell_to,
-    cell_property_json,  # noqa: F401  # pylint: disable=unused-import  (re-exported)
     determine_bonds_without_dummies,
     list_qe_output_files,
     normalize_atom_symbol,
@@ -208,6 +208,8 @@ class QEResultAnalyzerDialog(QDialog):
         "traj_dlg",
         "forces_dlg",
         "bands_dlg",
+        "dos_dlg",
+        "cell_dlg",
         "energy_dlg",
         "props_dlg",
     )
@@ -222,6 +224,8 @@ class QEResultAnalyzerDialog(QDialog):
         self.traj_dlg = None
         self.forces_dlg = None
         self.bands_dlg = None
+        self.dos_dlg = None
+        self.cell_dlg = None
         self.energy_dlg = None
         self.props_dlg = None
         self.settings_file = os.path.join(os.path.dirname(__file__), "settings.json")
@@ -232,7 +236,7 @@ class QEResultAnalyzerDialog(QDialog):
         )
 
         self.setWindowTitle(f"Quantum ESPRESSO Result Analyzer (v{PLUGIN_VERSION})")
-        self.resize(450, 520)
+        self.resize(450, 600)
         self.setAcceptDrops(True)
         self._positioned = False
         self.init_ui()
@@ -363,6 +367,8 @@ class QEResultAnalyzerDialog(QDialog):
             ("Forces", self.show_forces),
             ("SCF Trace", self.show_scf_trace),
             ("Bands", self.show_bands),
+            ("DOS", self.show_dos),
+            ("Cell", self.show_cell),
             (None, None),
             ("Energy Terms", self.show_energy_components),
             ("Properties", self.show_properties),
@@ -507,6 +513,8 @@ class QEResultAnalyzerDialog(QDialog):
                 ("btn_forces", "Forces", "icon_forces.svg", self.show_forces),
                 ("btn_scf", "SCF Trace", "icon_scf.svg", self.show_scf_trace),
                 ("btn_bands", "Bands", "icon_mo.svg", self.show_bands),
+                ("btn_dos", "DOS", "icon_dos.svg", self.show_dos),
+                ("btn_cell", "Cell", "icon_cell.svg", self.show_cell),
                 (
                     "btn_energy",
                     "Energy Terms",
@@ -697,6 +705,16 @@ class QEResultAnalyzerDialog(QDialog):
             (self.btn_scf, bool(data.get("scf_traces")), "No SCF iteration data found"),
             (self.btn_bands, bool(data.get("bands")), "No eigenvalues printed"),
             (
+                self.btn_dos,
+                dos_available(data),
+                "No eigenvalues with k-point weights (a bands run has none)",
+            ),
+            (
+                self.btn_cell,
+                cell_changes(steps),
+                "The cell does not change (only vc-relax and vc-md move it)",
+            ),
+            (
                 self.btn_energy,
                 bool(data.get("energy_components")),
                 "No energy terms printed",
@@ -882,3 +900,34 @@ class QEResultAnalyzerDialog(QDialog):
             return PropertiesDialog(self, self.parser.data)
 
         self._show("props_dlg", factory, "Properties")
+
+    def show_dos(self):
+        """Open the DOS window, built from the eigenvalues and k-point weights."""
+        if not dos_available(self.parser.data):
+            QMessageBox.information(
+                self, "DOS", "No eigenvalues with k-point weights found in this output."
+            )
+            return
+
+        def factory():
+            from .dos_analysis import DOSDialog
+
+            return DOSDialog(self, self.parser.data)
+
+        self._show("dos_dlg", factory, "DOS")
+
+    def show_cell(self):
+        """Open the Cell window: lattice parameters, volume and pressure per step."""
+        steps = self.parser.data.get("scan_steps") or []
+        if not cell_changes(steps):
+            QMessageBox.information(
+                self, "Cell", "The cell does not change in this run."
+            )
+            return
+
+        def factory():
+            from .cell_analysis import CellDialog
+
+            return CellDialog(self, steps)
+
+        self._show("cell_dlg", factory, "Cell")

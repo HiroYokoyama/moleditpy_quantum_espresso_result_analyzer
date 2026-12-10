@@ -1,0 +1,5 @@
+<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<!-- Unit cell: a parallelepiped -->
+<path d="M4 9L9 4H20V15L15 20H4V9Z" stroke="#333333" stroke-width="2" stroke-linejoin="round"/>
+<path d="M4 9H15V20M15 9L20 4" stroke="#333333" stroke-width="2" stroke-linejoin="round"/>
+</svg>

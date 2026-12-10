@@ -18,6 +18,7 @@ import gui_harness
 from _parser_loader import load_standalone_parser
 
 G = gui_harness.load_isolated("gui")
+U = gui_harness.load_isolated("utils")
 P = load_standalone_parser("qe_gui_parser")
 SAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sample_outputs")
 
@@ -54,15 +55,15 @@ class _Case(unittest.TestCase):
 
 class TestCellRecord(unittest.TestCase):
     def test_record(self):
-        record = json.loads(G.cell_property_json([[1, 0, 0], [0, 2, 0], [0, 0, 3]]))
+        record = json.loads(U.cell_property_json([[1, 0, 0], [0, 2, 0], [0, 0, 3]]))
         self.assertEqual(record["version"], 1)
         self.assertEqual(record["lattice"], [[1, 0, 0], [0, 2, 0], [0, 0, 3]])
         self.assertEqual(record["pbc"], [True, True, True])
 
     def test_degenerate_or_broken_cells_give_none(self):
-        self.assertIsNone(G.cell_property_json([[1, 0, 0], [2, 0, 0], [0, 0, 1]]))
+        self.assertIsNone(U.cell_property_json([[1, 0, 0], [2, 0, 0], [0, 0, 1]]))
         self.assertIsNone(
-            G.cell_property_json([[math.nan, 0, 0], [0, 1, 0], [0, 0, 1]])
+            U.cell_property_json([[math.nan, 0, 0], [0, 1, 0], [0, 0, 1]])
         )
 
 

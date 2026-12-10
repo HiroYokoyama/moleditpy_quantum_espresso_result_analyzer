@@ -197,3 +197,58 @@ class TestHelpers(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRunDetails(unittest.TestCase):
+    def test_magnetization_per_iteration(self):
+        iterations = parsed("fe_scf.out")["scf_traces"][0]["iterations"]
+        self.assertEqual(iterations[0]["magnetization"], 2.76)
+        self.assertEqual(iterations[0]["abs_magnetization"], 2.76)
+        self.assertEqual(iterations[1]["magnetization"], 2.61)
+        self.assertEqual(iterations[-1]["magnetization"], 1.96)
+        self.assertEqual(iterations[-1]["abs_magnetization"], 2.05)
+
+    def test_no_magnetization_without_spin(self):
+        iterations = parsed("si_scf.out")["scf_traces"][0]["iterations"]
+        self.assertNotIn("magnetization", iterations[0])
+
+    def test_kpoint_weights(self):
+        points = parsed("si_scf.out")["kpoint_list"]
+        self.assertEqual(len(points), 10)
+        self.assertEqual(points[0], {"k": [-0.125, 0.125, 0.125], "weight": 0.0625})
+        self.assertAlmostEqual(sum(p["weight"] for p in points), 2.0, places=5)
+        fe = parsed("fe_scf.out")["kpoint_list"]
+        self.assertAlmostEqual(sum(p["weight"] for p in fe), 1.0, places=5)
+
+    def test_symmetry(self):
+        self.assertEqual(
+            parsed("si_scf.out")["symmetry"],
+            "48 Sym. Ops., with inversion, found (24 have fractional translation)",
+        )
+        self.assertEqual(parsed("si_md.out")["symmetry"], "No symmetry found")
+        self.assertEqual(
+            parsed("n2_relax.out")["symmetry"], "8 Sym. Ops. (no inversion) found"
+        )
+
+    def test_timing(self):
+        rows = parsed("si_scf.out")["timing"]
+        self.assertEqual(len(rows), 24)
+        self.assertEqual(
+            rows[0],
+            {
+                "routine": "init_run",
+                "cpu": "0.08s",
+                "wall": "0.11s",
+                "calls": 1,
+                "group": "",
+            },
+        )
+        by_name = {(r["group"], r["routine"]): r for r in rows}
+        self.assertEqual(by_name[("called by h_psi", "h_psi:calbec")]["calls"], 248)
+        self.assertEqual(by_name[("General routines", "fftw")]["calls"], 2190)
+        self.assertEqual(rows[-1]["routine"], "PWSCF")
+        self.assertEqual(rows[-1]["wall"], "0.19s")
+        self.assertIsNone(rows[-1]["calls"])
+
+    def test_failed_run_has_no_timing(self):
+        self.assertEqual(parsed("si_error.out")["timing"], [])

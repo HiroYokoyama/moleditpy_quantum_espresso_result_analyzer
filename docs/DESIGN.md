@@ -5,9 +5,10 @@ Gaussian, GAMESS and ORCA result analyzers show theirs: one hub window that
 loads the result, puts the structure in the main 3D view, and opens one window
 per kind of result.
 
-Status: under development. 0.0.2 reads every result a pw.x output holds: status,
-structure and cell, optimization and MD steps, forces, stress, SCF trace,
-eigenvalues, energy terms, run settings and magnetization.
+Status: under development. 0.0.3 reads every result a pw.x output holds: status,
+structure and cell, optimization and MD steps, forces, stress, cell changes,
+SCF trace (with magnetization), eigenvalues and DOS, energy terms, run
+settings, k points, symmetry and timing.
 
 ## Principles
 
@@ -70,6 +71,8 @@ Planned `data` keys for pw.x (first version):
 | `energy_components` | the terms after the last `!` line, in Ry |
 | `total_magnetization`, `absolute_magnetization`, `site_moments` | spin-polarized runs |
 | `bands` | k points (2pi/alat) and eigenvalues (eV) of the last listing, per spin channel |
+| `kpoint_list` | the k points with their weights `wk` (sum 2 without spin, 1 per channel with spin) |
+| `symmetry`, `timing` | the symmetry line pw.x prints; the timing report rows (routine, caller, CPU, wall, calls) |
 | energies | `final_energy_ry`, `optimized_energy_ry` (Final energy or enthalpy), Fermi energy or HOMO/LUMO |
 
 Units are converted once, in the parser, and the original unit is kept in the
@@ -90,17 +93,24 @@ analyzer's, copied; the parser hands them Gaussian-shaped data.
 - **Forces**: forces per atom (arrows in the 3D view) for every step, and the
   convergence graph of the BFGS energy and gradient errors. pw.x prints no
   thresholds, so values are shown without a met/not-met mark.
-- **SCF Trace**: total energy or estimated scf accuracy per iteration.
+- **SCF Trace**: total energy, estimated scf accuracy, or total and absolute
+  magnetization (spin-polarized runs) per iteration.
 - **Bands**: eigenvalues per k point; a band structure along the path for a
   `bands` run, spin channels in two colours, zero at the Fermi level or HOMO.
+- **DOS**: Gaussian-broadened DOS from the SCF eigenvalues and k-point
+  weights, spin down below the axis; an estimate from the SCF grid, not
+  dos.x. Off for a `bands` run (its weights are not a grid).
+- **Cell**: a, b, c, angles, volume and pressure per step, table and plot;
+  on only when the cell changes (vc-relax, vc-md).
 - **Energy Terms**: one-electron, Hartree, xc, Ewald, smearing and the other
   terms pw.x lists, in Ry and eV.
-- **Properties**: run settings, final energies, pressure and stress tensor,
-  magnetization and site moments, wall time.
+- **Properties**: tabs for the summary (run settings, symmetry, final
+  energies, pressure and stress tensor, magnetization and site moments, wall
+  time), the k-point list with weights, and the timing report.
 
 Later, each with its own program's output:
 
-- **DOS / PDOS** from dos.x and projwfc.x (Lowdin charges come with
+- **dos.x DOS and PDOS** from dos.x and projwfc.x (Lowdin charges come with
   projwfc.x).
 - **Phonons** from ph.x and dynmat.x: Gamma-point modes with IR and Raman
   intensities. Imaginary modes are printed as negative numbers; acoustic modes
