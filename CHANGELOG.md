@@ -4,6 +4,10 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 0.1.3 — 2026-12-11
+
+- The analyzer keeps its light look when the operating system is in dark mode. The main window and every analysis dialog opened from it had turned black, with some menu, label and button text drawn white on light backgrounds and unreadable.
+
 ## 0.1.2 — 2026-12-11
 
 Fixes from an outside review of the pw.x parser, and arrow settings.

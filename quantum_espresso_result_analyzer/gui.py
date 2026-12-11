@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import PLUGIN_VERSION
+from .fixed_theme import FixedTheme
 from .loading import load_qe_parser
 from .postproc import detect_kind
 from .results import dos_available
@@ -241,6 +242,7 @@ class QEResultAnalyzerDialog(QDialog):
         self.setAcceptDrops(True)
         self._positioned = False
         self.init_ui()
+        self._fixed_theme = FixedTheme(self)
 
         # Only for a real file: an empty analyzer must not blank out the
         # name of whatever the main window already has open.
