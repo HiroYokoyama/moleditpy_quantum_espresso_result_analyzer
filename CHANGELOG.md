@@ -4,7 +4,7 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
-## Unreleased
+## 0.3.0 — 2026-12-12
 
 Checked against real QE 7.4.1 outputs of cases the samples did not cover
 (hybrid functional, unconverged SCF in relax and MD, noncollinear with and
