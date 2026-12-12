@@ -12,9 +12,10 @@ view, and one window per kind of result.
 
 ## Screenshots
 
-**Main window**: the run's status, energy and Fermi level, one button per
-result (enabled when the output holds it), Post-processing for the files of
-the programs run after pw.x, and a supercell control. Here a
+**Main window**: the file, the run's status and the Quantum ESPRESSO
+version, one button per result (enabled when the output holds it),
+Post-processing for the files of the programs run after pw.x, and a
+supercell control. Here a
 silicon vc-relax result is shown as a 3 x 3 x 3 supercell.
 
 ![MoleditPy with the analyzer open on a silicon vc-relax run, shown as a 3 x 3 x 3 supercell](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/main.png)
@@ -66,9 +67,10 @@ All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
 - **Opening files**: File > Open, dropping a file on MoleditPy or on the
   analyzer window, or Extensions > Quantum ESPRESSO Result Analyzer. Other
   programs' `.out` and `.log` files are passed on to their own analyzers.
-- **Status**: finished, SCF not converged, or the error pw.x stopped with; the
-  calculation type, final energy, Fermi energy or highest occupied level, and
-  the Quantum ESPRESSO version.
+- **Status**: finished, SCF not converged, or the error pw.x stopped with,
+  the file's modification time and the Quantum ESPRESSO version. The
+  calculation type, energies, BFGS steps and Fermi energy or highest occupied
+  level are in Properties.
 - **Structure and cell**: the final structure goes into the 3D view with its
   unit cell drawn as a box. The cell is also stored on the molecule (File >
   Attach Unit Cell), so the Quantum ESPRESSO Input Generator and other plugins
