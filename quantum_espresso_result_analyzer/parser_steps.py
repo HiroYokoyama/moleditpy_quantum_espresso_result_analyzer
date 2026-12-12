@@ -84,6 +84,7 @@ _FLOAT = re.compile(r"\*{3,}|[-+]?\d*\.\d+(?:[EeDd][-+]?\d+)?")
 _NEW_VOLUME = re.compile(rf"^\s*new unit-cell volume\s+=\s+({_NUM})\s+a\.u\.\^3")
 _WALL = re.compile(r"^\s*PWSCF\s+:\s+(.*?)\s+CPU\s+(.*?)\s+WALL")
 _PROCS = re.compile(r"running on\s+(\d+) processors")
+_NKS = re.compile(r"number of k points=\s*(\d+)")
 _KLIST = re.compile(
     rf"k\(\s*\d+\)\s*=\s*\(\s*({_NUM})\s+({_NUM})\s+({_NUM})\s*\),\s*wk\s*=\s*({_NUM})"
 )
@@ -199,29 +200,60 @@ def cell_volume(lattice):
     return abs(sum(a[k] * cross[k] for k in range(3)))
 
 
-def gradient_records(forces_ry):
-    """Gradient records for the Forces window: minus the force, Ry/Bohr."""
+def _axes_of(free_axes, i):
+    """[x, y, z] that atom *i* may move along (all, without constraints)."""
+    if free_axes and i < len(free_axes):
+        return free_axes[i]
+    return [True, True, True]
+
+
+def gradient_records(forces_ry, free_axes=None):
+    """Gradient records for the Forces window: minus the force, Ry/Bohr.
+
+    pw.x prints the whole force on each atom, then zeroes the components
+    that if_pos fixes before the total force and the optimizer see them; the
+    records keep only the components that act, and mark fixed atoms.
+    """
+    records = []
+    for i, force in enumerate(forces_ry):
+        axes = _axes_of(free_axes, i)
+        record = {
+            "atom_idx": i,
+            "vector": [-v if free else 0.0 for v, free in zip(force, axes)],
+        }
+        if not all(axes):
+            record["fixed_axes"] = [k for k, free in zip("xyz", axes) if not free]
+        records.append(record)
+    return records
+
+
+def _free_components(forces, free_axes):
+    """The force components that act: those of the axes atoms may move along."""
     return [
-        {"atom_idx": i, "vector": [-v for v in force]}
-        for i, force in enumerate(forces_ry)
+        v
+        for i, force in enumerate(forces)
+        for v, free in zip(force, _axes_of(free_axes, i))
+        if free
     ]
 
 
-def _convergence(point):
-    """The BFGS errors and the force size, in the Gaussian window's keys."""
+def _convergence(point, free_axes=None):
+    """The BFGS errors and the force size, in the Gaussian window's keys.
+
+    The RMS and largest force count only the components that may move, as
+    pw.x's total force and its optimizer do.
+    """
     conv = {}
     if point.get("energy_error_ry") is not None:
         conv["energy change"] = {"value": point["energy_error_ry"]}
     if point.get("gradient_error_ry") is not None:
         conv["max gradient"] = {"value": point["gradient_error_ry"]}
-    forces = point.get("forces_ry") or []
-    if forces:
-        squares = [v * v for force in forces for v in force]
-        rms = math.sqrt(sum(squares) / len(squares))
+    components = _free_components(point.get("forces_ry") or [], free_axes)
+    if components:
+        rms = math.sqrt(sum(v * v for v in components) / len(components))
         conv["rms gradient"] = {"value": rms}
         if "max gradient" not in conv:
-            biggest = max(abs(v) for force in forces for v in force)
-            conv["max gradient"] = {"value": biggest}
+            conv["max gradient"] = {"value": max(abs(v) for v in components)}
     if point.get("cell_error_kbar") is not None:
         conv["cell gradient"] = {"value": point["cell_error_kbar"]}
     # pw.x prints no thresholds beside these, so no value is marked as met or not.
@@ -356,6 +388,7 @@ class _StepsParsingMixin:
         ]
         structure_lines = [s["line"] for s in structures]
         md = (self.data.get("calculation") or "").endswith("md")
+        free_axes = self.data.get("free_axes")
         _md_step_times(points, dt_ps)
         steps = []
         for point in points:
@@ -373,8 +406,8 @@ class _StepsParsingMixin:
                 "coords": structure["coords"],
                 "lattice": structure["lattice"],
                 "volume": cell_volume(structure["lattice"]),
-                "convergence": _convergence(point),
-                "gradients": gradient_records(point.get("forces_ry") or []),
+                "convergence": _convergence(point, free_axes),
+                "gradients": gradient_records(point.get("forces_ry") or [], free_axes),
             }
             for key in (
                 "forces_ry",
@@ -605,10 +638,17 @@ class _StepsParsingMixin:
         self.data["timing"] = self._timing()
 
     def _kpoint_list(self):
-        """The first k-point list (cartesian, 2pi/alat) with the weights pw.x uses."""
+        """The last complete k-point list (cartesian, 2pi/alat) with its weights.
+
+        A vc-relax prints the list again for its final SCF in the new cell,
+        whose k points the eigenvalues belong to; a list cut short by a run
+        still being written is passed over for the one before it.
+        """
+        listings = []
         for i, line in enumerate(self.lines):
             if "number of k points=" not in line:
                 continue
+            declared = _NKS.search(line)
             points = []
             for j in range(i + 1, len(self.lines)):
                 row = self.lines[j]
@@ -620,8 +660,12 @@ class _StepsParsingMixin:
                     break
                 elif row.strip() and "coord" not in row:
                     break
-            return points
-        return []
+            complete = declared is None or len(points) == int(declared.group(1))
+            listings.append((complete, points))
+        for complete, points in reversed(listings):
+            if complete:
+                return points
+        return listings[0][1] if listings else []
 
     def _timing(self):
         """Rows of the timing report: routine, CPU, wall, calls, and the caller group."""

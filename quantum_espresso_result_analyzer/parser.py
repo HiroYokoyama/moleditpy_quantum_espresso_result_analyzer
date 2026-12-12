@@ -78,6 +78,8 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
             "species": {},  # atom label -> element, from the pseudopotential table
             "isolated_molecule": False,
             "structures": [],  # every structure printed, first to last
+            # Per atom, which of x, y, z may move (if_pos); None when all may.
+            "free_axes": None,
             "scf_traces": [],
             "energies_ry": [],  # every converged ("!") total energy
             "final_energy_ry": None,
@@ -105,6 +107,7 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
             "wall_time": None,
             "bands": None,
             "kpoint_list": [],  # [{"k": [kx, ky, kz] (2pi/alat), "weight"}]
+            "converged": False,  # a relax or vc-relax that reached its thresholds
             "symmetry": None,
             "timing": [],  # [{"routine", "cpu", "wall", "calls", "group"}]
         }
@@ -187,6 +190,7 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
                 self.data["termination_status"] = "Terminated (geometry not converged)"
             else:
                 self.data["termination_status"] = "Terminated normally"
+        self.data["converged"] = self._geometry_converged()
 
     def _last_scf_unconverged(self):
         """Whether the last SCF of the run ended with "convergence NOT achieved".
@@ -234,6 +238,12 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
                         missed.append(count)
                     break
         return missed, count
+
+    def _geometry_converged(self):
+        """Whether a relax or vc-relax reached its thresholds (BFGS or damped)."""
+        if self._ionic_kind() not in ("relax", "vc-relax"):
+            return False
+        return any(done in self.raw_content for done in _GEOMETRY_DONE)
 
     def _geometry_unconverged(self):
         """Whether a relax stopped at nstep or on a BFGS failure, unconverged."""

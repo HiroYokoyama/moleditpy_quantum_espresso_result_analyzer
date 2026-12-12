@@ -132,6 +132,26 @@ def path_vertices(kpoints, tol=1e-6, precision=LISTING_PRECISION):
     return out
 
 
+def _typical_step(kpoints):
+    """The median length of the path's steps between finite points, or None."""
+    steps = []
+    for i in range(len(kpoints) - 1):
+        if _finite(kpoints[i]) and _finite(kpoints[i + 1]):
+            steps.append(math.dist(kpoints[i], kpoints[i + 1]))
+    positive = sorted(d for d in steps if d > 0)
+    return positive[len(positive) // 2] if positive else None
+
+
+def _is_long_step(kpoints, i, typical, factor):
+    return (
+        typical is not None
+        and i + 1 < len(kpoints)
+        and _finite(kpoints[i])
+        and _finite(kpoints[i + 1])
+        and math.dist(kpoints[i], kpoints[i + 1]) > factor * typical
+    )
+
+
 def detect_jumps(kpoints, vertices, factor=4.0):
     """{i: the path jumps from point i to i + 1}, guessed without the input.
 
@@ -139,26 +159,25 @@ def detect_jumps(kpoints, vertices, factor=4.0):
     other with one long step between them; a real segment between adjacent
     corners is as short as the path's other steps.
     """
-    steps = []
-    for i in range(len(kpoints) - 1):
-        if _finite(kpoints[i]) and _finite(kpoints[i + 1]):
-            steps.append(math.dist(kpoints[i], kpoints[i + 1]))
-    positive = sorted(d for d in steps if d > 0)
-    if not positive:
-        return set()
-    typical = positive[len(positive) // 2]
+    typical = _typical_step(kpoints)
     corners = set(vertices)
-    jumps = set()
-    for i in range(len(kpoints) - 1):
-        if (
-            i in corners
-            and i + 1 in corners
-            and _finite(kpoints[i])
-            and _finite(kpoints[i + 1])
-            and math.dist(kpoints[i], kpoints[i + 1]) > factor * typical
-        ):
-            jumps.add(i)
-    return jumps
+    return {
+        i
+        for i in range(len(kpoints) - 1)
+        if i in corners
+        and i + 1 in corners
+        and _is_long_step(kpoints, i, typical, factor)
+    }
+
+
+def long_jumps(kpoints, candidates, factor=4.0):
+    """The *candidates* (rows of weight 1 in the input) that are real jumps.
+
+    A weight of 1 also makes a real segment of one step (``X 1`` then ``W``);
+    only a step much longer than the path's others leaves the line.
+    """
+    typical = _typical_step(kpoints)
+    return {i for i in candidates if _is_long_step(kpoints, i, typical, factor)}
 
 
 def bravais_index(data):

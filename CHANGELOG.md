@@ -6,6 +6,30 @@ affected.
 
 ## Unreleased
 
+### Wrong results
+
+- **Forces on fixed atoms** (0.3.2 and earlier): pw.x prints the whole force
+  on an atom whose `if_pos` flags fix it, then zeroes those components before
+  the total force and the optimizer see them. The RMS and largest force, the
+  force arrows and the force table counted them anyway. They now count only
+  the components that may move, and the table marks fixed atoms, for example
+  "O1 (fixed)" or "Pt3 (z fixed)".
+- **Converged damped relax called unconverged** (0.3.2): a damped-dynamics
+  relax that reached its thresholds has no "bfgs converged" line, so the
+  Forces window said the run did not converge and opened on the last step
+  instead of the optimized structure.
+- **k points of a vc-relax** (0.3.2 and earlier): the k-point list and its
+  weights came from the first SCF, in the starting cell, while the
+  eigenvalues come from the final SCF in the new cell. The DOS weights and
+  the k coordinates now come from the final list.
+- **One-step band segments drawn as jumps** (0.3.2 and earlier): a weight of
+  1 in a `*_b` path was always taken as a jump, so a real segment of one
+  step (`X 1` then `W`) lost its length and was drawn as `X|W`. Only a step
+  much longer than the path's others is now a jump.
+- **Named k points dropped on straight paths** (0.3.2 and earlier): a point
+  that the input names but where the path does not turn, like Γ between X'
+  and X, had no tick. Every point the input names is now a tick.
+
 ### Changed
 
 - The main window's file panel shows the same lines as the ORCA Result
