@@ -4,7 +4,10 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
-## Unreleased
+## 0.4.0 — 2026-12-12
+
+The band gap, an MD tab and CIF / POSCAR export; a shorter main window; and
+fixes for five wrong results found in a review of 0.3.2.
 
 ### Wrong results
 
