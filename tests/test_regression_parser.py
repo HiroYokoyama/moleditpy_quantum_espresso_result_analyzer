@@ -466,12 +466,20 @@ class TestLongMdIsLinear(unittest.TestCase):
             lines[bangs[1] : bangs[2]],
             lines[bangs[2] :],
         )
-        text = "\n".join(head + block * 4000 + tail)
-        start = time.perf_counter()
-        d = parse(text)
-        elapsed = time.perf_counter() - start
+
+        def timed(steps):
+            text = "\n".join(head + block * steps + tail)
+            start = time.perf_counter()
+            data = parse(text)
+            return data, time.perf_counter() - start
+
+        _small, t_1000 = timed(1000)
+        d, t_4000 = timed(4000)
         self.assertGreater(len(d["scan_steps"]), 4000)
-        self.assertLess(elapsed, 6.0)
+        # Four times the steps: about four times the time when the parse is
+        # linear, sixteen when quadratic. A ratio, not a wall-clock limit,
+        # so a slow or busy runner (coverage on) does not fail it.
+        self.assertLess(t_4000, 8 * t_1000)
 
 
 class TestFinalStructureIsTheLastEvaluated(unittest.TestCase):
