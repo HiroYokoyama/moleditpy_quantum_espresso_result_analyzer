@@ -416,7 +416,11 @@ class BandsDialog(QDialog):
             self.ax.axhline(level, color=colour, linestyle=":", linewidth=1)
 
     def export_csv(self):
-        """Write one row per k point and channel, one column per band (eV, unshifted)."""
+        """Write one row per k point and channel, one column per band.
+
+        Energies are in eV and unshifted, with the reference level of the
+        plot (when there is one) in a column of its own.
+        """
         owner = self.parent()
         default_path = get_default_export_path(
             getattr(owner, "file_path", ""), suffix="_bands", extension=".csv"
@@ -439,15 +443,33 @@ class BandsDialog(QDialog):
                     ),
                     default=0,
                 )
+                # The bands are written unshifted; the reference level of
+                # each row says what the plot puts at zero.
+                level_header = (
+                    [f"{self.reference_name[:1].upper()}{self.reference_name[1:]} (eV)"]
+                    if self.references
+                    else []
+                )
                 writer.writerow(
-                    ["Spin", "k index", "kx", "ky", "kz", "Path length"]
+                    [
+                        "Spin",
+                        "k index",
+                        "kx (2π/alat)",
+                        "ky (2π/alat)",
+                        "kz (2π/alat)",
+                        "Path length (2π/alat)",
+                    ]
+                    + level_header
                     + [f"Band {n + 1} (eV)" for n in range(width)]
                 )
                 for channel, per_k in self.bands["eigenvalues"].items():
+                    level = (
+                        [self.references.get(channel, "")] if self.references else []
+                    )
                     for i, values in enumerate(per_k):
                         k = kpoints[i] if i < len(kpoints) else ["", "", ""]
                         d = distances[i] if i < len(distances) else ""
-                        writer.writerow([channel, i + 1, *k, d, *values])
+                        writer.writerow([channel, i + 1, *k, d, *level, *values])
             notify(owner, f"Saved {path}")
         except OSError as e:
             logging.error("Writing the bands CSV failed: %s", e)

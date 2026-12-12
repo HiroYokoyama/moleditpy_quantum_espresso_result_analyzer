@@ -50,13 +50,14 @@ except ImportError:
 class ConvergenceGraphDialog(QDialog):
     """Dialog plotting optimization convergence metrics against their thresholds."""
 
-    def __init__(self, parent, traj_steps, current_idx=None):
+    def __init__(self, parent, traj_steps, current_idx=None, step_name="Optimization Step"):
         super().__init__(parent)
         self.setWindowTitle("Convergence Thresholds")
         self.resize(1100, 600)
 
         self.traj_steps = traj_steps
         self.current_idx = current_idx
+        self.step_name = step_name
 
         layout = QVBoxLayout(self)
 
@@ -372,7 +373,7 @@ class ConvergenceGraphDialog(QDialog):
             else:
                 ax.spines["left"].set_color(color)
 
-        ax1.set_xlabel("Optimization Step", fontsize=9)
+        ax1.set_xlabel(getattr(self, "step_name", "Optimization Step"), fontsize=9)
         ax1.tick_params(axis="x", labelsize=8)
         ax1.grid(True, which="both", ls="--", alpha=0.15)
 
@@ -559,9 +560,7 @@ class ForceViewerDialog(QDialog):
 
     def _setup_trajectory_controls(self, layout):
         """Setup trajectory navigation controls"""
-        traj_group = QGroupBox(
-            f"Optimization Trajectory ({len(self.traj_steps)} steps)"
-        )
+        traj_group = QGroupBox(self._trajectory_title())
         traj_layout = QVBoxLayout(traj_group)
 
         # Slider
@@ -616,7 +615,7 @@ class ForceViewerDialog(QDialog):
         # Show Convergence Graph Button
         btn_graph = QPushButton("Show Threshold Graph")
         btn_graph.setToolTip(
-            "Show convergence thresholds plotted across all optimization steps"
+            "Show the convergence measures and their thresholds across the steps"
         )
         btn_graph.clicked.connect(self.show_convergence_graph)
         traj_layout.addWidget(btn_graph)
@@ -687,7 +686,9 @@ class ForceViewerDialog(QDialog):
 
         # pass current_step_idx so it can draw a vertical line for the current frame
         current_idx = getattr(self, "current_step_idx", None)
-        self.graph_dlg = ConvergenceGraphDialog(self, self.traj_steps, current_idx)
+        self.graph_dlg = ConvergenceGraphDialog(
+            self, self.traj_steps, current_idx, step_name=self._step_name()
+        )
         self.graph_dlg.show()
         self.graph_dlg.raise_()
         self.graph_dlg.activateWindow()
@@ -707,6 +708,33 @@ class ForceViewerDialog(QDialog):
             "lattice": data.get("lattice"),
             "gradients": data.get("gradients") or [],
         }
+
+    def _run_kind(self):
+        """"md", "relax" or "" (an SCF or other single-structure run)."""
+        data = self.parser.data if self.parser else {}
+        calculation = data.get("calculation") or ""
+        if calculation.endswith("md"):
+            return "md"
+        if "relax" in calculation:
+            return "relax"
+        return ""
+
+    def _trajectory_title(self):
+        """The title of the step box, in the run's own words and count."""
+        n = len(self.traj_steps)
+        count = f"{n} step" if n == 1 else f"{n} steps"
+        kind = self._run_kind()
+        if kind == "md":
+            return f"MD Trajectory ({count})"
+        if kind == "relax":
+            return f"Optimization Trajectory ({count})"
+        return f"Computed Structures ({count})"
+
+    def _step_name(self):
+        """The x-axis name of the threshold graph."""
+        return {"md": "MD Step", "relax": "Optimization Step"}.get(
+            self._run_kind(), "Step"
+        )
 
     def _final_wording(self):
         """(slider label, info line) for the last step, saying what it really is."""

@@ -386,7 +386,12 @@ class TestTwoFermiEnergies(unittest.TestCase):
         dialog = DOS.DOSDialog(None, self.data)
         text = dialog.lbl_info.text()
         self.assertTrue(text.startswith("States below the Fermi energy of each spin: "))
-        up, down = (float(v) for v in text.split(": ")[1].split(" (")[0].split(" + "))
+        counts = text.split(": ")[1].split(" (")[0]
+        self.assertTrue(counts.startswith("spin up "))
+        parts, total = counts.split(" = ")
+        up, down = (float(v.split()[-1]) for v in parts.split(" + "))
+        self.assertIn("spin down", parts)
+        self.assertAlmostEqual(up + down, float(total), delta=0.01)
         self.assertAlmostEqual(up + down, 8.0, delta=0.5)
 
 

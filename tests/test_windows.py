@@ -46,7 +46,7 @@ class TestProperties(unittest.TestCase):
     def test_magnet(self):
         rows = dict(PROPS.property_rows(parsed("fe_scf.out").data))
         self.assertEqual(rows["Total magnetization"], "1.96 Bohr mag/cell")
-        self.assertEqual(rows["Moment of Fe1"], "1.9942 (charge 6.4627)")
+        self.assertEqual(rows["Moment of Fe1"], "1.9942 Bohr mag (charge 6.4627 e)")
 
     def test_relax(self):
         rows = dict(PROPS.property_rows(parsed("n2_relax.out").data))

@@ -218,10 +218,12 @@ class TrajectoryResultDialog(QDialog):
         self.radio_full.toggled.connect(self.on_traj_mode_changed)
         self.radio_scan.toggled.connect(self.on_traj_mode_changed)
 
-        # Only enable if distinction exists
-        if len(self.scan_points) == len(self.all_steps):
-            self.radio_full.setEnabled(False)
-            self.radio_scan.setEnabled(False)
+        # A pw.x relax or MD run is one scan point: the choice only exists for
+        # a run of several optimizations, so it is hidden otherwise.
+        if not 1 < len(self.scan_points) < len(self.all_steps):
+            for radio in (self.radio_full, self.radio_scan):
+                radio.setEnabled(False)
+                radio.setVisible(False)
 
         # 2. Energy Group
         self.energy_grp = QButtonGroup(self)

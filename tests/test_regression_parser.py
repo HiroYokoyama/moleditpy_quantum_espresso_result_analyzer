@@ -198,7 +198,7 @@ class TestAlatFromCelldm(unittest.TestCase):
 
     def test_initial_cell_and_alat_positions_use_it(self):
         d = parse(read("si_vcrelax.out"))
-        bohr = 0.52917720859
+        bohr = 0.529177210903
         first = d["structures"][0]
         a1 = first["lattice"][0]
         self.assertAlmostEqual(a1[1], 0.707107 * 7.482934 * bohr, places=9)

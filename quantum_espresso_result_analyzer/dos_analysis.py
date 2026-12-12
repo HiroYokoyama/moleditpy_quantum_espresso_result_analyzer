@@ -81,6 +81,48 @@ def energy_grid(data, sigma, points=None):
     return [low + i * step for i in range(points)]
 
 
+def _numpy_dos(energies, weights, per_k, sigma, norm):
+    """gaussian_dos for one channel with numpy.
+
+    Each level only touches the grid points within 6 sigma of it, as the
+    pure-Python loop does: evaluating every level on the whole grid froze the
+    window for runs with many k points and bands.
+    """
+    grid = np.asarray(energies, dtype=float)
+    levels, level_weights = [], []
+    for wk, row in zip(weights, per_k):
+        values = np.asarray(row, dtype=float)
+        values = values[np.isfinite(values)]
+        levels.append(values)
+        level_weights.append(np.full(len(values), float(wk)))
+    total = np.zeros(len(grid))
+    levels = np.concatenate(levels) if levels else np.zeros(0)
+    level_weights = np.concatenate(level_weights) if level_weights else np.zeros(0)
+    if levels.size == 0:
+        return [float(v) for v in total]
+    first = np.searchsorted(grid, levels - 6 * sigma, side="left")
+    last = np.searchsorted(grid, levels + 6 * sigma, side="right")
+    width = int((last - first).max())
+    if width <= 0:
+        return [float(v) for v in total]
+    offsets = np.arange(width)
+    chunk = max(1, _CHUNK // width)
+    for start in range(0, len(levels), chunk):
+        stop = start + chunk
+        index = first[start:stop, None] + offsets[None, :]
+        inside = index < last[start:stop, None]
+        index = np.where(inside, index, 0)
+        u = (grid[index] - levels[start:stop, None]) / sigma
+        inside &= np.abs(u) < 6
+        values = np.where(
+            inside, level_weights[start:stop, None] * norm * np.exp(-0.5 * u * u), 0.0
+        )
+        total += np.bincount(
+            index.ravel(), weights=values.ravel(), minlength=len(grid)
+        )
+    return [float(v) for v in total]
+
+
 def gaussian_dos(data, energies, sigma):
     """{channel: DOS (states/eV/cell)} on *energies*, Gaussian width *sigma* (eV)."""
     weights = [p["weight"] for p in data["kpoint_list"]]
@@ -90,19 +132,7 @@ def gaussian_dos(data, energies, sigma):
         if not per_k:
             continue
         if np is not None:
-            grid = np.asarray(energies, dtype=float)[:, None]
-            total = np.zeros(len(energies))
-            chunk = max(1, _CHUNK // max(1, len(energies)))
-            # One k point (and a bounded number of levels) at a time keeps
-            # memory at (grid points x chunk).
-            for wk, row in zip(weights, per_k):
-                levels = np.asarray(row, dtype=float)
-                levels = levels[np.isfinite(levels)]
-                for start in range(0, len(levels), chunk):
-                    part = levels[start : start + chunk]
-                    u = (grid - part[None, :]) / sigma
-                    total += wk * norm * np.exp(-0.5 * u * u).sum(axis=1)
-            out[channel] = [float(v) for v in total]
+            out[channel] = _numpy_dos(energies, weights, per_k, sigma, norm)
             continue
         dos = [0.0] * len(energies)
         for wk, row in zip(weights, per_k):
@@ -165,6 +195,33 @@ def states_below(data, levels, sigma):
     return out
 
 
+def count_text(counts):
+    """"8.00", or "spin up 4.10 + spin down 3.90 = 8.00" for two channels."""
+    if len(counts) == 1:
+        return f"{next(iter(counts.values())):.2f}"
+    parts = " + ".join(f"spin {c} {n:.2f}" for c, n in counts.items())
+    return f"{parts} = {sum(counts.values()):.2f}"
+
+
+def reference_columns(references, name, channels):
+    """[(header, offset)] of the shifted-energy columns of the DOS CSV.
+
+    One column when every channel has the same reference level, one per
+    channel when each spin has its own Fermi energy, none without a level.
+    """
+    levels = {c: references[c] for c in channels if c in references}
+    if not levels:
+        return []
+    what = name or "reference level"
+    if len(set(levels.values())) == 1:
+        level = next(iter(levels.values()))
+        return [(f"E - {what} (eV, {what} = {level:.4f} eV)", level)]
+    return [
+        (f"E - E_F spin {c} (eV, E_F spin {c} = {level:.4f} eV)", level)
+        for c, level in levels.items()
+    ]
+
+
 def integrate(energies, dos, upto):
     """Trapezoid integral of *dos* from the first energy to *upto*."""
     total = 0.0
@@ -189,12 +246,17 @@ class DOSDialog(QDialog):
 
         layout = QVBoxLayout(self)
         controls = QHBoxLayout()
-        controls.addWidget(QLabel("Broadening (eV):"))
+        controls.addWidget(QLabel("Gaussian σ (eV):"))
         self.spin_sigma = QDoubleSpinBox()
         self.spin_sigma.setRange(0.01, 2.0)
         self.spin_sigma.setSingleStep(0.05)
         self.spin_sigma.setDecimals(2)
         self.spin_sigma.setValue(0.2)
+        self.spin_sigma.setToolTip(
+            "Standard deviation of the Gaussian put on each eigenvalue"
+        )
+        # Redraw once the value is entered, not at every typed digit.
+        self.spin_sigma.setKeyboardTracking(False)
         self.spin_sigma.valueChanged.connect(self.update_plot)
         controls.addWidget(self.spin_sigma)
         self.chk_shift = QCheckBox(
@@ -260,9 +322,8 @@ class DOSDialog(QDialog):
             upto, what = count_levels(self.data, sigma)
             counts = states_below(self.data, upto, sigma)
             self.lbl_info.setText(
-                f"{what}: "
-                + " + ".join(f"{c:.2f}" for c in counts.values())
-                + f" (broadening {sigma:.2f} eV, {len(self.data['kpoint_list'])} k points)"
+                f"{what}: {count_text(counts)}"
+                f" (Gaussian σ {sigma:.2f} eV, {len(self.data['kpoint_list'])} k points)"
             )
         if len(self.dos) > 1:
             self.ax.axhline(0, color="#444444", linewidth=0.8)
@@ -275,7 +336,7 @@ class DOSDialog(QDialog):
         self.canvas.draw()
 
     def export_csv(self):
-        """Write the energies and the DOS of each channel (unshifted energies)."""
+        """Write the energies, shifted energies and the DOS of each channel."""
         owner = self.parent()
         default_path = get_default_export_path(
             getattr(owner, "file_path", ""), suffix="_dos", extension=".csv"
@@ -286,11 +347,13 @@ class DOSDialog(QDialog):
         if not path:
             return
         channels = list(self.dos)
+        shifted = reference_columns(self.references, self.reference_name, channels)
         try:
             with open(path, "w", newline="", encoding="utf-8") as f:
                 writer = csv.writer(f)
                 writer.writerow(
                     ["Energy (eV)"]
+                    + [header for header, _ in shifted]
                     + [
                         "DOS (states/eV/cell)"
                         if c == "none"
@@ -299,7 +362,11 @@ class DOSDialog(QDialog):
                     ]
                 )
                 for i, e in enumerate(self.energies):
-                    writer.writerow([e] + [self.dos[c][i] for c in channels])
+                    writer.writerow(
+                        [e]
+                        + [e - level for _, level in shifted]
+                        + [self.dos[c][i] for c in channels]
+                    )
             notify(owner, f"Saved {path}")
         except OSError as e:
             logging.error("Writing the DOS CSV failed: %s", e)

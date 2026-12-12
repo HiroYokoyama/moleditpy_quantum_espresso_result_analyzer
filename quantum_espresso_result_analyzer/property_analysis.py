@@ -87,7 +87,10 @@ def property_rows(data):
             )
         else:
             moment = f"{site['magnetization']:.4f}"
-        rows.append([f"Moment of {name}", f"{moment} (charge {site['charge']:.4f})"])
+        # pw.x integrates both on a sphere around the atom: Bohr magnetons, electrons.
+        rows.append(
+            [f"Moment of {name}", f"{moment} Bohr mag (charge {site['charge']:.4f} e)"]
+        )
     if data.get("site_moments") and data.get("site_moments_warning"):
         rows.append(["Moments note", data["site_moments_warning"]])
     missed = data.get("unconverged_scf") or []
@@ -151,7 +154,10 @@ class PropertiesDialog(QDialog):
         kpoints = kpoint_rows(data)
         if kpoints:
             tabs.addTab(
-                _make_table(["#", "kx", "ky", "kz", "Weight"], kpoints),
+                _make_table(
+                    ["#", "kx (2π/alat)", "ky (2π/alat)", "kz (2π/alat)", "Weight"],
+                    kpoints,
+                ),
                 f"k Points ({len(kpoints)})",
             )
         timing = timing_rows(data)
