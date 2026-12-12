@@ -152,6 +152,8 @@ class BandsDialog(QDialog):
                 self.kpoints,
                 klabels.path_vertices(self.kpoints, precision=self.k_precision),
             )
+        elif input_jumps:
+            input_jumps = klabels.long_jumps(self.kpoints, input_jumps)
         self.jumps = input_jumps or set()
 
         layout = QVBoxLayout(self)
@@ -257,11 +259,13 @@ class BandsDialog(QDialog):
         if not n:
             return []
         vertices = klabels.path_vertices(kpoints[:n], precision=self.k_precision)
-        # Both ends of a jump are corners, even where the path keeps its line.
+        # Both ends of a jump are corners, even where the path keeps its line,
+        # and so is every point the input names, such as G between X' and X.
         vertices = sorted(
             set(vertices)
             | {i for i in self.jumps if i + 1 < n}
             | {i + 1 for i in self.jumps if i + 1 < n}
+            | {i for i in self.input_labels if i < n}
         )
         mode = self.combo_labels.currentData()
         if mode == "none":

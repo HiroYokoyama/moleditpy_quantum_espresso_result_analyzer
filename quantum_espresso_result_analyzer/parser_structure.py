@@ -30,6 +30,8 @@ _CELL_BLOCK = re.compile(
 )
 _POS_BLOCK = re.compile(r"^ATOMIC_POSITIONS\s*\(\s*(crystal|angstrom|bohr|alat)\s*\)")
 _POS_ROW = re.compile(rf"^\s*(\S+)\s+({_NUMBER})\s+({_NUMBER})\s+({_NUMBER})")
+#: The if_pos flags pw.x prints after an atom with a fixed component.
+_IF_POS = re.compile(rf"^\s*\S+(?:\s+{_NUMBER}){{3}}\s+([01])\s+([01])\s+([01])\s*$")
 
 #: Extra room around a molecule that marks it as isolated in its cell, Angstrom.
 _ISOLATION_MARGIN = 3.0
@@ -147,6 +149,7 @@ class _StructureParsingMixin:
             )
         steps.extend(self._later_structures(alat_bohr, lattice, species))
         self.data["structures"] = steps
+        self.data["free_axes"] = self._free_axes()
         final = self._final_structure(alat_bohr, lattice, species)
         if (
             final is not None
@@ -195,6 +198,32 @@ class _StructureParsingMixin:
                         }
                     )
         return steps
+
+    def _free_axes(self):
+        """Per atom, [x, y, z] that may move, from the if_pos flags; None if all may.
+
+        pw.x prints the flags after each atom of an ATOMIC_POSITIONS block
+        that has a fixed component, and the constraints hold for the whole
+        run, so the first block with flags gives them.
+        """
+        for i, line in enumerate(self.lines):
+            if not _POS_BLOCK.match(line):
+                continue
+            free = []
+            for j in range(i + 1, len(self.lines)):
+                row = self.lines[j]
+                match = _POS_ROW.match(row)
+                if not match or match.group(1).startswith(("End", "CELL", "ATOMIC")):
+                    break
+                flags = _IF_POS.match(row)
+                free.append(
+                    [flags.group(k) == "1" for k in (1, 2, 3)]
+                    if flags
+                    else [True, True, True]
+                )
+            if not all(all(axes) for axes in free):
+                return free
+        return None
 
     def _final_structure(self, alat_bohr, lattice, species):
         """The structure between Begin and End final coordinates, or None."""

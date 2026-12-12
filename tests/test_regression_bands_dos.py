@@ -219,6 +219,85 @@ class TestPathJumps(unittest.TestCase):
         self.check_window(BANDS.BandsDialog(None, self.data, None))
 
 
+CUBIC_AXES = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+#: G-X-W-L with a real segment of one step from X to W.
+ONE_STEP_INPUT = """&control
+  calculation = 'bands'
+/
+K_POINTS tpiba_b
+4
+ 0.0 0.0 0.0 4 ! G
+ 1.0 0.0 0.0 1 ! X
+ 1.0 0.5 0.0 4 ! W
+ 0.5 0.5 0.5 1 ! L
+"""
+#: X'-G-X on one straight line; G is named but is no corner.
+STRAIGHT_INPUT = """&control
+  calculation = 'bands'
+/
+K_POINTS tpiba_b
+3
+ -0.5 0.0 0.0 5 ! X'
+ 0.0 0.0 0.0 5 ! G
+ 0.5 0.0 0.0 1 ! X
+"""
+
+
+class TestShortSegmentsAndNamedPoints(unittest.TestCase):
+    """A weight of 1 before a short step is a segment, and named points are ticks."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def dialog(self, name, text, vertices, counts):
+        data = bands_data(vertices, counts, 1, CUBIC_AXES)
+        out = os.path.join(self.tmp.name, name + ".out")
+        with open(out, "w", encoding="utf-8") as f:
+            f.write("")
+        with open(os.path.join(self.tmp.name, name + ".in"), "w", encoding="utf-8") as f:
+            f.write(text)
+        return BANDS.BandsDialog(None, data, out)
+
+    def test_one_step_segment_keeps_its_length(self):
+        vertices = [GAMMA, (1.0, 0.0, 0.0), (1.0, 0.5, 0.0), (0.5, 0.5, 0.5)]
+        dialog = self.dialog("one_step", ONE_STEP_INPUT, vertices, [4, 1, 4])
+        self.assertEqual(dialog.jumps, set())
+        self.assertEqual(tick_labels(dialog), ["Γ", "X", "W", "L"])
+        lines = band_lines(dialog)
+        # One unbroken line per band, as long as the whole path.
+        self.assertEqual(len(lines), 2)
+        self.assertAlmostEqual(
+            lines[0].get_xdata()[-1], path_length(vertices), delta=1e-6
+        )
+
+    def test_named_point_on_a_straight_line_is_a_tick(self):
+        vertices = [(-0.5, 0.0, 0.0), GAMMA, (0.5, 0.0, 0.0)]
+        dialog = self.dialog("straight", STRAIGHT_INPUT, vertices, [5, 5])
+        self.assertEqual(tick_labels(dialog), ["X'", "Γ", "X"])
+
+    def test_long_jumps_keeps_only_long_steps(self):
+        kp = [[0, 0, 0], [0.25, 0, 0], [0.5, 0, 0], [0.75, 0, 0], [5, 5, 5], [5, 5, 5.25]]
+        self.assertEqual(K.long_jumps(kp, {2, 3}), {3})
+        self.assertEqual(K.long_jumps(kp, set()), set())
+
+    def test_real_jump_is_still_a_jump(self):
+        # The fcc path's U|K row is a weight of 1 before a long step.
+        data = bands_data(
+            [GAMMA, (0.0, 1.0, 0.0), (0.25, 1.0, 0.25), (0.75, 0.75, 0.0), GAMMA],
+            [8, 4, 1, 9],
+            2,
+            FCC_AXES,
+            jumps=(2,),
+        )
+        out = os.path.join(self.tmp.name, "fcc.out")
+        with open(out, "w", encoding="utf-8") as f:
+            f.write("")
+        with open(os.path.join(self.tmp.name, "fcc.in"), "w", encoding="utf-8") as f:
+            f.write(FCC_INPUT)
+        self.assertEqual(BANDS.BandsDialog(None, data, out).jumps, {12})
+
+
 class TestDOSGrid(unittest.TestCase):
     def test_step_resolves_the_broadening(self):
         data = parsed("si_scf.out")

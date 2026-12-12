@@ -714,7 +714,7 @@ class ForceViewerDialog(QDialog):
         calculation = data.get("calculation") or ""
         if calculation.endswith("md"):
             return "Last MD step", "Showing the last MD step and its forces"
-        if "relax" in calculation and not data.get("bfgs"):
+        if "relax" in calculation and not data.get("converged"):
             return (
                 "Last step (not converged)",
                 "Showing the last computed structure: the optimization has not converged",
@@ -1034,11 +1034,17 @@ class ForceViewerDialog(QDialog):
             # Gradient components
             gx, gy, gz = vec[0], vec[1], vec[2]
 
-            # Force is negative gradient
-            fx, fy, fz = -gx, -gy, -gz
+            # Force is negative gradient (0.0 - g keeps a zero from printing as -0)
+            fx, fy, fz = 0.0 - gx, 0.0 - gy, 0.0 - gz
             magnitude = np.sqrt(fx**2 + fy**2 + fz**2)
 
             atom_label = f"{atoms[atom_idx]}{atom_idx + 1}"  # 1-based
+            fixed = grad_item.get("fixed_axes")
+            if fixed:
+                # pw.x zeroes these components; the row shows the force that acts.
+                atom_label += (
+                    " (fixed)" if len(fixed) == 3 else f" ({', '.join(fixed)} fixed)"
+                )
 
             row = self.force_table.rowCount()
             self.force_table.insertRow(row)

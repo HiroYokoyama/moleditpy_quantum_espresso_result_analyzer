@@ -347,6 +347,7 @@ class TestForceFinalStep(unittest.TestCase):
         data = copy.deepcopy(parsed("h2o_relax.out").data)
         data["calculation"] = calculation
         data["bfgs"] = bfgs
+        data["converged"] = bool(bfgs)
         # The next geometry, whose forces were never computed.
         data["coords"] = [[c + 0.5 for c in xyz] for xyz in data["coords"]]
         parser = MagicMock()
@@ -379,6 +380,19 @@ class TestForceFinalStep(unittest.TestCase):
 
     def test_converged_relax(self):
         fv, _ = self.viewer("relax", {"scf_cycles": 6, "steps": 5})
+        self.show_final(fv)
+        self.assertEqual(fv.traj_info.text(), "Showing final optimized structure")
+
+    def test_converged_damped_relax(self):
+        # Damped dynamics converges without a "bfgs converged" line.
+        data = parsed("si_damp_relax.out").data
+        self.assertTrue(data["converged"])
+        self.assertIsNone(data["bfgs"])
+        parser = MagicMock()
+        parser.data = data
+        hub = MagicMock()
+        hub.attach_cell = True
+        fv = FA.ForceViewerDialog(hub, data["gradients"], parser=parser)
         self.show_final(fv)
         self.assertEqual(fv.traj_info.text(), "Showing final optimized structure")
 
