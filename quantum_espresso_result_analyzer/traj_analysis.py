@@ -36,9 +36,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from . import structure_export
 from .cell_analysis import CellPanel
 from .gif_export import HAS_PIL, Image, encode_frames_to_gif
-from .results import cell_changes
+from .md_analysis import MDPanel
+from .results import cell_changes, md_available
 from .utils import (
     attach_cell_to,
     determine_bonds_without_dummies,
@@ -85,6 +87,7 @@ class TrajectoryResultDialog(QDialog):
         isolated=False,
         attach_cell=True,
         restore_structure=None,
+        free_axes=None,
     ):
         super().__init__()
         self.setWindowTitle(title)
@@ -103,6 +106,8 @@ class TrajectoryResultDialog(QDialog):
         self.output_path = output_path
         # Called on close to put the hub's final structure back in the main window.
         self.restore_structure = restore_structure
+        # Per atom, which of x, y, z may move: Selective dynamics in a POSCAR.
+        self.free_axes = free_axes
 
         # Filtering setup
         self.all_steps = steps
@@ -150,6 +155,10 @@ class TrajectoryResultDialog(QDialog):
         if cell_changes(self.all_steps):
             self.cell_panel = CellPanel(self.all_steps, output_path=self.output_path)
             self.tabs.addTab(self.cell_panel, "Cell")
+        self.md_panel = None
+        if md_available(self.all_steps):
+            self.md_panel = MDPanel(self.all_steps, output_path=self.output_path)
+            self.tabs.addTab(self.md_panel, "MD")
         layout.addWidget(self.tabs)
 
         # Connect events
@@ -329,6 +338,15 @@ class TrajectoryResultDialog(QDialog):
         btn_save_csv = QPushButton("Save CSV")
         btn_save_csv.clicked.connect(self.save_csv)
         btn_layout.addWidget(btn_save_csv)
+
+        self.btn_save_frame = QPushButton("Save Frame...")
+        self.btn_save_frame.setToolTip(
+            "Save the structure of the current step with its cell (CIF or POSCAR)"
+        )
+        self.btn_save_frame.clicked.connect(self.save_frame)
+        if not any(len(s.get("lattice") or []) == 3 for s in self.steps):
+            self.btn_save_frame.setEnabled(False)
+        btn_layout.addWidget(self.btn_save_frame)
 
         self.btn_save_gif = QPushButton("Save GIF")
         self.btn_save_gif.clicked.connect(self.save_gif)
@@ -889,6 +907,23 @@ class TrajectoryResultDialog(QDialog):
 
         self.lbl_info.setText("Selection Cleared")
         self.canvas.draw()
+
+    def save_frame(self):
+        """Save the current step's structure with its cell as CIF or POSCAR."""
+        idx = self.slider.value()
+        if not 0 <= idx < len(self.steps):
+            return
+        step = self.steps[idx]
+        number = step.get("step", idx + 1)
+        base = os.path.splitext(os.path.basename(self.output_path or ""))[0]
+        structure_export.ask_and_save(
+            self,
+            self.output_path,
+            step,
+            f"{base or 'structure'}_step{number}",
+            self.free_axes,
+            suffix=f"_step{number}",
+        )
 
     def save_csv(self):
         """Prompt for a path and export the step/energy/coordinate data as CSV."""

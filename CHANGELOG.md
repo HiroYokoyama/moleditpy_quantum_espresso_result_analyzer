@@ -4,7 +4,10 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
-## Unreleased
+## 0.4.0 — 2026-12-12
+
+The band gap, an MD tab and CIF / POSCAR export; a shorter main window; and
+fixes for five wrong results found in a review of 0.3.2.
 
 ### Wrong results
 
@@ -29,6 +32,19 @@ affected.
 - **Named k points dropped on straight paths** (0.3.2 and earlier): a point
   that the input names but where the path does not turn, like Γ between X'
   and X, had no tick. Every point the input names is now a tick.
+
+### Added
+
+- **Band gap**: the gap, direct or indirect, and the band and k point of each
+  band edge, in Properties and above the Bands plot, with the two edges
+  marked. A `bands` run, which prints no Fermi energy, can now be drawn with
+  the valence band maximum at zero.
+- **MD tab** in the Optimization / MD window for `md` and `vc-md`:
+  temperature, kinetic, potential and conserved energy against time, the
+  mean temperature and the drift of the conserved energy, with CSV export.
+- **CIF and POSCAR export** of the final structure (File > Export Structure)
+  or of any step (Save Frame), with the cell. Fixed atoms become Selective
+  dynamics in a POSCAR.
 
 ### Changed
 

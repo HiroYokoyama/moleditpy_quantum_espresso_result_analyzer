@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import PLUGIN_VERSION
+from . import PLUGIN_VERSION, structure_export
 from .fixed_theme import FixedTheme
 from .loading import load_qe_parser
 from .postproc import detect_kind
@@ -351,6 +351,12 @@ class QEResultAnalyzerDialog(QDialog):
             action.setIcon(self.get_icon(icon))
             action.triggered.connect(slot)
             file_menu.addAction(action)
+
+        self.export_action = QAction("&Export Structure (CIF / POSCAR)...", self)
+        self.export_action.setShortcut("Ctrl+E")
+        self.export_action.setToolTip("Save the final structure with its cell")
+        self.export_action.triggered.connect(self.export_structure)
+        file_menu.addAction(self.export_action)
 
         self.attach_cell_action = QAction("Attach &Unit Cell (PBC)", self)
         self.attach_cell_action.setCheckable(True)
@@ -768,6 +774,21 @@ class QEResultAnalyzerDialog(QDialog):
         ) is not None
         for widget in [*self.supercell_spins, self.btn_supercell, self.btn_supercell_reset]:
             widget.setEnabled(has_cell)
+        if hasattr(self, "export_action"):
+            self.export_action.setEnabled(has_cell)
+
+    def export_structure(self):
+        """Save the final structure with its cell as CIF or POSCAR."""
+        data = self.parser.data if self.parser else {}
+        if not data.get("atoms") or len(data.get("lattice") or []) != 3:
+            QMessageBox.information(
+                self, "Export Structure", "No structure with a cell is loaded."
+            )
+            return
+        title = os.path.splitext(os.path.basename(self.file_path or ""))[0]
+        structure_export.ask_and_save(
+            self, self.file_path, data, title or "structure", data.get("free_axes")
+        )
 
     def reset_supercell(self):
         """Set the repeats back to 1 x 1 x 1 and show the cell itself."""
@@ -940,6 +961,7 @@ class QEResultAnalyzerDialog(QDialog):
                 attach_cell=self.attach_cell,
                 # Closing it puts the final structure back, not the slider's step.
                 restore_structure=self.load_structure_3d,
+                free_axes=self.parser.data.get("free_axes"),
             )
 
         self._show("traj_dlg", factory, "Optimization / MD")
