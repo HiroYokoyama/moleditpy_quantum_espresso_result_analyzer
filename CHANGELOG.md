@@ -4,7 +4,7 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
-## Unreleased
+## 0.3.2 — 2026-12-12
 
 Fixes found with real pw.x 7.4.1 outputs of damped dynamics, variable-cell
 MD, thermostat and Langevin MD, and BFGS runs that fail or stop at nstep.
