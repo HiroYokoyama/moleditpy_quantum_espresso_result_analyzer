@@ -1,7 +1,7 @@
 """Plugin entry points and metadata for the Quantum ESPRESSO Result Analyzer plugin."""
 
 PLUGIN_NAME = "Quantum ESPRESSO Result Analyzer"
-PLUGIN_VERSION = "0.1.3"
+PLUGIN_VERSION = "0.2.0"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "[Under development] Analyzer for Quantum ESPRESSO pw.x output files "
@@ -33,6 +33,8 @@ _PWSCF_HEADER = re.compile(r"^\s*Program PWSCF v\.", re.MULTILINE)
 #: How far into a file the banner is looked for. MPI can print a hundred lines of
 #: warnings first, which already pushes it past 4 KB.
 HEADER_CHARS = 65536
+
+_UTF16_BOMS = (b"\xff\xfe", b"\xfe\xff")
 
 
 def _open_qe_file(path, context):
@@ -116,10 +118,20 @@ def _on_document_reset(context):
 
 
 def is_qe_output(path):
-    """Whether the start of *path* identifies it as pw.x output."""
-    with open(path, "r", encoding="utf-8", errors="ignore") as f:
-        header = f.read(HEADER_CHARS)
-    return _PWSCF_HEADER.search(header) is not None
+    """Whether the start of *path* identifies it as pw.x output.
+
+    Decoded by its byte-order mark as loading.read_qe_text does: Windows
+    PowerShell's ``pw.x > out`` writes UTF-16 with a BOM.
+    """
+    with open(path, "rb") as f:
+        # Two bytes a character covers HEADER_CHARS of UTF-16 too.
+        raw = f.read(2 * HEADER_CHARS)
+    if raw.startswith(_UTF16_BOMS):
+        header = raw.decode("utf-16", errors="ignore")
+    else:
+        header = raw.decode("utf-8-sig", errors="ignore")
+    # "^" in MULTILINE mode starts a line only after "\n", not a lone "\r".
+    return _PWSCF_HEADER.search(header.replace("\r", "\n")) is not None
 
 
 def _can_decline(context):

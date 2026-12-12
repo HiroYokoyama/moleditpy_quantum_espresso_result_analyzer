@@ -37,7 +37,8 @@ def read_qe_text(path: str) -> str:
     with open(path, "rb") as f:
         raw = f.read()
     if raw.startswith(_UTF16_BOMS):
-        return raw.decode("utf-16", errors="replace").replace("\r\n", "\n")
+        text = raw.decode("utf-16", errors="replace")
+        return text.replace("\r\n", "\n").replace("\r", "\n")
     for enc in ENCODINGS:
         try:
             text = raw.decode(enc)

@@ -16,6 +16,10 @@ _VERSION = re.compile(r"^\s*Program PWSCF v\.(\S+)\s+starts", re.MULTILINE)
 #: pw.x names its input but does not echo it; "standard input" means stdin.
 _INPUT_FILE = re.compile(r"^\s*Reading input from (.+?)\s*$", re.MULTILINE)
 _ERROR_BAR = "%%%%%%%%%%"
+#: The banner each pw.x run starts with; a file may hold several runs.
+_BANNER = "Program PWSCF v."
+#: A relax that stopped without converging the geometry.
+_GEOMETRY_FAILED = ("The maximum number of steps has been reached.", "bfgs failed")
 _ERROR_ROUTINE = re.compile(r"Error in routine\s+(\S+)\s*\((-?\d+)\):")
 
 
@@ -96,7 +100,21 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
         self.filename = filename
         self.raw_content = content
         self.lines = content.splitlines()
+        self._keep_last_run()
         self.parse_all(progress=progress)
+
+    def _keep_last_run(self):
+        """Keep only the last pw.x run of a file that holds several.
+
+        A job script may append runs to one output file; every step reads
+        the current (last) run only, even when it is still at its start.
+        ``raw_content`` and ``lines`` both start at that run's banner.
+        """
+        starts = [i for i, line in enumerate(self.lines) if _BANNER in line]
+        if len(starts) < 2:
+            return
+        self.lines = self.lines[starts[-1] :]
+        self.raw_content = "\n".join(self.lines) + "\n"
 
     def parse_all(self, progress=None):
         """Run every parse step.
@@ -126,10 +144,35 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
             self.data["error"] = error
             text = f"{error['routine']}: {error['message']}".strip(": ")
             self.data["termination_status"] = f"Error termination ({text})"
-        elif "convergence NOT achieved" in self.raw_content:
+        elif self._last_scf_unconverged():
             self.data["termination_status"] = "SCF not converged"
         elif any(line.strip() == "JOB DONE." for line in self.lines[-50:]):
-            self.data["termination_status"] = "Terminated normally"
+            if self._geometry_unconverged():
+                self.data["termination_status"] = "Terminated (geometry not converged)"
+            else:
+                self.data["termination_status"] = "Terminated normally"
+
+    def _last_scf_unconverged(self):
+        """Whether the last SCF of the run ended with "convergence NOT achieved".
+
+        An earlier SCF that did not converge (scf_must_converge=.false.) is
+        not the run's outcome when a later one converged.
+        """
+        not_converged = converged = -1
+        for i, line in enumerate(self.lines):
+            if "convergence NOT achieved" in line:
+                not_converged = i
+            elif "convergence has been achieved" in line or line.startswith("!"):
+                converged = i
+        return not_converged > converged
+
+    def _geometry_unconverged(self):
+        """Whether a relax stopped at nstep or on a BFGS failure, unconverged."""
+        if "bfgs converged" in self.raw_content:
+            return False
+        if "Geometry Optimization" not in self.raw_content:
+            return False  # md also stops at "The maximum number of steps"
+        return any(text in self.raw_content for text in _GEOMETRY_FAILED)
 
     def _error_block(self):
         """The routine, code and message of the last error pw.x printed, or None."""
@@ -139,7 +182,8 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
             if not match or i == 0 or _ERROR_BAR not in self.lines[i - 1]:
                 continue
             message = []
-            for follow in self.lines[i + 1 :]:
+            for j in range(i + 1, len(self.lines)):
+                follow = self.lines[j]
                 if _ERROR_BAR in follow:
                     break
                 if follow.strip():

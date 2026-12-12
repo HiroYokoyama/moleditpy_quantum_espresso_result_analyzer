@@ -4,6 +4,73 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 0.2.0 — 2026-12-12
+
+Fixes from a full review of the pw.x parser, the analysis windows, the
+post-processing readers and the hub, each with a regression test.
+
+### Wrong results
+
+- **Several runs in one output file** (a restarted job, scf then nscf
+  appended with `>>`): data from different runs was mixed, e.g. one run's
+  Fermi level with another's energy and atoms. Only the last run is read now.
+  Affected all earlier versions.
+- **Energy Terms tab**: "internal energy E=F+TS", "total all-electron energy",
+  the PAW "->" breakdown and BFGS/EXX lines were listed as terms, so the column
+  did not add up to the total energy. Only additive terms are listed now.
+- **Hybrid functionals**: each outer EXX loop's "!" energy counted as its own
+  ionic step. Only the "!!" energies count when present.
+- **An SCF without a "!" line** (`scf_must_converge=.false.`) gave its forces
+  and stress to the previous step. Each SCF now keeps its own.
+- **Final structure**: for MD runs and relaxations that stopped before
+  "Begin final coordinates", the shown structure was the next, never-computed
+  geometry, not the one the final energy and forces belong to. The Forces
+  window's final view takes its geometry and forces from the same last step
+  and says when the run is MD or not converged.
+- **alat** is read from `celldm(1)` (6 decimals), not the 4-decimal summary
+  line; the initial cell was off by a few parts per million.
+- **Species**: one unexpected row emptied the pseudopotential table, and atom
+  labels such as `Hw` or `Ow` became non-elements. Labels are now checked
+  against the element symbols.
+- **Eigenvalues of 1000 eV or more** touching their neighbour were split
+  wrongly; rows are now read as pw.x's fixed 9-character fields.
+- **Band-structure path**: k points printed to 4 decimals made straight
+  segments look bent, adding false corners and labels (bcc, hexagonal paths).
+  The 7-decimal k list is used, with a tolerance that allows for rounding.
+  Jumps in the path (`U|K`) no longer add distance or draw lines across.
+- **DOS**: the fixed 1200-point grid undersampled narrow broadenings and wide
+  energy ranges, and the trapezoid count missed states; "States below E_F" was
+  off (10.1 instead of 13 in one test). The grid now follows the broadening
+  and the count is exact. Insulators count to midgap.
+- **Two Fermi energies** (spin-polarized, fixed magnetization): Bands and DOS
+  lost their zero line and count; each spin now uses its own level.
+- **Status**: "SCF not converged" only when the last SCF did not converge; a
+  relaxation that hit the step limit or failed BFGS now reads
+  "Terminated (geometry not converged)" instead of "Terminated normally".
+  A run still in its first SCF is recognised as relax/md from its header.
+- **Post-processing**: noncollinear PDOS (`pdosup`/`pdosdw` columns) was read
+  as spin-polarized; phonon dispersions named "*band*" or below 100 cm⁻¹ were
+  read as electronic bands; the phonon DOS was not rescaled when the axis
+  changed to THz or meV; bands.x and matdyn companion files were paired by
+  name order instead of from their inputs. k-resolved PDOS files are refused
+  with a message instead of reading the k index as the energy.
+- **Optimization/MD window**: closing it left the first step's geometry in the
+  main window; it now restores the final structure. Step numbers count from 1
+  in the plot and tooltip as everywhere else.
+- **Opening a file with no structure** left the previous molecule on screen.
+
+### Crashes and input handling
+
+- A stress block cut short in a running job, a k coordinate or plane-wave
+  count printed as asterisks, all-NaN eigenvalues, and matdyn frequencies of
+  -1000 cm⁻¹ or below no longer stop the parser or the windows.
+- UTF-16 output (Windows PowerShell) is recognised by the file opener;
+  files that are not pw.x output are refused with a message.
+- Long MD outputs parse in linear time (an 8000-step run: 39 s before, 2 s now).
+- The post-processing window is closed with the others on reload.
+- Cell CSV is written with a BOM so Excel shows Å and °; a pure shear of the
+  cell now shows the Cell tab.
+
 ## 0.1.3 — 2026-12-11
 
 - The analyzer keeps its light look when the operating system is in dark mode. The main window and every analysis dialog opened from it had turned black, with some menu, label and button text drawn white on light backgrounds and unreadable.

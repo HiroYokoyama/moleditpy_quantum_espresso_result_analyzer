@@ -11,8 +11,12 @@ energies from Hartree, so steps carry ``energy`` in Hartree beside
 in Ry/Bohr, and the convergence values are in Ry and Ry/Bohr.
 """
 
+import bisect
 import math
 import re
+
+from .parser_electronic import converged_energy_lines
+from .parser_structure import is_isolated
 
 RY_TO_HARTREE = 0.5
 _NUM = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
@@ -35,10 +39,19 @@ _TERM = re.compile(rf"^\s{{2,}}(\S.*?)\s*=\s*({_NUM})\s+Ry\s*$")
 _MAGNET = re.compile(
     rf"^\s*(total|absolute) magnetization\s+=\s+({_NUM})\s+Bohr mag/cell"
 )
+#: Noncollinear runs print the total magnetization as a vector.
+_MAGNET_VECTOR = re.compile(
+    rf"^\s*total magnetization\s+=\s+({_NUM})\s+({_NUM})\s+({_NUM})\s+Bohr mag/cell"
+)
 _SITE_MOMENT = re.compile(
     rf"atom\s+(\d+)\s+\(R=\s*{_NUM}\)\s+charge=\s*({_NUM})\s+magn=\s*({_NUM})"
 )
-_KPOINT = re.compile(r"^\s*k =\s*(.*?)\s*\(\s*\d+ PWs\)\s+bands \(ev\):")
+#: The QE 6.x form: "atom:    1    charge:  6.4627    magn:  1.9942    constr: 0.0000".
+_SITE_MOMENT_6 = re.compile(
+    rf"atom:\s*(\d+)\s+charge:\s*({_NUM})\s+magn:\s*({_NUM})"
+)
+#: The plane-wave count is i6, printed as asterisks when it overflows.
+_KPOINT = re.compile(r"^\s*k =\s*(.*?)\s*\(\s*[\d*]+ PWs\)\s+bands \(ev\):")
 #: Eigenvalues are printed 8f9.4: neighbours can touch ("-10.1234-9.8765"), and a
 #: value too wide for its field is a run of asterisks, which must keep its place.
 _FLOAT = re.compile(r"\*{3,}|[-+]?\d*\.\d+(?:[EeDd][-+]?\d+)?")
@@ -67,7 +80,31 @@ _SETTINGS = (
     ("SCF convergence threshold", "scf convergence threshold"),
     ("Mixing beta", "mixing beta"),
 )
-_NOT_TERMS = ("estimated scf accuracy", "total energy", "Harris-Foulkes estimate")
+_NOT_TERMS = (
+    "estimated scf accuracy",
+    "total energy",
+    "Harris-Foulkes estimate",
+    # Printed beside the terms but not added into the total:
+    "internal energy E=F+TS",
+    "total all-electron energy",
+    "est. exchange err",
+    "->",  # the PAW breakdown of "one-center paw contrib."
+)
+#: What pw.x prints after the energy terms; none of it is a term.
+_TERMS_END = (
+    "convergence has been achieved",
+    "End of",
+    "Forces acting on atoms",
+    "Geometry Optimization",
+    "Self-consistent Calculation",
+    "Dynamics",
+    "total   stress",
+    "EXX self-consistency reached",
+    "EXX: now go back",
+)
+_TERMS_HEADER = "sum of the following terms"
+#: Width of one eigenvalue field: pw.x prints the rows as ('  ',8f9.4).
+_EIGEN_WIDTH = 9
 
 
 def _f(text):
@@ -77,6 +114,44 @@ def _f(text):
 def _value(text):
     """A number of the eigenvalue listing; NaN for one that overflowed its field."""
     return math.nan if text.startswith("*") else _f(text)
+
+
+def _eigen_row(row):
+    """The values of one eigenvalue row read as fixed fields, or None.
+
+    pw.x writes ('  ',8f9.4): two spaces, then 9-character fields, so values
+    of 1000 eV or more touch their neighbours and an overflowed field is
+    nine asterisks. None when the row does not have that layout.
+    """
+    body = row[2:] if row.startswith("  ") else row
+    body = body.rstrip()
+    if not body or len(body) % _EIGEN_WIDTH:
+        return None
+    values = []
+    for k in range(0, len(body), _EIGEN_WIDTH):
+        field = body[k : k + _EIGEN_WIDTH].strip()
+        if not field:
+            return None
+        if field == "*" * len(field):
+            values.append(math.nan)
+            continue
+        if "." not in field:
+            return None
+        try:
+            values.append(_f(field))
+        except ValueError:
+            return None
+    return values
+
+
+def _regex_row(row):
+    """The values of one eigenvalue row found by pattern, for other layouts."""
+    values = []
+    for v in _FLOAT.findall(row):
+        # One field per 9 characters of asterisks.
+        count = max(1, len(v) // 9) if v.startswith("*") else 1
+        values.extend([_value(v)] * count)
+    return values
 
 
 def cell_volume(lattice):
@@ -131,13 +206,20 @@ class _StepsParsingMixin:
         points = []
         current = None
         lines = self.lines
+        bangs = dict(converged_energy_lines(lines))
+        n_lines = len(lines)
         i = 0
-        while i < len(lines):
+        while i < n_lines:
             line = lines[i]
-            match = _BANG.match(line)
-            if match:
-                current = {"line": i, "energy_ry": _f(match.group(1))}
+            if i in bangs:
+                current = {"line": i, "energy_ry": bangs[i]}
                 points.append(current)
+                i += 1
+                continue
+            if "Self-consistent Calculation" in line:
+                # A new SCF: what follows belongs to it, not to the last step,
+                # even when it ends without a "!" line (scf_must_converge).
+                current = None
                 i += 1
                 continue
             if current is None:
@@ -145,28 +227,33 @@ class _StepsParsingMixin:
                 continue
             if "Forces acting on atoms" in line:
                 forces = []
-                for row in lines[i + 1 :]:
+                j = i + 1
+                while j < n_lines:
+                    row = lines[j]
                     found = _FORCE.match(row)
                     if found:
                         forces.append([_f(found.group(k)) for k in (2, 3, 4)])
-                    elif forces:
+                    elif forces or row.strip():
                         break
-                    elif row.strip():
-                        break
-                current["forces_ry"] = forces
-                i += 1
+                    j += 1
+                current.setdefault("forces_ry", forces)
+                i = j
                 continue
             match = _STRESS.search(line)
             if match:
-                current["pressure_kbar"] = _f(match.group(1))
-                rows = []
-                for row in lines[i + 1 : i + 4]:
-                    values = [_f(v) for v in row.split()]
-                    if len(values) == 6:
-                        rows.append(values)
-                if len(rows) == 3:
-                    current["stress_ry_bohr3"] = [r[:3] for r in rows]
-                    current["stress_kbar"] = [r[3:] for r in rows]
+                if "pressure_kbar" not in current:
+                    current["pressure_kbar"] = _f(match.group(1))
+                    rows = []
+                    for row in lines[i + 1 : i + 4]:
+                        try:
+                            values = [_f(v) for v in row.split()]
+                        except ValueError:
+                            continue  # a row cut short by a running job
+                        if len(values) == 6:
+                            rows.append(values)
+                    if len(rows) == 3:
+                        current["stress_ry_bohr3"] = [r[:3] for r in rows]
+                        current["stress_kbar"] = [r[3:] for r in rows]
                 i += 1
                 continue
             for regex, key in (
@@ -181,20 +268,22 @@ class _StepsParsingMixin:
             ):
                 match = regex.search(line)
                 if match:
-                    current[key] = _f(match.group(1))
+                    current.setdefault(key, _f(match.group(1)))
                     break
             else:
                 match = _MD_ITER.search(line)
                 if match:
-                    current["md_step"] = int(match.group(1))
+                    current.setdefault("md_step", int(match.group(1)))
             i += 1
-        structures = self.data.get("structures") or []
+        structures = [
+            s for s in self.data.get("structures") or [] if s.get("line") is not None
+        ]
+        structure_lines = [s["line"] for s in structures]
         md = (self.data.get("calculation") or "").endswith("md")
         steps = []
         for n, point in enumerate(points, start=1):
-            before = [s for s in structures if s.get("line") is not None]
-            before = [s for s in before if s["line"] < point["line"]]
-            structure = before[-1] if before else None
+            before = bisect.bisect_left(structure_lines, point["line"])
+            structure = structures[before - 1] if before else None
             if structure is None:
                 continue
             step = {
@@ -232,19 +321,55 @@ class _StepsParsingMixin:
         self.data["total_force_ry"] = last.get("total_force_ry")
         self.data["pressure_kbar"] = last.get("pressure_kbar")
         self.data["stress_kbar"] = last.get("stress_kbar")
+        self._final_from_last_step(steps)
+
+    def _final_from_last_step(self, steps):
+        """Make the shown structure the last one an SCF was computed on.
+
+        An md run, or a relax that never printed "Begin final coordinates",
+        prints the next positions after its last SCF; those were never
+        evaluated, so the final energy and forces belong to the last step.
+        """
+        calculation = self.data.get("calculation") or ""
+        relax = calculation in ("relax", "vc-relax")
+        if not steps or not (
+            calculation.endswith("md")
+            or (relax and not getattr(self, "_has_final_block", False))
+        ):
+            return
+        last = steps[-1]
+        self.data["atoms"] = last["atoms"]
+        self.data["coords"] = last["coords"]
+        self.data["lattice"] = last["lattice"]
+        self.data["isolated_molecule"] = is_isolated(last["coords"], last["lattice"])
 
     def parse_energy_terms(self):
-        """The terms pw.x lists after the last converged total energy, in Ry."""
+        """The terms pw.x lists after the last converged total energy, in Ry.
+
+        Only additive terms are kept. The list ends at the first blank line
+        after a term (a blank line just before the "sum of the following
+        terms" header, after a smearing term, does not end it), so the BFGS
+        and MD lines printed later in Ry never become terms.
+        """
         lines = self.lines
-        last = None
-        for i, line in enumerate(lines):
-            if _BANG.match(line):
-                last = i
+        found = converged_energy_lines(lines)
         terms = []
-        if last is not None:
-            for line in lines[last + 1 :]:
-                if "convergence has been achieved" in line or "End of" in line:
+        if found:
+            header = False
+            after_header = 0
+            for i in range(found[-1][0] + 1, len(lines)):
+                line = lines[i]
+                if any(end in line for end in _TERMS_END):
                     break
+                if _TERMS_HEADER in line:
+                    header = True
+                    continue
+                if not line.strip():
+                    if header and after_header:
+                        break
+                    if not header and terms and not self._terms_header_follows(i):
+                        break
+                    continue
                 match = _TERM.match(line)
                 if not match:
                     continue
@@ -254,7 +379,16 @@ class _StepsParsingMixin:
                 terms.append(
                     {"label": label, "value": _f(match.group(2)), "unit": "Ry"}
                 )
+                if header:
+                    after_header += 1
         self.data["energy_components"] = terms
+
+    def _terms_header_follows(self, i):
+        """Whether the next non-blank line after *i* is the energy-terms header."""
+        for j in range(i + 1, min(i + 4, len(self.lines))):
+            if self.lines[j].strip():
+                return _TERMS_HEADER in self.lines[j]
+        return False
 
     def parse_settings(self):
         """The run summary pw.x prints at the start, magnetization and timing."""
@@ -287,10 +421,17 @@ class _StepsParsingMixin:
             if match:
                 magnet[match.group(1)] = _f(match.group(2))
                 continue
+            match = _MAGNET_VECTOR.match(line)
+            if match:
+                # Noncollinear: the key holds one number, so keep the
+                # vector's length rather than drop it.
+                vector = [_f(match.group(k)) for k in (1, 2, 3)]
+                magnet["total"] = math.sqrt(sum(v * v for v in vector))
+                continue
             if "Magnetic moment per site" in line:
                 moments = []
                 continue
-            match = _SITE_MOMENT.search(line)
+            match = _SITE_MOMENT.search(line) or _SITE_MOMENT_6.search(line)
             if match:
                 moments.append(
                     {
@@ -322,7 +463,8 @@ class _StepsParsingMixin:
             if "number of k points=" not in line:
                 continue
             points = []
-            for row in self.lines[i + 1 :]:
+            for j in range(i + 1, len(self.lines)):
+                row = self.lines[j]
                 match = _KLIST.search(row)
                 if match:
                     k = [_f(match.group(n)) for n in (1, 2, 3)]
@@ -407,13 +549,10 @@ class _StepsParsingMixin:
                             break
                         j += 1
                         continue
-                    numbers = _FLOAT.findall(row)
-                    if not numbers or "occupation" in row or "=" in row:
+                    if not _FLOAT.search(row) or "occupation" in row or "=" in row:
                         break
-                    for v in numbers:
-                        # One field per 9 characters of asterisks.
-                        count = max(1, len(v) // 9) if v.startswith("*") else 1
-                        values.extend([_value(v)] * count)
+                    fields = _eigen_row(lines[j])
+                    values.extend(fields if fields is not None else _regex_row(row))
                     j += 1
                 if len(coords) == 3 and values:
                     kpoints[channel].append(coords)

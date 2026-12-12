@@ -124,7 +124,9 @@ class TestEnergyTerms(unittest.TestCase):
         self.assertAlmostEqual(terms["xc contribution"], -10.44095092)
         self.assertAlmostEqual(terms["ewald contribution"], -72.04783263)
         self.assertAlmostEqual(terms["smearing contrib. (-TS)"], -0.00040063)
-        self.assertAlmostEqual(terms["internal energy E=F+TS"], -66.84189234)
+        # E = F + TS is a total, not an addend: the terms sum to the final energy.
+        self.assertNotIn("internal energy E=F+TS", terms)
+        self.assertAlmostEqual(sum(terms.values()), -66.84229297, places=7)
         self.assertNotIn("estimated scf accuracy", terms)
 
     def test_md_prints_none(self):

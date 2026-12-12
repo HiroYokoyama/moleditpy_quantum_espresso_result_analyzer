@@ -9,6 +9,7 @@ This is an estimate from the k points of the SCF grid, not dos.x output: with
 few k points the curve is coarse, and a wider broadening hides that.
 """
 
+import bisect
 import csv
 import logging
 import math
@@ -37,23 +38,45 @@ try:
 except ImportError:  # the pure-Python loop below does the same, slower
     np = None
 
-from .bands_analysis import reference_level
+from .bands_analysis import reference_levels
 from .results import dos_available  # noqa: F401  # pylint: disable=unused-import
 from .utils import get_default_export_path, notify
 
 _COLOURS = {"none": "#1f4e9c", "up": "#1f4e9c", "down": "#c0392b"}
 
 
-def energy_grid(data, sigma, points=1200):
-    """Energies (eV) from below the lowest to above the highest eigenvalue."""
-    values = [
+#: Grid step as a fraction of the broadening: a Gaussian needs a few points
+#: across its width, or narrow peaks are missed or come out the wrong height.
+STEPS_PER_SIGMA = 5
+MIN_POINTS = 1200
+MAX_POINTS = 200_000
+#: Grid points times levels handled at once by numpy (memory bound).
+_CHUNK = 2_000_000
+
+
+def _finite_levels(data):
+    return [
         e
         for per_k in data["bands"]["eigenvalues"].values()
         for row in per_k
         for e in row
         if math.isfinite(e)  # an eigenvalue that overflowed its field is NaN
     ]
+
+
+def energy_grid(data, sigma, points=None):
+    """Energies (eV) from below the lowest to above the highest eigenvalue.
+
+    Without *points*, the step is at most sigma/5 (at least 1200 and at most
+    200 000 points). [] when no eigenvalue is finite.
+    """
+    values = _finite_levels(data)
+    if not values:
+        return []
     low, high = min(values) - 5 * sigma, max(values) + 5 * sigma
+    if points is None:
+        needed = math.ceil((high - low) * STEPS_PER_SIGMA / sigma) + 1
+        points = min(max(MIN_POINTS, needed), MAX_POINTS)
     step = (high - low) / (points - 1)
     return [low + i * step for i in range(points)]
 
@@ -69,12 +92,16 @@ def gaussian_dos(data, energies, sigma):
         if np is not None:
             grid = np.asarray(energies, dtype=float)[:, None]
             total = np.zeros(len(energies))
-            # One k point at a time keeps memory at (grid points x bands).
+            chunk = max(1, _CHUNK // max(1, len(energies)))
+            # One k point (and a bounded number of levels) at a time keeps
+            # memory at (grid points x chunk).
             for wk, row in zip(weights, per_k):
                 levels = np.asarray(row, dtype=float)
                 levels = levels[np.isfinite(levels)]
-                u = (grid - levels[None, :]) / sigma
-                total += wk * norm * np.exp(-0.5 * u * u).sum(axis=1)
+                for start in range(0, len(levels), chunk):
+                    part = levels[start : start + chunk]
+                    u = (grid - part[None, :]) / sigma
+                    total += wk * norm * np.exp(-0.5 * u * u).sum(axis=1)
             out[channel] = [float(v) for v in total]
             continue
         dos = [0.0] * len(energies)
@@ -82,11 +109,59 @@ def gaussian_dos(data, energies, sigma):
             for e in row:
                 if not math.isfinite(e):
                     continue
-                for i, x in enumerate(energies):
-                    u = (x - e) / sigma
+                first = bisect.bisect_left(energies, e - 6 * sigma)
+                last = bisect.bisect_right(energies, e + 6 * sigma)
+                for i in range(first, last):
+                    u = (energies[i] - e) / sigma
                     if abs(u) < 6:
                         dos[i] += wk * norm * math.exp(-0.5 * u * u)
         out[channel] = dos
+    return out
+
+
+def count_levels(data, sigma):
+    """({channel: energy}, description) of where to count the occupied states.
+
+    The Fermi energy of a metal (each spin's own when there are two); for an
+    insulator midgap between the highest occupied and lowest unoccupied
+    levels, or 5 sigma above the highest occupied level when pw.x printed no
+    lowest unoccupied one. ({}, "") when the run gives no level.
+    """
+    levels, name = reference_levels(data)
+    homo, lumo = data.get("homo_ev"), data.get("lumo_ev")
+    if data.get("fermi_energy_ev") is None and homo is not None and levels:
+        if lumo is not None and math.isfinite(lumo) and lumo >= homo:
+            mid = 0.5 * (homo + lumo)
+            return dict.fromkeys(levels, mid), f"States below midgap ({mid:.4f} eV)"
+        top = homo + 5 * sigma
+        return (
+            dict.fromkeys(levels, top),
+            f"States up to 5σ above the highest occupied level ({top:.4f} eV)",
+        )
+    if not levels:
+        return {}, ""
+    return levels, f"States below the {name}"
+
+
+def states_below(data, levels, sigma):
+    """{channel: number of states below its level}, the Gaussians integrated exactly.
+
+    Each eigenvalue e of weight w contributes w * (1 + erf((E - e)/(sigma*sqrt 2)))/2;
+    eigenvalues that are not finite are left out.
+    """
+    weights = [p["weight"] for p in data["kpoint_list"]]
+    scale = 1.0 / (sigma * math.sqrt(2.0))
+    out = {}
+    for channel, per_k in data["bands"]["eigenvalues"].items():
+        if not per_k or channel not in levels:
+            continue
+        level = levels[channel]
+        total = 0.0
+        for wk, row in zip(weights, per_k):
+            for e in row:
+                if math.isfinite(e):
+                    total += wk * 0.5 * (1.0 + math.erf((level - e) * scale))
+        out[channel] = total
     return out
 
 
@@ -108,7 +183,8 @@ class DOSDialog(QDialog):
         self.data = data
         self.setWindowTitle("Density of States")
         self.resize(760, 560)
-        self.reference, self.reference_name = reference_level(data)
+        self.references, self.reference_name = reference_levels(data)
+        self.reference = next(iter(self.references.values()), None)
         self.energies, self.dos = [], {}
 
         layout = QVBoxLayout(self)
@@ -156,28 +232,36 @@ class DOSDialog(QDialog):
         """Recompute the DOS for the current broadening and redraw it."""
         sigma = self.spin_sigma.value()
         self.energies = energy_grid(self.data, sigma)
-        self.dos = gaussian_dos(self.data, self.energies, sigma)
-        shift = (
-            self.reference
-            if self.reference is not None and self.chk_shift.isChecked()
-            else 0.0
+        self.dos = (
+            gaussian_dos(self.data, self.energies, sigma) if self.energies else {}
         )
-        xs = [e - shift for e in self.energies]
+        shifted = self.references and self.chk_shift.isChecked()
+        shift = dict(self.references) if shifted else {}
         self.ax.clear()
+        if not self.energies:
+            self.lbl_info.setText("No finite eigenvalues to build a DOS from.")
         for channel, dos in self.dos.items():
+            offset = shift.get(channel, 0.0)
+            xs = [e - offset for e in self.energies]
             ys = [-v for v in dos] if channel == "down" else dos
             label = f"spin {channel}" if channel in ("up", "down") else None
             self.ax.plot(xs, ys, color=_COLOURS[channel], linewidth=1.3, label=label)
             self.ax.fill_between(xs, ys, color=_COLOURS[channel], alpha=0.15)
-        if self.reference is not None:
-            self.ax.axvline(self.reference - shift, color="#888888", linestyle=":")
-            counts = [
-                integrate(self.energies, dos, self.reference)
-                for dos in self.dos.values()
-            ]
+        if self.references and self.energies:
+            levels = {
+                channel: self.references[channel] - shift.get(channel, 0.0)
+                for channel in self.dos
+                if channel in self.references
+            }
+            several = len(set(levels.values())) > 1
+            for channel, level in levels.items():
+                colour = _COLOURS.get(channel, "#888888") if several else "#888888"
+                self.ax.axvline(level, color=colour, linestyle=":")
+            upto, what = count_levels(self.data, sigma)
+            counts = states_below(self.data, upto, sigma)
             self.lbl_info.setText(
-                f"States below the {self.reference_name}: "
-                + " + ".join(f"{c:.2f}" for c in counts)
+                f"{what}: "
+                + " + ".join(f"{c:.2f}" for c in counts.values())
                 + f" (broadening {sigma:.2f} eV, {len(self.data['kpoint_list'])} k points)"
             )
         if len(self.dos) > 1:

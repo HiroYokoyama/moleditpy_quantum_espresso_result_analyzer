@@ -5,6 +5,7 @@ The windows added on top of the copied Gaussian ones: Properties rows, the
 Bands series, the cell box, the cell on each frame, and the hub buttons.
 """
 
+import copy
 import json
 import os
 import re
@@ -259,6 +260,13 @@ class TestDOS(unittest.TestCase):
         self.assertTrue(R.dos_available(parsed("si_scf.out").data))
         self.assertTrue(R.dos_available(parsed("fe_scf.out").data))
         self.assertFalse(R.dos_available(parsed("si_bands.out").data))
+
+    def test_dos_unavailable_without_finite_eigenvalues(self):
+        data = copy.deepcopy(parsed("si_scf.out").data)
+        for per_k in data["bands"]["eigenvalues"].values():
+            for values in per_k:
+                values[:] = [float("nan")] * len(values)
+        self.assertFalse(R.dos_available(data))
         self.assertFalse(R.dos_available(parsed("si_error.out").data))
 
     def test_silicon_holds_eight_valence_electrons(self):
