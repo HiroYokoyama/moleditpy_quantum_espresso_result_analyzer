@@ -30,6 +30,19 @@ affected.
   that the input names but where the path does not turn, like Γ between X'
   and X, had no tick. Every point the input names is now a tick.
 
+### Added
+
+- **Band gap**: the gap, direct or indirect, and the band and k point of each
+  band edge, in Properties and above the Bands plot, with the two edges
+  marked. A `bands` run, which prints no Fermi energy, can now be drawn with
+  the valence band maximum at zero.
+- **MD tab** in the Optimization / MD window for `md` and `vc-md`:
+  temperature, kinetic, potential and conserved energy against time, the
+  mean temperature and the drift of the conserved energy, with CSV export.
+- **CIF and POSCAR export** of the final structure (File > Export Structure)
+  or of any step (Save Frame), with the cell. Fixed atoms become Selective
+  dynamics in a POSCAR.
+
 ### Changed
 
 - The main window's file panel shows the same lines as the ORCA Result

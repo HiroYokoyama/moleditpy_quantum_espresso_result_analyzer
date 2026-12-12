@@ -79,6 +79,14 @@ All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
   each axis), with the larger box; Reset goes back to the cell.
 - **SCF trace**: total energy, estimated accuracy and magnetization per
   iteration, for every SCF of the run.
+- **Band gap**: the gap, direct or indirect, with the band and k point of the
+  valence band maximum and conduction band minimum (per spin when the run is
+  spin polarized), in Properties and above the Bands plot, where the two edges
+  are marked. Which bands are occupied comes from the Fermi energy, else from
+  the number of electrons (a `bands` run prints no Fermi energy), else from
+  the highest occupied level; a band crossing the Fermi energy makes the run a
+  metal. The gap is taken over the k points computed, which may miss the true
+  edges.
 - **Bands and DOS**: eigenvalues along the k path, and a broadened DOS, spin
   resolved when the run is spin polarized. The path's corners can be marked
   with lines and labelled by name or by coordinates. pw.x prints no names, so
@@ -89,8 +97,10 @@ All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
 - **Forces**: forces per atom in Ry/Bohr as pw.x prints them, and a
   convergence graph of the force, energy and cell-gradient criteria.
 - **Optimization / MD**: energy against step for `relax`, `vc-relax` and `md`,
-  with playback in the 3D view (the cell box follows each step), and a Cell tab
-  with lengths, angles and volume for `vc-relax`.
+  with playback in the 3D view (the cell box follows each step), a Cell tab
+  with lengths, angles and volume for `vc-relax`, and for `md` and `vc-md` an
+  MD tab: temperature, kinetic, potential and conserved energy against time,
+  the mean temperature and the drift of the conserved energy per ps.
 - **Post-processing**: the Post-processing button lists the files of the
   programs run after pw.x that sit beside the output, and opens any other by
   Browse or by dropping it on the analyzer window:
@@ -114,6 +124,9 @@ All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
   E_F comes from the same run, matched by the `prefix` in the inputs beside
   the files (dos.x first, then the pw.x output).
 - **Export**: CSV from the tables and graphs, PNG graphs, and GIF of the steps.
+  File > Export Structure saves the final structure with its cell as CIF (P1)
+  or POSCAR, and Save Frame in the Optimization / MD window saves the step
+  shown. A POSCAR keeps the atoms that `if_pos` fixes as Selective dynamics.
 
 There is no molecular orbital window. pw.x output holds no orbital
 coefficients (the basis is plane waves), so orbitals have to be made with

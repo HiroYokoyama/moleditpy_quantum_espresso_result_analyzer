@@ -99,6 +99,7 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
             "stress_kbar": None,
             "energy_components": [],
             "settings": [],
+            "noncollinear": False,  # one electron per band, not two
             "total_magnetization": None,  # noncollinear: the vector's length
             "total_magnetization_vector": None,  # [mx, my, mz], noncollinear
             "absolute_magnetization": None,
@@ -191,6 +192,7 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
             else:
                 self.data["termination_status"] = "Terminated normally"
         self.data["converged"] = self._geometry_converged()
+        self.data["noncollinear"] = "Noncollinear calculation" in self.raw_content
 
     def _last_scf_unconverged(self):
         """Whether the last SCF of the run ended with "convergence NOT achieved".

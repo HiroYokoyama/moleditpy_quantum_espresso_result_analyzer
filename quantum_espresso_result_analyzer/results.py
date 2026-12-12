@@ -75,3 +75,56 @@ def dos_available(data):
     return all(
         len(per_k) == len(weights) for per_k in bands["eigenvalues"].values() if per_k
     )
+
+
+def md_rows(steps):
+    """One dict per MD step that pw.x printed its thermodynamics for.
+
+    Keys: step, time_ps, temperature_k, ekin_ry, energy_ry (the SCF total
+    energy, the potential energy of the ions) and constant_ry (pw.x's
+    "Ekin + Etot (const)", conserved by plain Verlet dynamics).
+    """
+    rows = []
+    for n, step in enumerate(steps, start=1):
+        if step.get("temperature_k") is None and step.get("constant_ry") is None:
+            continue
+        rows.append(
+            {
+                "step": n,
+                "time_ps": step.get("time_ps"),
+                "temperature_k": step.get("temperature_k"),
+                "ekin_ry": step.get("ekin_ry"),
+                "energy_ry": step.get("energy_ry"),
+                "constant_ry": step.get("constant_ry"),
+            }
+        )
+    return rows
+
+
+def md_available(steps):
+    """Whether an MD run has two or more steps to plot."""
+    return len(md_rows(steps)) >= 2
+
+
+def drift_per_ps(rows, key="constant_ry"):
+    """Least-squares slope of *key* against time, Ry per ps, or None."""
+    points = [
+        (r["time_ps"], r[key])
+        for r in rows
+        if r.get("time_ps") is not None and r.get(key) is not None
+    ]
+    if len(points) < 2:
+        return None
+    n = len(points)
+    mean_t = sum(t for t, _ in points) / n
+    mean_e = sum(e for _, e in points) / n
+    spread = sum((t - mean_t) ** 2 for t, _ in points)
+    if spread <= 0:
+        return None
+    return sum((t - mean_t) * (e - mean_e) for t, e in points) / spread
+
+
+def mean_of(rows, key, skip=0):
+    """The mean of *key* over the rows after the first *skip*, or None."""
+    values = [r[key] for r in rows[skip:] if r.get(key) is not None]
+    return sum(values) / len(values) if values else None

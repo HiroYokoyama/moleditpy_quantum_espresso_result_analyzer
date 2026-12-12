@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from . import klabels
+from . import bandgap, klabels
 from .utils import get_default_export_path, notify
 
 _SPIN_STYLE = {
@@ -127,6 +127,22 @@ def band_series(bands, use_distance=True, shift=0.0, kpoints=None, jumps=None):
     return series
 
 
+def gap_text(gap):
+    """One line on the band gap for the Bands window."""
+    if not gap:
+        return "Band gap: occupations not known"
+    if gap.get("metal"):
+        return "Band gap: none, bands cross the Fermi energy (metal)"
+    if gap.get("gap") is None:
+        return "Band gap: no empty band computed"
+    kind = "direct" if gap["direct"] else "indirect"
+    text = f"Band gap: {gap['gap']:.4f} eV ({kind})"
+    direct = gap.get("direct_gap")
+    if direct and not gap["direct"]:
+        text += f", smallest direct gap {direct['gap']:.4f} eV"
+    return text
+
+
 class BandsDialog(QDialog):
     """Plots the eigenvalues of each band against the k points."""
 
@@ -144,6 +160,12 @@ class BandsDialog(QDialog):
         self.resize(760, 560)
         is_path = data.get("calculation") == "bands"
         self.references, self.reference_name = reference_levels(data)
+        self.gap = bandgap.band_gap(data)
+        if not self.references and self.gap and self.gap.get("vbm"):
+            # A bands run prints no Fermi energy; its top valence band can serve.
+            vbm = self.gap["vbm"]["energy"]
+            self.references = {"none": vbm, "up": vbm, "down": vbm}
+            self.reference_name = "valence band maximum"
         self.reference = next(iter(self.references.values()), None)
         if is_path and input_jumps is None:
             # No input to say where the path jumps: two adjacent corners with
@@ -217,6 +239,12 @@ class BandsDialog(QDialog):
         for widget in (self.chk_corners, self.combo_labels, self.chk_input):
             widget.setEnabled(widget.isEnabled() and is_path)
         layout.addLayout(labels_row)
+
+        self.lbl_gap = QLabel(gap_text(self.gap))
+        self.lbl_gap.setToolTip(
+            "From the k points computed: a path or grid can miss the true edges"
+        )
+        layout.addWidget(self.lbl_gap)
 
         self.figure = Figure(figsize=(6, 4), dpi=100)
         self.canvas = FigureCanvas(self.figure)
@@ -330,7 +358,8 @@ class BandsDialog(QDialog):
             if ticks and math.isfinite(low) and math.isfinite(high) and high > low:
                 self.ax.set_xlim(low, high)
         self._draw_reference_lines(shift)
-        if "up" in self.bands["eigenvalues"]:
+        edges = self._draw_band_edges(series, shift)
+        if edges or "up" in self.bands["eigenvalues"]:
             self.ax.legend(loc="best", fontsize=9)
         self.ax.set_xlabel("Path length (2π/alat)" if use_distance else "k-point index")
         self.ax.set_ylabel("E - E_ref (eV)" if shift else "Energy (eV)")
@@ -340,6 +369,31 @@ class BandsDialog(QDialog):
         self.ax.grid(True, linestyle="--", alpha=0.4)
         self.figure.tight_layout()
         self.canvas.draw()
+
+    def _draw_band_edges(self, series, shift):
+        """Markers on the valence band maximum and conduction band minimum."""
+        gap = self.gap
+        if not gap or gap.get("metal") or gap.get("gap") is None:
+            return False
+        drawn = False
+        for key, colour in (("vbm", "#2e8b57"), ("cbm", "#d2691e")):
+            edge = gap[key]
+            xs = series.get(edge["channel"], (None,))[0]
+            if not xs or edge["k_index"] >= len(xs):
+                continue
+            y = edge["energy"] - shift.get(edge["channel"], 0.0)
+            self.ax.plot(
+                [xs[edge["k_index"]]],
+                [y],
+                marker="D",
+                markersize=8,
+                color=colour,
+                linestyle="none",
+                zorder=5,
+                label=key.upper(),
+            )
+            drawn = True
+        return drawn
 
     def _draw_reference_lines(self, shift):
         """The reference level(s): one line, or one per spin in its colour."""

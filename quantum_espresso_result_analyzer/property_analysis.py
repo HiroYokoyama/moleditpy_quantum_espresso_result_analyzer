@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from .bandgap import gap_rows
 from .energy_analysis import energy_rows
 from .parser_electronic import RY_TO_EV
 from .tables import _make_table
@@ -49,6 +50,7 @@ def property_rows(data):
         rows.append(["Highest occupied level", f"{data['homo_ev']:.4f} eV"])
     if data.get("lumo_ev") is not None:
         rows.append(["Lowest unoccupied level", f"{data['lumo_ev']:.4f} eV"])
+    rows.extend(gap_rows(data))
     if data.get("total_force_ry") is not None:
         rows.append(["Total force", f"{data['total_force_ry']:.6f} Ry/Bohr"])
     if data.get("pressure_kbar") is not None:
