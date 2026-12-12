@@ -22,7 +22,7 @@ silicon vc-relax result is shown as a 3 x 3 x 3 supercell.
 
 | SCF trace | Bands |
 |---|---|
-| ![Total energy per SCF iteration for bcc iron](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/scf.png) | ![Silicon band structure along L-Γ-X-W, one dot per computed k point](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/bands.png) |
+| ![Total energy per SCF iteration for bcc iron](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/scf.png) | ![Silicon band structure along L-Γ-X-W, one dot per computed k point, with the valence band maximum and conduction band minimum marked](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/bands.png) |
 
 | DOS | Forces |
 |---|---|
