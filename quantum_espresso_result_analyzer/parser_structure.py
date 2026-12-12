@@ -4,13 +4,27 @@ import re
 
 from .constants import BOHR_TO_ANGSTROM
 
+try:  # materialized from the shared periodic-elements module
+    from .elements import SYMBOLS as _SYMBOLS
+except ImportError:  # pragma: no cover - keeps the parser usable standalone
+    _SYMBOLS = (
+        "H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co"
+        " Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb"
+        " Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re"
+        " Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es"
+        " Fm Md No Lr"
+    ).split()
+_ELEMENTS = frozenset(_SYMBOLS)
+
 _NUMBER = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
 _ALAT = re.compile(rf"lattice parameter \(alat\)\s*=\s*({_NUMBER})\s*a\.u\.")
+#: celldm(1) is alat with six decimals; the "lattice parameter" line has four.
+_CELLDM1 = re.compile(rf"celldm\(1\)=\s*({_NUMBER})")
 _AXIS = re.compile(rf"a\(([123])\) = \(\s*({_NUMBER})\s*({_NUMBER})\s*({_NUMBER})\s*\)")
 _TAU = re.compile(
     rf"^\s*\d+\s+(\S+)\s+tau\(\s*\d+\)\s*=\s*\(\s*({_NUMBER})\s*({_NUMBER})\s*({_NUMBER})"
 )
-_SPECIES = re.compile(r"^\s*(\S+)\s+[\d.]+\s+[\d.]+\s+([A-Z][a-z]?)\s*\(")
+_SPECIES = re.compile(r"^\s*(\S+)\s+[\d.]+\s+[\d.]+\s+(\S+)")
 _CELL_BLOCK = re.compile(
     rf"^CELL_PARAMETERS\s*\(\s*(alat\s*=\s*({_NUMBER})|bohr|angstrom)\s*\)"
 )
@@ -31,15 +45,35 @@ def _matmul_row(frac, lattice):
     return [sum(frac[i] * lattice[i][k] for i in range(3)) for k in range(3)]
 
 
+def element_symbol(text):
+    """*text* as an element symbol in its usual case (``FE`` -> ``Fe``), or None."""
+    symbol = text[:1].upper() + text[1:].lower()
+    return symbol if symbol in _ELEMENTS else None
+
+
 def element_of(label, species=None):
-    """The element of an atom label (``Fe1``, ``O_h``), from its pseudopotential when known."""
+    """The element of an atom label (``Fe1``, ``O_h``, ``Hw``).
+
+    From its pseudopotential when *species* knows the label.
+
+    Two leading letters are the element only when they name one (``Fe1`` ->
+    Fe); otherwise the first letter is (``Hw`` -> H, ``Ow`` -> O).
+    """
     if species and label in species:
         return species[label]
     match = re.match(r"[A-Za-z]{1,2}", label)
     if not match:
         return label
     letters = match.group(0)
-    return letters[0].upper() + letters[1:].lower()
+    guess = letters[0].upper() + letters[1:].lower()
+    if len(letters) == 2 and guess not in _ELEMENTS and letters[0].upper() in _ELEMENTS:
+        return letters[0].upper()
+    return guess
+
+
+def _species_element(label, psd):
+    """The element of a species row: its pseudopotential's element when it names one."""
+    return element_symbol(psd.split("(")[0]) or element_of(label)
 
 
 class _StructureParsingMixin:
@@ -49,21 +83,31 @@ class _StructureParsingMixin:
         """The initial structure, every later one, and the final one."""
         lines = self.lines
         alat_bohr = None
+        celldm1 = None
         species = {}
         axes = {}
         start_labels, start_tau = [], []
         start_line = None
+        self._has_final_block = False
         for i, line in enumerate(lines):
             if alat_bohr is None:
                 match = _ALAT.search(line)
                 if match:
                     alat_bohr = _float(match.group(1))
+            if celldm1 is None and "celldm(1)" in line:
+                match = _CELLDM1.search(line)
+                if match and _float(match.group(1)) > 0:
+                    celldm1 = _float(match.group(1))
             if "atomic species   valence    mass" in line:
-                for row in lines[i + 1 :]:
-                    match = _SPECIES.match(row)
-                    if not match:
+                for j in range(i + 1, len(lines)):
+                    row = lines[j]
+                    if not row.strip():
                         break
-                    species[match.group(1)] = match.group(2)
+                    match = _SPECIES.match(row)
+                    if match:
+                        species[match.group(1)] = _species_element(
+                            match.group(1), match.group(2)
+                        )
             if not axes and "crystal axes: (cart. coord. in units of alat)" in line:
                 for row in lines[i + 1 : i + 4]:
                     match = _AXIS.search(row)
@@ -73,12 +117,16 @@ class _StructureParsingMixin:
                         ]
             if not start_labels and "positions (alat units)" in line:
                 start_line = i
-                for row in lines[i + 1 :]:
-                    match = _TAU.match(row)
+                for j in range(i + 1, len(lines)):
+                    match = _TAU.match(lines[j])
                     if not match:
                         break
                     start_labels.append(match.group(1))
                     start_tau.append([_float(v) for v in match.groups()[1:]])
+        if celldm1 is not None and (
+            alat_bohr is None or abs(celldm1 - alat_bohr) < 1e-3
+        ):
+            alat_bohr = celldm1  # the same alat, two more decimals
         if alat_bohr is None:
             return
         self.data["alat_bohr"] = alat_bohr
@@ -111,18 +159,23 @@ class _StructureParsingMixin:
 
     def _later_structures(self, alat_bohr, lattice, species, start=0, stop=None):
         """Each ATOMIC_POSITIONS block after *start*, with the cell then in force."""
-        lines = self.lines[start:stop]
+        lines = self.lines
+        stop = len(lines) if stop is None else min(stop, len(lines))
         steps = []
         current = lattice
-        for i, line in enumerate(lines):
+        for i in range(start, stop):
+            line = lines[i]
+            if not line.startswith(("CELL_PARAMETERS", "ATOMIC_POSITIONS")):
+                continue
             cell = _CELL_BLOCK.match(line)
             if cell:
-                current = self._read_cell(lines[i + 1 : i + 4], cell) or current
+                rows = lines[i + 1 : min(i + 4, stop)]
+                current = self._read_cell(rows, cell) or current
                 continue
             positions = _POS_BLOCK.match(line)
             if positions:
                 atoms, coords = self._read_positions(
-                    lines[i + 1 :], positions.group(1), alat_bohr, current, species
+                    lines, i + 1, stop, positions.group(1), alat_bohr, current, species
                 )
                 if atoms:
                     steps.append(
@@ -130,7 +183,7 @@ class _StructureParsingMixin:
                             "atoms": atoms,
                             "coords": coords,
                             "lattice": current,
-                            "line": start + i,
+                            "line": i,
                         }
                     )
         return steps
@@ -147,6 +200,7 @@ class _StructureParsingMixin:
         )
         if begin is None:
             return None
+        self._has_final_block = True
         end = next(
             (
                 i
@@ -156,7 +210,7 @@ class _StructureParsingMixin:
             len(self.lines),
         )
         # The cell in force is the last one printed before the final block.
-        before = self._later_structures(alat_bohr, lattice, species, 0, begin)
+        before = [s for s in self.data["structures"] if s["line"] < begin]
         current = before[-1]["lattice"] if before else lattice
         found = self._later_structures(alat_bohr, current, species, begin, end)
         return found[-1] if found else None
@@ -182,11 +236,11 @@ class _StructureParsingMixin:
         return vectors if len(vectors) == 3 else None
 
     @staticmethod
-    def _read_positions(rows, unit, alat_bohr, lattice, species):
-        """Elements and Cartesian Angstrom coordinates of one ATOMIC_POSITIONS block."""
+    def _read_positions(lines, first, stop, unit, alat_bohr, lattice, species):
+        """Elements and Cartesian Angstrom coordinates of the block starting at *first*."""
         atoms, coords = [], []
-        for row in rows:
-            match = _POS_ROW.match(row)
+        for j in range(first, stop):
+            match = _POS_ROW.match(lines[j])
             if not match or match.group(1).startswith(("End", "CELL", "ATOMIC")):
                 break
             xyz = [_float(match.group(k)) for k in (2, 3, 4)]

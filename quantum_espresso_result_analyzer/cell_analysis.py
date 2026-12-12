@@ -121,7 +121,8 @@ class CellPanel(QWidget):
         if not path:
             return
         try:
-            with open(path, "w", newline="", encoding="utf-8") as f:
+            # With a BOM, or Excel reads the headers' Å, α and ° as cp1252.
+            with open(path, "w", newline="", encoding="utf-8-sig") as f:
                 writer = csv.writer(f)
                 writer.writerow(["Step"] + [t for _, t in COLUMNS])
                 for r in self.rows:

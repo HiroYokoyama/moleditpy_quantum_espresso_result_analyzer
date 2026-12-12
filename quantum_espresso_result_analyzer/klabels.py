@@ -6,8 +6,8 @@ pw.x prints only the coordinates of each k point (cartesian, units of
 - the path's corners themselves, found where the path changes direction;
 - the names written as comments in the input's ``K_POINTS`` block
   (``0.5 0.5 0.5 10 ! L``), which pw.x ignores but people commonly write;
-- the standard names of the cubic lattices (ibrav 1, 2 and 3), where alat is
-  the cubic lattice constant and the names are unambiguous. Other lattices
+- the standard names of the cubic lattices (ibrav 1, 2, 3 and -3), where alat
+  is the cubic lattice constant and the names are unambiguous. Other lattices
   depend on how the cell was set up, so their corners keep their coordinates.
 
 Every function here is pure: no Qt, no plotting.
@@ -24,6 +24,8 @@ GAMMA = "Γ"
 
 #: Standard names in cartesian coordinates (2pi/a). Setyawan and Curtarolo,
 #: Comput. Mater. Sci. 49, 299 (2010), with the cubic axes of pw.x's ibrav 1-3.
+#: ibrav -3 (bcc with the other choice of primitive vectors) has the same
+#: cubic reciprocal lattice, so it shares ibrav 3's names.
 CUBIC_POINTS = {
     1: (("X", (0.0, 0.5, 0.0)), ("M", (0.5, 0.5, 0.0)), ("R", (0.5, 0.5, 0.5))),
     2: (
@@ -41,26 +43,122 @@ _PATH_TYPES = ("tpiba_b", "crystal_b")
 _GAMMA_SPELLINGS = {"g", "gamma", "gm", "\\gamma", "γ", "Γ"}
 
 
-def path_vertices(kpoints, tol=1e-6):
-    """Indices of the path's corners: both ends and every change of direction."""
+#: Half the last printed digit of the k coordinates in the eigenvalue listing
+#: ("k = 0.3500 0.3500 0.3500"), the default precision of a path's points.
+LISTING_PRECISION = 5e-5
+#: The same for the k-point list printed with seven decimals.
+LIST_PRECISION = 5e-8
+#: A change of direction above this angle (radians) is always a corner, however
+#: coarse the coordinates: real corners turn by far more.
+_MAX_ANGLE_TOL = 0.35
+
+
+def _finite(k):
+    return len(k) == 3 and all(math.isfinite(v) for v in k)
+
+
+def path_kpoints(data):
+    """The band k points, with the k-point list's seven decimals where they match.
+
+    The eigenvalue listing prints k with four decimals, too coarse to tell a
+    straight path from a corner; a bands run's k-point list ("k(  1) = (...)")
+    lists the same points with seven. Returns (points, precision): the list's
+    coordinates when it has one entry per band k point (or twice that, a
+    spin-polarized listing) and agrees with the listing to its rounding,
+    otherwise the listing itself.
+    """
+    bands = data.get("bands") or {}
+    kpoints = [list(k) for k in bands.get("kpoints") or []]
+    listed = [p.get("k") for p in data.get("kpoint_list") or []]
     n = len(kpoints)
+    if not n or len(listed) not in (n, 2 * n):
+        return kpoints, LISTING_PRECISION
+    precise = []
+    for coarse, fine in zip(kpoints, listed[:n]):
+        if not fine or len(fine) != 3:
+            return kpoints, LISTING_PRECISION
+        for a, b in zip(coarse, fine):
+            if (
+                math.isfinite(a)
+                and math.isfinite(b)
+                and abs(a - b) > 2 * LISTING_PRECISION
+            ):
+                return kpoints, LISTING_PRECISION
+        # A coordinate that overflowed one listing may be readable in the other.
+        precise.append(list(fine) if _finite(fine) else coarse)
+    return precise, LIST_PRECISION
+
+
+def _direction_change(before, after, lb, la, precision):
+    """Whether the path turns at a point, allowing for rounded coordinates."""
+    cross = (
+        before[1] * after[2] - before[2] * after[1],
+        before[2] * after[0] - before[0] * after[2],
+        before[0] * after[1] - before[1] * after[0],
+    )
+    dot = sum(x * y for x, y in zip(before, after))
+    angle = math.atan2(math.hypot(*cross), dot)
+    # Each component of a step is off by up to two roundings; that tilts a
+    # step of length l by about 2*sqrt(3)*precision/l.
+    tol = 1e-6 + 2 * math.sqrt(3) * precision * (1.0 / lb + 1.0 / la)
+    return angle > min(tol, _MAX_ANGLE_TOL)
+
+
+def path_vertices(kpoints, tol=1e-6, precision=LISTING_PRECISION):
+    """Indices of the path's corners: both ends and every change of direction.
+
+    *precision* is how far each coordinate may be from the true point (half
+    the last printed digit), so that rounding does not make corners of a
+    straight path. Points with a non-finite coordinate are left out.
+    """
+    finite = [i for i, k in enumerate(kpoints) if _finite(k)]
+    n = len(finite)
     if n == 0:
         return []
     if n == 1:
-        return [0]
-    out = [0]
-    for i in range(1, n - 1):
-        before = [b - a for a, b in zip(kpoints[i - 1], kpoints[i])]
-        after = [b - a for a, b in zip(kpoints[i], kpoints[i + 1])]
+        return finite
+    out = [finite[0]]
+    for j in range(1, n - 1):
+        a, b, c = (kpoints[finite[j + d]] for d in (-1, 0, 1))
+        before = [y - x for x, y in zip(a, b)]
+        after = [y - x for x, y in zip(b, c)]
         lb, la = math.hypot(*before), math.hypot(*after)
         if lb < tol or la < tol:
-            out.append(i)
+            out.append(finite[j])
             continue
-        cos = sum(x * y for x, y in zip(before, after)) / (lb * la)
-        if cos < 1.0 - 1e-6:
-            out.append(i)
-    out.append(n - 1)
+        if _direction_change(before, after, lb, la, precision):
+            out.append(finite[j])
+    out.append(finite[-1])
     return out
+
+
+def detect_jumps(kpoints, vertices, factor=4.0):
+    """{i: the path jumps from point i to i + 1}, guessed without the input.
+
+    A jump (``U 1`` then ``K`` in the input) puts two corners next to each
+    other with one long step between them; a real segment between adjacent
+    corners is as short as the path's other steps.
+    """
+    steps = []
+    for i in range(len(kpoints) - 1):
+        if _finite(kpoints[i]) and _finite(kpoints[i + 1]):
+            steps.append(math.dist(kpoints[i], kpoints[i + 1]))
+    positive = sorted(d for d in steps if d > 0)
+    if not positive:
+        return set()
+    typical = positive[len(positive) // 2]
+    corners = set(vertices)
+    jumps = set()
+    for i in range(len(kpoints) - 1):
+        if (
+            i in corners
+            and i + 1 in corners
+            and _finite(kpoints[i])
+            and _finite(kpoints[i + 1])
+            and math.dist(kpoints[i], kpoints[i + 1]) > factor * typical
+        ):
+            jumps.add(i)
+    return jumps
 
 
 def bravais_index(data):
@@ -115,7 +213,7 @@ def cubic_name(k, ibrav, axes):
         return None
     if _equivalent(k, (0.0, 0.0, 0.0), axes):
         return GAMMA
-    points = CUBIC_POINTS.get(ibrav)
+    points = CUBIC_POINTS.get(3 if ibrav == -3 else ibrav)
     if not points:
         return None
     for name, point in points:
@@ -169,54 +267,83 @@ def read_input_labels(input_path, n_kpoints, max_bytes=2_000_000):
     the output. Returns {} when the file has no such block, no labels, or a
     path whose length does not match the *n_kpoints* pw.x computed.
     """
+    path = read_input_path(input_path, n_kpoints, max_bytes)
+    return path["labels"] if path else {}
+
+
+def read_input_path(input_path, n_kpoints, max_bytes=2_000_000):
+    """{"labels": {k index: label}, "jumps": {k index}} of a ``*_b`` block, or None.
+
+    A path point with weight 1 is followed directly by the next one: the path
+    jumps there (``U 1`` then ``K 10``), and *jumps* holds the index of the
+    point before the jump. None when the file has no such block or a path
+    whose length does not match the *n_kpoints* pw.x computed.
+    """
     try:
         if os.path.getsize(input_path) > max_bytes:
-            return {}
+            return None
         with open(input_path, encoding="utf-8", errors="replace") as f:
             lines = f.read().splitlines()
     except OSError:
-        return {}
+        return None
     for i, line in enumerate(lines):
         head = line.split("!")[0].split("#")[0].strip()
         match = re.match(r"K_POINTS\s*[({]?\s*(\w+)", head, re.IGNORECASE)
         if not match:
             continue
         if match.group(1).lower() not in _PATH_TYPES:
-            return {}
-        return _labels_from_block(lines[i + 1 :], n_kpoints)
-    return {}
+            return None
+        return _path_from_block(lines[i + 1 :], n_kpoints)
+    return None
+
+
+def _block_rows(lines):
+    """The block's lines that hold data: comment-only and blank lines skipped."""
+    for line in lines:
+        if line.split("!")[0].split("#")[0].strip():
+            yield line
 
 
 def _labels_from_block(lines, n_kpoints):
-    rows = iter(lines)
+    """{k index: label} of the block's rows, or {} (see read_input_labels)."""
+    path = _path_from_block(lines, n_kpoints)
+    return path["labels"] if path else {}
+
+
+def _path_from_block(lines, n_kpoints):
+    rows = _block_rows(lines)
     try:
         count = int(next(rows).split("!")[0].split("#")[0].split()[0])
     except (StopIteration, ValueError, IndexError):
-        return {}
+        return None
     labels = {}
+    jumps = set()
     index = 0
     for n in range(count):
         try:
             line = next(rows)
         except StopIteration:
-            return {}
+            return None
         body, sep, comment = line.partition("!")
         if not sep:
             body, sep, comment = line.partition("#")
         fields = body.split()
         if len(fields) < 4:
-            return {}
+            return None
         label = clean_label(comment) if sep else ""
         if label:
             labels[index] = label
         if n < count - 1:
             try:
-                index += int(float(fields[3]))
+                weight = int(float(fields[3]))
             except ValueError:
-                return {}
+                return None
+            if weight == 1:
+                jumps.add(index)
+            index += weight
     if index + 1 != n_kpoints:
-        return {}
-    return labels
+        return None
+    return {"labels": labels, "jumps": jumps}
 
 
 def vertex_labels(kpoints, vertices, mode, input_labels=None, ibrav=None, axes=None):

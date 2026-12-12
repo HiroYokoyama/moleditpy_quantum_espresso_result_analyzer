@@ -84,6 +84,7 @@ class TrajectoryResultDialog(QDialog):
         context=None,
         isolated=False,
         attach_cell=True,
+        restore_structure=None,
     ):
         super().__init__()
         self.setWindowTitle(title)
@@ -100,6 +101,8 @@ class TrajectoryResultDialog(QDialog):
         self.isolated = isolated
         self.attach_cell = attach_cell
         self.output_path = output_path
+        # Called on close to put the hub's final structure back in the main window.
+        self.restore_structure = restore_structure
 
         # Filtering setup
         self.all_steps = steps
@@ -517,12 +520,13 @@ class TrajectoryResultDialog(QDialog):
                 if v is None:
                     v = s.get("dist", None)
                 if v is None:
-                    v = float(i)
+                    v = float(i + 1)
                 x.append(v)
 
             xlabel = "Scan Coordinate"
         else:
-            x = list(range(len(self.steps)))
+            # Numbered from 1, as the step label, the CSV and the Cell tab are.
+            x = list(range(1, len(self.steps) + 1))
             xlabel = "Step"
 
         y = self.display_energies
@@ -606,9 +610,9 @@ class TrajectoryResultDialog(QDialog):
             if x_val is None:
                 x_val = self.steps[idx].get("dist", None)
             if x_val is None:
-                x_val = float(idx)
+                x_val = float(idx + 1)
         else:
-            x_val = idx
+            x_val = idx + 1
 
         # Red circle
         (self._highlight_marker,) = self.canvas.axes.plot(
@@ -755,9 +759,9 @@ class TrajectoryResultDialog(QDialog):
                 coord_txt = f"Coord: {cv:.6f}\n" if cv is not None else ""
 
                 if self.show_relative:
-                    text = f"Step {idx}\n{coord_txt}{val:.8f} {self.current_unit}\n(Abs: {abs_h:.10f} Eh)"
+                    text = f"Step {idx + 1}\n{coord_txt}{val:.8f} {self.current_unit}\n(Abs: {abs_h:.10f} Eh)"
                 else:
-                    text = f"Step {idx}\n{coord_txt}{val:.8f} {self.current_unit}"
+                    text = f"Step {idx + 1}\n{coord_txt}{val:.8f} {self.current_unit}"
                 self.annot.set_text(text)
                 self.annot.set_visible(True)
                 self.canvas.draw_idle()
@@ -1037,19 +1041,24 @@ class TrajectoryResultDialog(QDialog):
         self.close()
 
     def closeEvent(self, event):
-        """Stop animation, push final structure with full bond orders, then clean up."""
+        """Stop animation, put the final structure back in the main window, clean up.
+
+        Not the slider's step: opening the window shows step 1, so closing it
+        would otherwise leave the initial geometry under the output's name.
+        """
         self._is_closing = True
         if getattr(self, "timer", None) is not None and self.timer.isActive():
             self.timer.stop()
         self.is_playing = False  # ensure bond orders run in update_structure below
-        # Re-render current step so main window gets accurate bond types on close
-        idx = self.slider.value() if hasattr(self, "slider") else 0
-        if self.steps and 0 <= idx < len(self.steps):
-            step = self.steps[idx]
-            if step.get("atoms"):
-                self.update_structure(
-                    step["atoms"], step["coords"], step.get("lattice")
-                )
+        if self.restore_structure is not None:
+            try:
+                self.restore_structure()
+            except (RuntimeError, AttributeError) as e:
+                logging.warning("Could not restore the final structure on close: %s", e)
+        elif self.all_steps and self.all_steps[-1].get("atoms"):
+            # No hub to ask: the last step is the final structure.
+            step = self.all_steps[-1]
+            self.update_structure(step["atoms"], step["coords"], step.get("lattice"))
         # accept() not super().closeEvent(): QDialog.closeEvent calls reject(),
         # which is routed back through close() and would recurse.
         event.accept()

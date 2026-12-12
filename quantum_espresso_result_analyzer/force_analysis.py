@@ -571,10 +571,11 @@ class ForceViewerDialog(QDialog):
         self.traj_slider = QSlider(Qt.Orientation.Horizontal)
         self.traj_slider.setRange(0, len(self.traj_steps))  # 0 to N-1 (traj), N = final
 
-        self.traj_label = QLabel("Current (Final)")
+        final_label, final_info = self._final_wording()
+        self.traj_label = QLabel(final_label)
 
         # Info labels (define early)
-        self.traj_info = QLabel("Showing final optimized structure")
+        self.traj_info = QLabel(final_info)
         self.traj_conv = QLabel("")
         self.traj_conv.setStyleSheet("color: #444; font-size: 9pt;")
         self.traj_conv.setWordWrap(True)
@@ -601,7 +602,7 @@ class ForceViewerDialog(QDialog):
 
         # Jump to Final button
         btn_final = QPushButton("Jump to Final")
-        btn_final.setToolTip("Jump to final structure with force data")
+        btn_final.setToolTip("Jump to the last computed structure and its forces")
         btn_final.clicked.connect(
             lambda: self.traj_slider.setValue(len(self.traj_steps))
         )
@@ -691,6 +692,37 @@ class ForceViewerDialog(QDialog):
         self.graph_dlg.raise_()
         self.graph_dlg.activateWindow()
 
+    def _final_step(self):
+        """The last computed step: its structure is the one its forces belong to.
+
+        Not data["coords"]: for MD, or a relax that stopped unconverged, that can
+        be the next geometry, whose forces pw.x never computed.
+        """
+        if self.traj_steps:
+            return self.traj_steps[-1]
+        data = self.parser.data if self.parser else {}
+        return {
+            "atoms": data.get("atoms") or [],
+            "coords": data.get("coords") or [],
+            "lattice": data.get("lattice"),
+            "gradients": data.get("gradients") or [],
+        }
+
+    def _final_wording(self):
+        """(slider label, info line) for the last step, saying what it really is."""
+        data = self.parser.data if self.parser else {}
+        calculation = data.get("calculation") or ""
+        if calculation.endswith("md"):
+            return "Last MD step", "Showing the last MD step and its forces"
+        if "relax" in calculation and not data.get("bfgs"):
+            return (
+                "Last step (not converged)",
+                "Showing the last computed structure: the optimization has not converged",
+            )
+        if "relax" in calculation:
+            return "Current (Final)", "Showing final optimized structure"
+        return "Current (Final)", "Showing the computed structure"
+
     def get_last_force_containing_step_idx(self):
         """Find the index of the last step/frame in traj_steps that contains force data.
         If no forces are found anywhere, returns len(self.traj_steps).
@@ -710,9 +742,11 @@ class ForceViewerDialog(QDialog):
         num_steps = len(self.traj_steps)
 
         if val == num_steps:
-            # Final/current structure
-            self.traj_label.setText("Current (Final)")
-            self.traj_info.setText("Showing final optimized structure")
+            # The last computed step, with its own forces and structure
+            final_label, final_info = self._final_wording()
+            self.traj_label.setText(final_label)
+            self.traj_info.setText(final_info)
+            final = self._final_step()
 
             # Show convergence from the LAST trajectory step if it represents the same state
             # (which it usually does in a completed optimization)
@@ -725,10 +759,7 @@ class ForceViewerDialog(QDialog):
             else:
                 self.traj_conv.setText("")
 
-            # Use current gradients
-            self.gradients = (
-                self.parser.data.get("gradients", []) if self.parser else []
-            )
+            self.gradients = final.get("gradients") or []
 
             # Auto-Scale if requested
             if (
@@ -741,15 +772,9 @@ class ForceViewerDialog(QDialog):
             self.populate_force_table()
 
             # Update structure first
-            if (
-                self.parser
-                and "atoms" in self.parser.data
-                and "coords" in self.parser.data
-            ):
+            if final.get("atoms") and final.get("coords"):
                 self.update_structure(
-                    self.parser.data["atoms"],
-                    self.parser.data["coords"],
-                    self.parser.data.get("lattice"),
+                    final["atoms"], final["coords"], final.get("lattice")
                 )
 
             # Then update vectors only if visualization is active
@@ -1054,9 +1079,8 @@ class ForceViewerDialog(QDialog):
             if self.current_step_idx < 0 or self.current_step_idx == len(
                 self.traj_steps
             ):
-                # Final / current structure (sentinel -1 or slider at max)
-                if self.parser and "coords" in self.parser.data:
-                    current_coords = self.parser.data["coords"]
+                # The last computed step (sentinel -1 or slider at max)
+                current_coords = self._final_step().get("coords") or []
             else:
                 # Trajectory step
                 current_coords = self.traj_steps[self.current_step_idx].get(

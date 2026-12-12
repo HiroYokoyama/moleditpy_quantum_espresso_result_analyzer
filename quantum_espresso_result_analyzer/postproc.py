@@ -73,6 +73,25 @@ def _floats(line):
     return out
 
 
+# A Fortran f/E field always has its decimal point, so fields that touch
+# ("-1203.4567-1203.4567", 6f10.4 with large negative values) still split.
+_PLOT_NUMBER = re.compile(r"[-+]?\d*\.\d*(?:[EeDd][-+]?\d+)?")
+_PLOT_LINE = re.compile(r"\s*(?:(?:" + _PLOT_NUMBER.pattern + r")\s*)*")
+
+
+def _plot_floats(line):
+    """The numbers on a value line of a ``&plot`` file, or None if it holds other text."""
+    if not _PLOT_LINE.fullmatch(line):
+        return None
+    out = []
+    for token in _PLOT_NUMBER.findall(line):
+        try:
+            out.append(float(token.replace("D", "E").replace("d", "e")))
+        except ValueError:
+            return None
+    return out
+
+
 def _program(head):
     match = re.search(r"^\s*Program (\S+) v\.", head, re.MULTILINE)
     return match.group(1).upper() if match else None
@@ -111,14 +130,54 @@ def detect_kind(path):
     return None
 
 
+def _is_matdyn_input(text):
+    """A matdyn.x ``&input`` (q2r.x and dynmat.x inputs read a ``fildyn``)."""
+    return (
+        "&input" in text.lower()
+        and bool(_namelist_value(text, "flfrc"))
+        and not _namelist_value(text, "fildyn")
+    )
+
+
+def _file_value(text, key, default=None):
+    """The file name a namelist gives for *key* (its default when absent)."""
+    value = _namelist_value(text, key) or default
+    return os.path.basename(value) if value else None
+
+
+def _plot_writer(path):
+    """The program ("freq" or "filband") an input beside *path* says wrote it, or None.
+
+    matdyn.x writes ``flfrq`` (default ``matdyn.freq``), bands.x ``filband``
+    (default ``bands.out``).
+    """
+    directory, name = os.path.split(path)
+    for text in _inputs(directory).values():
+        if _is_matdyn_input(text) and _file_value(text, "flfrq", "matdyn.freq") == name:
+            return "freq"
+        if (
+            "&bands" in text.lower()
+            and _file_value(text, "filband", "bands.out") == name
+        ):
+            return "filband"
+    return None
+
+
 def _is_phonon_plot(path, head):
-    """A ``&plot`` file of matdyn.x (cm^-1) rather than bands.x (eV)."""
+    """A ``&plot`` file of matdyn.x (cm^-1) rather than bands.x (eV).
+
+    The inputs beside it decide when one names the file; otherwise the name
+    and the size of the values (phonons reach beyond 100 cm^-1).
+    """
+    writer = _plot_writer(path)
+    if writer:
+        return writer == "freq"
     name = os.path.basename(path).lower()
     if "freq" in name or name.endswith(".modes"):
         return True
-    if os.path.exists(path + ".rap") or "band" in name:
+    if os.path.exists(path + ".rap"):
         return False
-    values = [v for line in head.splitlines()[1:] for v in (_floats(line) or [])]
+    values = [v for line in head.splitlines()[1:] for v in (_plot_floats(line) or [])]
     return bool(values) and max(abs(v) for v in values) > 100.0
 
 
@@ -187,6 +246,20 @@ def pdos_prefix(path):
     return os.path.join(os.path.dirname(path), name[:cut]) if cut >= 0 else None
 
 
+def _header_tokens(header):
+    """The column names of a ``#`` header, lower case (``dosup(e)``, ``ik``, ..)."""
+    return header.lstrip("#").lower().split()
+
+
+def _is_spin_header(tokens):
+    """A collinear spin-polarized run: separate up and down DOS columns.
+
+    A noncollinear run without spin-orbit has one DOS column followed by
+    ``pdosup(E) pdosdw(E)``, which are not channels of their own.
+    """
+    return "dosup(e)" in tokens or "ldosup(e)" in tokens
+
+
 def read_pdos(path):
     """The projected DOS of one projwfc.x run, from any of its files.
 
@@ -204,14 +277,26 @@ def read_pdos(path):
     header, rows = read_columns(tot)
     if not rows:
         raise ValueError(f"{os.path.basename(tot)} holds no data")
-    spin = "dosup" in header
+    tokens = _header_tokens(header)
+    if tokens[:1] == ["ik"]:
+        raise ValueError(
+            f"{os.path.basename(tot)} was written with kresolveddos = .true.: "
+            "one DOS per k point, not a projected DOS this reader sums. "
+            "Run projwfc.x without kresolveddos for the projected DOS."
+        )
+    spin = _is_spin_header(tokens)
     out = {"energies": _column(rows, 0), "spin": spin, "projections": []}
     if spin:
         out["total"] = {"up": _column(rows, 1), "down": _column(rows, 2)}
         out["sum"] = {"up": _column(rows, 3), "down": _column(rows, 4)}
     else:
         out["total"] = {"none": _column(rows, 1)}
-        out["sum"] = {"none": _column(rows, 2)}
+        if "pdosup(e)" in tokens:  # noncollinear, no spin-orbit
+            out["sum"] = {
+                "none": [a + b for a, b in zip(_column(rows, 2), _column(rows, 3))]
+            }
+        else:
+            out["sum"] = {"none": _column(rows, 2)}
     for atm in sorted(glob.glob(glob.escape(prefix) + ".pdos_atm#*")):
         match = _ATM.search(os.path.basename(atm))
         if not match:
@@ -273,7 +358,7 @@ def read_dosx(path):
         "energies": _column(rows, 0),
         "fermi": float(match.group(1)) if match else None,
     }
-    if "dosup" in header:
+    if _is_spin_header(_header_tokens(header)):
         out["dos"] = {"up": _column(rows, 1), "down": _column(rows, 2)}
         out["integrated"] = _column(rows, 3)
     else:
@@ -296,7 +381,7 @@ def read_plot_file(path):
     nbnd, nks = int(match.group(1)), int(match.group(2))
     numbers = []
     for line in lines[lines.index(head) + 1 :]:
-        values = _floats(line)
+        values = _plot_floats(line)
         if values is None:
             break
         numbers.append(values)
@@ -382,16 +467,38 @@ def read_bands_symmetry(path):
     return out
 
 
+def _bands_inputs(directory):
+    """{input path: filband name} of the bands.x inputs in *directory*."""
+    return {
+        p: _file_value(text, "filband", "bands.out")
+        for p, text in _inputs(directory).items()
+        if "&bands" in text.lower()
+    }
+
+
 def bands_companion(path):
-    """(filband path, bands.x output path) of a bands.x run, from either."""
+    """(filband path, bands.x output path) of a bands.x run, from either.
+
+    The bands.x input with the output's stem names the filband; from the
+    filband, the output is the one of the input that names it.
+    """
     directory = os.path.dirname(path)
+    inputs = _bands_inputs(directory)
     if _program(_head(path)) == "BANDS":
         stdout = path
-        match = re.search(r"filband\s*=\s*['\"]?([^'\"\s,]+)", _read(path))
-        candidates = [os.path.join(directory, match.group(1))] if match else []
-        candidates += [
-            p for k, p in find_files(directory) if k == "filband" and p != path
-        ]
+        stem_input = os.path.normpath(os.path.splitext(path)[0] + ".in")
+        if stem_input in inputs:
+            candidates = [os.path.join(directory, inputs[stem_input])]
+        else:
+            match = re.search(r"filband\s*=\s*['\"]?([^'\"\s,]+)", _read(path))
+            candidates = [os.path.join(directory, match.group(1))] if match else []
+            # A filband another bands.x input names belongs to that run.
+            claimed = set(inputs.values())
+            candidates += [
+                p
+                for k, p in find_files(directory)
+                if k == "filband" and p != path and os.path.basename(p) not in claimed
+            ]
         filband = next(
             (
                 c
@@ -401,12 +508,18 @@ def bands_companion(path):
             None,
         )
         return filband, stdout
-    stdout = None
+    name = os.path.basename(path)
+    for inp, filband in inputs.items():
+        out = os.path.splitext(inp)[0] + ".out"
+        if filband == name and os.path.isfile(out) and _program(_head(out)) == "BANDS":
+            return path, out
     for kind, candidate in find_files(directory):
-        if kind == "filband" and _program(_head(candidate)) == "BANDS":
-            stdout = candidate
-            break
-    return path, stdout
+        if kind != "filband" or _program(_head(candidate)) != "BANDS":
+            continue
+        written = inputs.get(os.path.normpath(os.path.splitext(candidate)[0] + ".in"))
+        if written is None or written == name:
+            return path, candidate
+    return path, None
 
 
 # --------------------------------------------------------------------------
@@ -550,6 +663,19 @@ def convert_frequency(value_cm1, unit):
     return value_cm1
 
 
+def convert_phonon_dos(dos_per_cm1, unit):
+    """A phonon DOS in states/cm^-1 to states per "cm-1", "THz" or "meV".
+
+    The DOS is a density on the frequency axis, so it scales inversely to the
+    frequency: its integral stays 3 nat in every unit.
+    """
+    if unit == "THz":
+        return dos_per_cm1 * CM1_PER_THZ
+    if unit == "meV":
+        return dos_per_cm1 / MEV_PER_CM1
+    return dos_per_cm1
+
+
 def _namelist_value(text, key):
     match = re.search(r"\b" + key + r"\s*=\s*['\"]?([^'\"\s,/]+)", text, re.IGNORECASE)
     return match.group(1) if match else None
@@ -559,15 +685,40 @@ def matdyn_input_for(freq_path):
     """(matdyn input path, its text) whose flfrq names *freq_path*, or (None, "")."""
     directory = os.path.dirname(freq_path)
     target = os.path.basename(freq_path)
+    for candidate, text in _matdyn_inputs(directory):
+        if _file_value(text, "flfrq", "matdyn.freq") == target:
+            return candidate, text
+    return None, ""
+
+
+def _matdyn_inputs(directory):
+    """[(path, text)] of the matdyn.x inputs in *directory*, any file name."""
+    out = []
     for candidate in sorted(glob.glob(os.path.join(glob.escape(directory), "*"))):
         if not os.path.isfile(candidate) or os.path.getsize(candidate) > 1_000_000:
             continue
         text = _head(candidate, 20000)
-        if "&input" not in text.lower() or "flfrq" not in text.lower():
-            continue
-        if _namelist_value(text, "flfrq") == target:
-            return candidate, text
-    return None, ""
+        if _is_matdyn_input(text):
+            out.append((candidate, text))
+    return out
+
+
+def _namelist_end(lines):
+    """Index of the line that closes the first namelist, or None.
+
+    The closing ``/`` may stand alone or end the line of the last setting;
+    a ``/`` inside a quoted file name or a ``!`` comment does not count.
+    """
+    started = False
+    for i, line in enumerate(lines):
+        text = re.sub(r"'[^']*'|\"[^\"]*\"", "''", line).split("!", 1)[0].strip()
+        if not started:
+            if not text.startswith("&"):
+                continue
+            started = True
+        if text.endswith("/"):
+            return i
+    return None
 
 
 def _qpath_labels(text, n_qpoints):
@@ -575,7 +726,7 @@ def _qpath_labels(text, n_qpoints):
     if not text or not re.search(r"q_in_band_form\s*=\s*\.t", text, re.IGNORECASE):
         return {}
     lines = text.splitlines()
-    end = next((i for i, l in enumerate(lines) if l.strip() == "/"), None)
+    end = _namelist_end(lines)
     if end is None:
         return {}
     return klabels._labels_from_block(lines[end + 1 :], n_qpoints)  # pylint: disable=protected-access
@@ -669,9 +820,33 @@ def matdyn_lattice(freq_path):
 
 
 def phdos_beside(freq_path):
-    """A matdyn phonon DOS file in the same directory, or None."""
-    for kind, path in find_files(os.path.dirname(freq_path)):
-        if kind == "phdos":
+    """A matdyn phonon DOS file in the same directory, or None.
+
+    The fldos (default ``matdyn.dos``) of a matdyn DOS run with the same
+    force constants as the run that wrote *freq_path* comes first; a DOS
+    file of other force constants is never taken for it.
+    """
+    directory = os.path.dirname(freq_path)
+    _path, text = matdyn_input_for(freq_path)
+    flfrc = _file_value(text, "flfrc") if text else None
+    target = os.path.basename(freq_path)
+    preferred, foreign = [], set()
+    for _candidate, other in _matdyn_inputs(directory):
+        if not re.search(r"\bdos\s*=\s*\.t", other, re.IGNORECASE):
+            continue
+        fldos = _file_value(other, "fldos", "matdyn.dos")
+        if (flfrc and _file_value(other, "flfrc") == flfrc) or _file_value(
+            other, "flfrq", "matdyn.freq"
+        ) == target:
+            preferred.append(fldos)
+        elif flfrc:
+            foreign.add(fldos)
+    for fldos in preferred:
+        candidate = os.path.join(directory, fldos)
+        if os.path.isfile(candidate) and detect_kind(candidate) == "phdos":
+            return candidate
+    for kind, path in find_files(directory):
+        if kind == "phdos" and os.path.basename(path) not in foreign:
             return path
     return None
 
@@ -983,7 +1158,7 @@ def prefix_for(path):
     inputs = _inputs(directory)
     stem_input = os.path.normpath(os.path.splitext(path)[0] + ".in")
     if stem_input in inputs:
-        found = _namelist_value(inputs[stem_input], "prefix")
+        found = _prefix_of(inputs[stem_input])
         if found:
             return found
     pdos = pdos_prefix(path)
@@ -991,8 +1166,24 @@ def prefix_for(path):
     for text in inputs.values():
         for key in ("filpdos", "fildos", "filband"):
             if _namelist_value(text, key) == target:
-                return _namelist_value(text, "prefix")
+                return _prefix_of(text)
     return os.path.basename(pdos) if pdos else None
+
+
+_PREFIX_NAMELISTS = ("&control", "&projwfc", "&dos", "&bands")
+
+
+def _prefix_of(text):
+    """The ``prefix`` of a pw.x / projwfc.x / dos.x / bands.x input.
+
+    Each program defaults to ``pwscf`` when the input gives none; other
+    inputs have no prefix (None).
+    """
+    found = _namelist_value(text, "prefix")
+    if found:
+        return found
+    lower = text.lower()
+    return "pwscf" if any(n in lower for n in _PREFIX_NAMELISTS) else None
 
 
 _FERMI = (
@@ -1013,7 +1204,7 @@ def fermi_for(directory, prefix):
     inputs = _inputs(directory)
     for path, text in inputs.items():
         fildos = _namelist_value(text, "fildos")
-        if "&dos" in text.lower() and _namelist_value(text, "prefix") == prefix:
+        if "&dos" in text.lower() and _prefix_of(text) == prefix:
             candidate = os.path.join(directory, fildos or f"{prefix}.dos")
             if os.path.isfile(candidate):
                 try:
@@ -1024,7 +1215,7 @@ def fermi_for(directory, prefix):
                     return fermi, candidate
     runs = []
     for path, text in inputs.items():
-        if "&control" not in text.lower() or _namelist_value(text, "prefix") != prefix:
+        if "&control" not in text.lower() or _prefix_of(text) != prefix:
             continue
         calc = (_namelist_value(text, "calculation") or "scf").lower()
         if calc in ("nscf", "scf", "relax", "vc-relax"):

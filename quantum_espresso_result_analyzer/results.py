@@ -52,7 +52,9 @@ def cell_changes(steps):
     if len(rows) < 2:
         return False
     first, last = rows[0], rows[-1]
-    return any(abs(first[k] - last[k]) > 1e-6 for k in ("a", "b", "c", "volume"))
+    # The angles too: a pure shear keeps a, b, c and the volume.
+    keys = ("a", "b", "c", "alpha", "beta", "gamma", "volume")
+    return any(abs(first[k] - last[k]) > 1e-6 for k in keys)
 
 
 def dos_available(data):
@@ -61,6 +63,14 @@ def dos_available(data):
     weights = data.get("kpoint_list") or []
     # A bands run's weights are only the path's spacing; an nscf grid's are real.
     if not bands or data.get("calculation") == "bands":
+        return False
+    finite = any(
+        math.isfinite(v)
+        for per_k in bands["eigenvalues"].values()
+        for values in per_k
+        for v in values
+    )
+    if not finite:
         return False
     return all(
         len(per_k) == len(weights) for per_k in bands["eigenvalues"].values() if per_k

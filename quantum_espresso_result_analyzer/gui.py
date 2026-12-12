@@ -82,11 +82,23 @@ def accept_drop_as_copy(event) -> bool:
     return True
 
 
+def is_pw_output(path):
+    """Whether *path* is pw.x output, by the check the plugin's openers use.
+
+    Imported when called: the package's __init__ pulls in the whole plugin.
+    """
+    from . import is_qe_output  # pylint: disable=import-outside-toplevel
+
+    return is_qe_output(path)
+
+
 def status_kind(status):
     """The colour class of a status text: ok, warn, idle or error."""
     if status.startswith("Terminated normally"):
         return "ok"
-    if status.startswith(("Running", "SCF not converged")):
+    if status.startswith(
+        ("Running", "SCF not converged", "Terminated (geometry not converged)")
+    ):
         return "warn"
     if status.startswith("No file loaded"):
         return "idle"
@@ -216,6 +228,7 @@ class QEResultAnalyzerDialog(QDialog):
         "bands_dlg",
         "dos_dlg",
         "props_dlg",
+        "postproc_dlg",
     )
 
     def __init__(self, parent, parser, file_path, context=None):
@@ -230,6 +243,7 @@ class QEResultAnalyzerDialog(QDialog):
         self.bands_dlg = None
         self.dos_dlg = None
         self.props_dlg = None
+        self.postproc_dlg = None
         self.settings_file = os.path.join(os.path.dirname(__file__), "settings.json")
         self.attach_cell = bool(
             load_section(self.settings_file, "structure_settings").get(
@@ -647,7 +661,24 @@ class QEResultAnalyzerDialog(QDialog):
             self.load_file(path)
 
     def load_file(self, path):
-        """Load *path* and refresh the window and the 3D view."""
+        """Load *path* and refresh the window and the 3D view.
+
+        Anything but pw.x output is refused: a Gaussian .log or a projwfc.x .out
+        would otherwise load as an empty "Running" pw.x run.
+        """
+        try:
+            pw_output = is_pw_output(path)
+        except OSError as e:
+            QMessageBox.critical(self, "Error", f"Failed to load file:\n{e}")
+            return
+        if not pw_output:
+            QMessageBox.warning(
+                self,
+                "Not pw.x Output",
+                f"{os.path.basename(path)} is not Quantum ESPRESSO pw.x output.\n"
+                "Post-processing outputs open from Analysis > Post-processing.",
+            )
+            return
         if not self.close_all_sub_dialogs():
             return
         try:
@@ -835,6 +866,11 @@ class QEResultAnalyzerDialog(QDialog):
         try:
             final_mol = self.build_molecule(structure)
             if final_mol is None:
+                # A loaded file without a structure (an error run, say) must not
+                # leave the previous file's molecule and cell under its name.
+                # Not for the empty window, which must not blank out the host.
+                if self.file_path and Chem is not None:
+                    self.clear_structure_3d()
                 return
             if hasattr(self.mw, "current_mol"):
                 self.mw.current_mol = final_mol
@@ -863,6 +899,14 @@ class QEResultAnalyzerDialog(QDialog):
                 e,
                 exc_info=True,
             )
+
+    def clear_structure_3d(self):
+        """Remove the molecule and the cell box from the main 3D view."""
+        if hasattr(self.mw, "current_mol"):
+            self.mw.current_mol = None
+        # MoleditPy's draw_molecule_3d(None) clears the scene and the molecule.
+        self.context.draw_molecule_3d(None)
+        draw_cell_box(self.context, None, self.mw)
 
     def show_scf_trace(self):
         """Open the SCF Trace window."""
@@ -919,6 +963,8 @@ class QEResultAnalyzerDialog(QDialog):
                 context=self.context,
                 isolated=bool(self.parser.data.get("isolated_molecule")),
                 attach_cell=self.attach_cell,
+                # Closing it puts the final structure back, not the slider's step.
+                restore_structure=self.load_structure_3d,
             )
 
         self._show("traj_dlg", factory, "Optimization / MD")

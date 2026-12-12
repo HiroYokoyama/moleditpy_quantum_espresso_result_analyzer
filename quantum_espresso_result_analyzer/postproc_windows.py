@@ -823,13 +823,20 @@ class PhononDialog(PlotDialog):
             ax.grid(True, axis="y", linestyle="--", alpha=0.4)
         if ax_dos is not None and self.phdos:
             fs = [conv(v) for v in self.phdos["frequencies"]]
-            dos = self.phdos["dos"]
+
+            # A density on the frequency axis: states per unit, integral 3 nat.
+            def conv_dos(values):
+                return [postproc.convert_phonon_dos(v, unit) for v in values]
+
+            dos_unit = f"states/{unit}"
+            dos = conv_dos(self.phdos["dos"])
             ax_dos.plot(dos, fs, color="#333333", linewidth=1.0, label="Total")
             ax_dos.fill_betweenx(fs, dos, color="#1f4e9c", alpha=0.15)
-            headers += [f"DOS frequency ({unit})", "Phonon DOS"]
+            headers += [f"DOS frequency ({unit})", f"Phonon DOS ({dos_unit})"]
             columns += [fs, dos]
             if self.chk_partial.isChecked():
-                for i, part in enumerate(self.phdos["partial"]):
+                for i, raw in enumerate(self.phdos["partial"]):
+                    part = conv_dos(raw)
                     ax_dos.plot(
                         part,
                         fs,
@@ -837,10 +844,10 @@ class PhononDialog(PlotDialog):
                         linewidth=1.0,
                         label=f"atom {i + 1}",
                     )
-                    headers.append(f"Phonon DOS atom {i + 1}")
+                    headers.append(f"Phonon DOS atom {i + 1} ({dos_unit})")
                     columns.append(part)
                 ax_dos.legend(loc="best", fontsize=8)
-            ax_dos.set_xlabel("DOS")
+            ax_dos.set_xlabel(f"DOS ({dos_unit.replace('cm-1', 'cm⁻¹')})")
             if ax is not None:
                 ax_dos.tick_params(labelleft=False)
             else:

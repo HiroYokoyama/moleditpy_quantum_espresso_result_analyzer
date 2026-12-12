@@ -22,11 +22,38 @@ _HOMO_LUMO = re.compile(
 )
 _OPT_FINAL = re.compile(rf"^\s*Final (energy|enthalpy)\s+=\s+({_NUM})\s+Ry")
 _BFGS_DONE = re.compile(r"bfgs converged in\s+(\d+) scf cycles and\s+(\d+) bfgs steps")
+_NSTEP = re.compile(r"^\s*nstep\s*=\s*\d+", re.MULTILINE)
+_FORCE_THRESH = re.compile(rf"^\s*force convergence thresh\.\s*=\s*({_NUM})")
+#: Header lines only a variable-cell run prints.
+_CELL_HEADER = (
+    "press convergence thresh",
+    "cell mass",
+    "Wentzcovitch",
+    "Parrinello-Rahman",
+)
 
 
 def _f(text):
     """A Fortran number, D exponent included."""
     return float(text.replace("D", "E").replace("d", "e"))
+
+
+def converged_energy_lines(lines):
+    """(line index, Ry) of each converged ionic-step total energy.
+
+    These are the ``!`` lines; with a hybrid functional pw.x also marks the
+    end of each outer EXX loop with ``!!``, and then only the ``!!`` lines
+    are converged ionic-step energies (the ``!`` ones are inner SCFs).
+    """
+    found = []
+    for i, line in enumerate(lines):
+        if line.startswith("!"):
+            match = _FINAL.match(line)
+            if match:
+                found.append((i, line.startswith("!!"), _f(match.group(1))))
+    if any(double for _, double, _ in found):
+        return [(i, e) for i, double, e in found if double]
+    return [(i, e) for i, _, e in found]
 
 
 class _ElectronicParsingMixin:
@@ -37,11 +64,13 @@ class _ElectronicParsingMixin:
         traces = []
         current = None
         last = None
+        closed = False  # the last iteration's "!" line has been read
         for line in self.lines:
             if "Self-consistent Calculation" in line:
                 current = {"step": f"SCF {len(traces) + 1}", "iterations": []}
                 traces.append(current)
                 last = None
+                closed = False
                 continue
             if current is None:
                 continue
@@ -49,12 +78,17 @@ class _ElectronicParsingMixin:
             if match:
                 last = {"iter": int(match.group(1)), "energy": None, "accuracy": None}
                 current["iterations"].append(last)
+                closed = False
                 continue
             match = _TOTAL.match(line) or _FINAL.match(line)
             if match and last is not None:
-                last["energy"] = _f(match.group(1))
-                if _FINAL.match(line):
-                    current["converged_energy"] = last["energy"]
+                # After its "!" line, later energies (the EXX refinement, the
+                # "!!" line) belong to no iteration of this SCF.
+                if not closed:
+                    last["energy"] = _f(match.group(1))
+                    if _FINAL.match(line):
+                        current["converged_energy"] = last["energy"]
+                        closed = True
                 continue
             match = _ACCURACY.match(line)
             if match and last is not None:
@@ -77,12 +111,9 @@ class _ElectronicParsingMixin:
 
     def parse_energies(self):
         """Final energy, the Fermi level or HOMO/LUMO, and the number of ionic steps."""
-        finals, fermi, homo, lumo = [], None, None, None
+        finals = [energy for _, energy in converged_energy_lines(self.lines)]
+        fermi, homo, lumo = None, None, None
         for line in self.lines:
-            match = _FINAL.match(line)
-            if match:
-                finals.append(_f(match.group(1)))
-                continue
             match = _FERMI.search(line)
             if match:
                 fermi = _f(match.group(1))
@@ -134,7 +165,30 @@ class _ElectronicParsingMixin:
             levels = ("the Fermi energ", "highest occupied")
             kind = "nscf" if any(level in tail for level in levels) else "bands"
         elif "Self-consistent Calculation" in text:
-            kind = "scf"
+            kind = self._kind_from_header() or "scf"
         else:
             kind = None
         self.data["calculation"] = kind
+
+    def _kind_from_header(self):
+        """relax, md or their vc- forms for a run still in its first SCF, else None.
+
+        pw.x prints nstep and the force threshold only for ionic runs (md
+        zeroes the thresholds); a variable cell adds the pressure threshold.
+        A finished run keeps "scf": its sections say what it did.
+        """
+        text = self.raw_content
+        if "JOB DONE." in text or not _NSTEP.search(text):
+            return None
+        thresh = None
+        for line in self.lines:
+            match = _FORCE_THRESH.match(line)
+            if match:
+                thresh = _f(match.group(1))
+                break
+        if thresh is None:
+            return None
+        cell = any(marker in text for marker in _CELL_HEADER)
+        if thresh > 0:
+            return "vc-relax" if cell else "relax"
+        return "vc-md" if cell else "md"

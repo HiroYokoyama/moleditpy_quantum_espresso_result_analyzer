@@ -41,15 +41,37 @@ _SPIN_STYLE = {
 }
 
 
-def path_distances(kpoints):
-    """Cumulative distance along the k points (units of 2pi/alat)."""
+def path_distances(kpoints, jumps=None):
+    """Cumulative distance along the k points (units of 2pi/alat).
+
+    A step across a jump of the path (*jumps* holds the index of the point
+    before it) adds nothing, so both ends of the jump share one x. A point
+    with a non-finite coordinate keeps the distance so far, and the next step
+    is measured from the last finite point.
+    """
+    jumps = jumps or ()
     out = []
     total = 0.0
+    last = None
     for i, k in enumerate(kpoints):
-        if i:
-            total += math.dist(k, kpoints[i - 1])
+        finite = len(k) == 3 and all(math.isfinite(v) for v in k)
+        if finite:
+            if last is not None and (i - 1) not in jumps:
+                total += math.dist(k, last)
+            last = k
         out.append(total)
     return out
+
+
+def split_at_jumps(xs, ys, jumps):
+    """[(xs, ys)] pieces of one line, cut where the path jumps (no line across)."""
+    pieces = []
+    start = 0
+    for i in sorted(j for j in (jumps or ()) if 0 <= j < len(xs) - 1):
+        pieces.append((xs[start : i + 1], ys[start : i + 1]))
+        start = i + 1
+    pieces.append((xs[start:], ys[start:]))
+    return [piece for piece in pieces if piece[0]]
 
 
 def reference_level(data):
@@ -61,10 +83,35 @@ def reference_level(data):
     return None, ""
 
 
-def band_series(bands, use_distance=True, shift=0.0):
-    """{channel: (xs, [band values per band index])} ready to draw."""
-    kpoints = bands["kpoints"]
-    xs = path_distances(kpoints) if use_distance else list(range(1, len(kpoints) + 1))
+def reference_levels(data):
+    """({channel: energy in eV}, name) of the level to put at zero per channel.
+
+    One level serves every channel; a spin-polarized metal run with a fixed
+    magnetization has a Fermi energy of its own for each spin, and each
+    channel is then measured from its own. ({}, "") when there is none.
+    """
+    level, name = reference_level(data)
+    if level is not None:
+        return {"none": level, "up": level, "down": level}, name
+    both = data.get("fermi_energies_ev") or []
+    if len(both) == 2 and all(v is not None and math.isfinite(v) for v in both):
+        return {"up": both[0], "down": both[1]}, "Fermi energy of each spin"
+    return {}, ""
+
+
+def band_series(bands, use_distance=True, shift=0.0, kpoints=None, jumps=None):
+    """{channel: (xs, [band values per band index])} ready to draw.
+
+    *shift* is one energy for every channel or {channel: energy}; *kpoints*
+    (default: the bands' own) and *jumps* set the path length.
+    """
+    if kpoints is None:
+        kpoints = bands["kpoints"]
+    xs = (
+        path_distances(kpoints, jumps)
+        if use_distance
+        else list(range(1, len(kpoints) + 1))
+    )
     series = {}
     for channel, per_k in bands["eigenvalues"].items():
         if not per_k:
@@ -74,7 +121,8 @@ def band_series(bands, use_distance=True, shift=0.0):
         n_bands = min(len(v) for v in per_k[:n_k]) if n_k else 0
         if not n_bands:
             continue
-        lines = [[per_k[k][b] - shift for k in range(n_k)] for b in range(n_bands)]
+        offset = shift.get(channel, 0.0) if isinstance(shift, dict) else shift
+        lines = [[per_k[k][b] - offset for k in range(n_k)] for b in range(n_bands)]
         series[channel] = (xs[:n_k], lines)
     return series
 
@@ -88,11 +136,23 @@ class BandsDialog(QDialog):
         self.bands = data["bands"]
         self.ibrav = klabels.bravais_index(data)
         self.axes = klabels.axes_in_alat(data)
-        self.input_path, self.input_labels = self._find_input_labels(output_path)
+        self.kpoints, self.k_precision = klabels.path_kpoints(data)
+        self.input_path, self.input_labels, input_jumps = self._find_input_labels(
+            output_path
+        )
         self.setWindowTitle("Bands")
         self.resize(760, 560)
         is_path = data.get("calculation") == "bands"
-        self.reference, self.reference_name = reference_level(data)
+        self.references, self.reference_name = reference_levels(data)
+        self.reference = next(iter(self.references.values()), None)
+        if is_path and input_jumps is None:
+            # No input to say where the path jumps: two adjacent corners with
+            # a long step between them.
+            input_jumps = klabels.detect_jumps(
+                self.kpoints,
+                klabels.path_vertices(self.kpoints, precision=self.k_precision),
+            )
+        self.jumps = input_jumps or set()
 
         layout = QVBoxLayout(self)
         controls = QHBoxLayout()
@@ -132,7 +192,7 @@ class BandsDialog(QDialog):
         self.combo_labels.addItem("None", "none")
         self.combo_labels.setToolTip(
             "Names: from the input file's K_POINTS comments, else the standard "
-            "names of cubic lattices (ibrav 1-3), else the coordinates"
+            "names of cubic lattices (ibrav 1, 2, 3, -3), else the coordinates"
         )
         self.combo_labels.setCurrentIndex(0 if is_path else 2)
         self.combo_labels.currentIndexChanged.connect(self.update_plot)
@@ -171,26 +231,41 @@ class BandsDialog(QDialog):
         self.update_plot()
 
     def _find_input_labels(self, output_path):
-        """(input path, {k index: label}) from the first labelled input beside it."""
+        """(input path, {k index: label}, jumps) from the input beside the output.
+
+        The path is the first labelled input's; jumps come from the first input
+        whose path matches the k points, or are None when there is none.
+        """
         n_k = len(self.bands.get("kpoints") or [])
         named = self.data.get("input_file")
+        jumps = None
         for candidate in klabels.input_candidates(output_path, named):
             if os.path.isfile(candidate):
-                labels = klabels.read_input_labels(candidate, n_k)
-                if labels:
-                    return candidate, labels
-        return None, {}
+                path = klabels.read_input_path(candidate, n_k)
+                if not path:
+                    continue
+                if jumps is None:
+                    jumps = path["jumps"]
+                if path["labels"]:
+                    return candidate, path["labels"], path["jumps"]
+        return None, {}, jumps
 
     def k_ticks(self, xs):
         """[(x, label)] for the path corners under the current options."""
-        kpoints = self.bands.get("kpoints") or []
+        kpoints = self.kpoints
         n = min(len(xs), len(kpoints))
         if not n:
             return []
-        vertices = klabels.path_vertices(kpoints[:n])
+        vertices = klabels.path_vertices(kpoints[:n], precision=self.k_precision)
+        # Both ends of a jump are corners, even where the path keeps its line.
+        vertices = sorted(
+            set(vertices)
+            | {i for i in self.jumps if i + 1 < n}
+            | {i + 1 for i in self.jumps if i + 1 < n}
+        )
         mode = self.combo_labels.currentData()
         if mode == "none":
-            return [(xs[i], "") for i in vertices]
+            return klabels.merged_ticks(xs, {i: "" for i in vertices})
         labels = klabels.vertex_labels(
             kpoints,
             vertices,
@@ -202,37 +277,41 @@ class BandsDialog(QDialog):
         return klabels.merged_ticks(xs, labels)
 
     def _shift(self):
-        if self.reference is not None and self.chk_shift.isChecked():
-            return self.reference
-        return 0.0
+        """{channel: energy} to subtract, empty when unshifted."""
+        if self.references and self.chk_shift.isChecked():
+            return dict(self.references)
+        return {}
 
     def update_plot(self, *_args):
         """Redraw every band, spin channels in their own colour."""
         use_distance = bool(self.combo_x.currentData())
         shift = self._shift()
         self.ax.clear()
-        for channel, (xs, lines) in band_series(
-            self.bands, use_distance, shift
-        ).items():
+        series = band_series(self.bands, use_distance, shift, self.kpoints, self.jumps)
+        # Lines stop at a jump of the path; the k-point index axis has no path.
+        jumps = self.jumps if use_distance else ()
+        for channel, (xs, lines) in series.items():
             colour, style = _SPIN_STYLE.get(channel, _SPIN_STYLE["none"])
             for n, ys in enumerate(lines):
                 label = None
                 if n == 0 and channel in ("up", "down"):
                     label = f"spin {channel}"
-                self.ax.plot(
-                    xs,
-                    ys,
-                    color=colour,
-                    linestyle=style,
-                    # One dot per computed k point: the path between them is
-                    # only a straight line drawn by the plot.
-                    marker="o",
-                    markersize=3,
-                    linewidth=1.2,
-                    label=label,
-                )
+                for piece_xs, piece_ys in split_at_jumps(xs, ys, jumps):
+                    self.ax.plot(
+                        piece_xs,
+                        piece_ys,
+                        color=colour,
+                        linestyle=style,
+                        # One dot per computed k point: the path between them
+                        # is only a straight line drawn by the plot.
+                        marker="o",
+                        markersize=3,
+                        linewidth=1.2,
+                        label=label,
+                    )
+                    label = None
         xs_all = None
-        for xs, _lines in band_series(self.bands, use_distance, shift).values():
+        for xs, _lines in series.values():
             xs_all = xs
             break
         if xs_all and self.chk_corners.isEnabled():
@@ -243,11 +322,10 @@ class BandsDialog(QDialog):
             if any(label for _x, label in ticks):
                 self.ax.set_xticks([x for x, _label in ticks])
                 self.ax.set_xticklabels([label for _x, label in ticks])
-            if ticks:
-                self.ax.set_xlim(xs_all[0], xs_all[-1])
-        if self.reference is not None:
-            level = self.reference - shift
-            self.ax.axhline(level, color="#888888", linestyle=":", linewidth=1)
+            low, high = xs_all[0], xs_all[-1]
+            if ticks and math.isfinite(low) and math.isfinite(high) and high > low:
+                self.ax.set_xlim(low, high)
+        self._draw_reference_lines(shift)
         if "up" in self.bands["eigenvalues"]:
             self.ax.legend(loc="best", fontsize=9)
         self.ax.set_xlabel("Path length (2π/alat)" if use_distance else "k-point index")
@@ -258,6 +336,26 @@ class BandsDialog(QDialog):
         self.ax.grid(True, linestyle="--", alpha=0.4)
         self.figure.tight_layout()
         self.canvas.draw()
+
+    def _draw_reference_lines(self, shift):
+        """The reference level(s): one line, or one per spin in its colour."""
+        levels = {
+            channel: self.references[channel] - shift.get(channel, 0.0)
+            for channel in self.bands["eigenvalues"]
+            if channel in self.references
+        } or {
+            channel: level - shift.get(channel, 0.0)
+            for channel, level in self.references.items()
+        }
+        drawn = []
+        for channel, level in levels.items():
+            if any(abs(level - other) < 1e-9 for other in drawn):
+                continue
+            drawn.append(level)
+            colour = "#888888"
+            if len(set(levels.values())) > 1:
+                colour = _SPIN_STYLE.get(channel, _SPIN_STYLE["none"])[0]
+            self.ax.axhline(level, color=colour, linestyle=":", linewidth=1)
 
     def export_csv(self):
         """Write one row per k point and channel, one column per band (eV, unshifted)."""
@@ -270,8 +368,8 @@ class BandsDialog(QDialog):
         )
         if not path:
             return
-        kpoints = self.bands["kpoints"]
-        distances = path_distances(kpoints)
+        kpoints = self.kpoints
+        distances = path_distances(kpoints, self.jumps)
         try:
             with open(path, "w", newline="", encoding="utf-8") as f:
                 writer = csv.writer(f)

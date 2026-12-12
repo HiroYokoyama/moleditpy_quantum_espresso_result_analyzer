@@ -72,6 +72,9 @@ class TestStatusAndSummary(unittest.TestCase):
         self.assertEqual(G.status_kind("Terminated normally"), "ok")
         self.assertEqual(G.status_kind("SCF not converged"), "warn")
         self.assertEqual(G.status_kind("Running"), "warn")
+        self.assertEqual(
+            G.status_kind("Terminated (geometry not converged)"), "warn"
+        )
         self.assertEqual(G.status_kind("No file loaded"), "idle")
         self.assertEqual(G.status_kind("Error termination (readpp: x)"), "error")
 
