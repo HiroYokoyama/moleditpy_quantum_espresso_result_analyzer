@@ -35,6 +35,11 @@ def property_rows(data):
     if data.get("optimized_energy_ry") is not None:
         label = f"Final {data.get('optimized_quantity') or 'energy'}"
         rows.append([label, f"{data['optimized_energy_ry']:.10f} Ry"])
+    bfgs = data.get("bfgs")
+    if bfgs:
+        rows.append(
+            ["BFGS steps", f"{bfgs['steps']} ({bfgs['scf_cycles']} SCF cycles)"]
+        )
     fermi = data.get("fermi_energy_ev")
     if fermi is not None:
         rows.append(["Fermi energy", f"{fermi:.4f} eV"])

@@ -4,6 +4,16 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## Unreleased
+
+### Changed
+
+- The main window's file panel shows the same lines as the ORCA Result
+  Analyzer: the file, its folder, the status, when it changed and the
+  Quantum ESPRESSO version. The calculation type, energies and Fermi level
+  it also listed are in Properties, which now gives the number of BFGS
+  steps too.
+
 ## 0.3.2 — 2026-12-12
 
 Fixes found with real pw.x 7.4.1 outputs of damped dynamics, variable-cell
