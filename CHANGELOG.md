@@ -4,6 +4,36 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## Unreleased
+
+Checked against real QE 7.4.1 outputs of cases the samples did not cover
+(hybrid functional, unconverged SCF in relax and MD, noncollinear with and
+without spin-orbit, noncollinear and k-resolved PDOS), and against the QE
+6.x output format.
+
+### Wrong results
+
+- **SCF stopped at electron_maxstep with `scf_must_converge = .false.`**:
+  pw.x 7.x prints "convergence has been achieved" anyway, and the run was
+  shown as "Terminated normally". The final estimated accuracy is now
+  compared with conv_thr (and every "new conv_thr" of a relax); the status
+  reads "Terminated (SCF not converged)" and the Properties list the cycles.
+  Affected all earlier versions.
+- **Projected DOS of a noncollinear run without spin-orbit**: each
+  projection used only the first spinor component (`ldosup`), so the atom
+  and orbital curves were too small (by about a third at the Fe d peak). They
+  are now `ldosup + ldosdw` and add up to the total. Affected all earlier
+  versions.
+
+### Added
+
+- Per-site charges and moments of noncollinear runs (QE 6.x and 7.x
+  formats), with the moment vector and its length; the total magnetization
+  of a noncollinear run shows its vector, and the SCF window plots its
+  length per iteration.
+- A note on the moments of relax and MD runs from pw.x before 6.6, which
+  integrated them around the starting positions (fixed in QE 6.6).
+
 ## 0.2.0 — 2026-12-12
 
 Fixes from a full review of the pw.x parser, the analysis windows, the

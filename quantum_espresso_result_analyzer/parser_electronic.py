@@ -1,5 +1,6 @@
 """Electronic parsing: SCF iterations, total energies and the Fermi level or HOMO/LUMO."""
 
+import math
 import re
 
 from .constants import RY_TO_EV
@@ -11,6 +12,10 @@ _FINAL = re.compile(rf"^!+\s+total energy\s+=\s+({_NUM})\s+Ry")
 _ACCURACY = re.compile(rf"^\s*estimated scf accuracy\s+<\s+({_NUM})\s+Ry")
 _MAGNET = re.compile(
     rf"^\s*(total|absolute) magnetization\s+=\s+({_NUM})\s+Bohr mag/cell"
+)
+#: Noncollinear runs print the total magnetization as a vector.
+_MAGNET_VECTOR = re.compile(
+    rf"^\s*total magnetization\s+=\s+({_NUM})\s+({_NUM})\s+({_NUM})\s+Bohr mag/cell"
 )
 _FERMI = re.compile(rf"the Fermi energy is\s+({_NUM})\s+ev")
 _FERMI_SPIN = re.compile(
@@ -102,6 +107,13 @@ class _ElectronicParsingMixin:
                     else "abs_magnetization"
                 )
                 last[key] = _f(match.group(2))
+                continue
+            match = _MAGNET_VECTOR.match(line)
+            if match and last is not None:
+                # The vector's length, as the final total magnetization.
+                last["magnetization"] = math.sqrt(
+                    sum(_f(match.group(k)) ** 2 for k in (1, 2, 3))
+                )
         for trace in traces:
             # The last iteration's energy is printed only once, as the "!" line.
             trace["iterations"] = [

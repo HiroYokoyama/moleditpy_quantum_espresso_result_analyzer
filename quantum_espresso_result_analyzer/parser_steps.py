@@ -50,6 +50,15 @@ _SITE_MOMENT = re.compile(
 _SITE_MOMENT_6 = re.compile(
     rf"atom:\s*(\d+)\s+charge:\s*({_NUM})\s+magn:\s*({_NUM})"
 )
+#: The noncollinear report, one block per atom (all QE versions):
+#: "atom number    1 relative position :", "charge :  6.462694  (integrated ..)",
+#: "magnetization :   1.220917    0.704860    1.409836".
+_NC_ATOM = re.compile(r"^\s*atom number\s+(\d+)\s+relative position")
+_NC_CHARGE = re.compile(rf"^\s*charge :\s+({_NUM})")
+_NC_MAGN = re.compile(rf"^\s*magnetization :\s+({_NUM})\s+({_NUM})\s+({_NUM})\s*$")
+#: Ionic runs in which pw.x before 6.6 integrated the moments around the
+#: starting positions instead of the current ones (fixed in QE 6.6).
+_MOVING_KINDS = ("relax", "md", "vc-relax", "vc-md")
 #: The plane-wave count is i6, printed as asterisks when it overflows.
 _KPOINT = re.compile(r"^\s*k =\s*(.*?)\s*\(\s*[\d*]+ PWs\)\s+bands \(ev\):")
 #: Eigenvalues are printed 8f9.4: neighbours can touch ("-10.1234-9.8765"), and a
@@ -390,6 +399,24 @@ class _StepsParsingMixin:
                 return _TERMS_HEADER in self.lines[j]
         return False
 
+    def _stale_moments_warning(self, moments):
+        """A note when pw.x before 6.6 printed the moments of a moving run.
+
+        Up to QE 6.5 pw.x set up the integration spheres once, around the
+        starting positions, so in relax and MD runs the per-site charges and
+        moments do not follow the atoms (fixed in QE 6.6).
+        """
+        if not moments or self.data.get("calculation") not in _MOVING_KINDS:
+            return None
+        match = re.match(r"(\d+)\.(\d+)", self.data.get("version") or "")
+        if not match or (int(match.group(1)), int(match.group(2))) >= (6, 6):
+            return None
+        return (
+            f"pw.x {self.data['version']} computed these moments on spheres "
+            "around the starting positions, not the current ones "
+            "(fixed in QE 6.6)"
+        )
+
     def parse_settings(self):
         """The run summary pw.x prints at the start, magnetization and timing."""
         settings = []
@@ -416,10 +443,14 @@ class _StepsParsingMixin:
         self.data["settings"] = settings
         magnet = {}
         moments = []
+        vector = None
+        nc_site = None
         for line in self.lines:
             match = _MAGNET.match(line)
             if match:
                 magnet[match.group(1)] = _f(match.group(2))
+                if match.group(1) == "total":
+                    vector = None
                 continue
             match = _MAGNET_VECTOR.match(line)
             if match:
@@ -440,9 +471,33 @@ class _StepsParsingMixin:
                         "magnetization": _f(match.group(3)),
                     }
                 )
+                continue
+            match = _NC_ATOM.match(line)
+            if match:
+                index = int(match.group(1)) - 1
+                if index == 0 or (moments and index <= moments[-1]["atom_idx"]):
+                    moments = []  # a new report starts
+                nc_site = {"atom_idx": index, "charge": None}
+                continue
+            if nc_site is None:
+                continue
+            match = _NC_CHARGE.match(line)
+            if match:
+                nc_site["charge"] = _f(match.group(1))
+                continue
+            match = _NC_MAGN.match(line)
+            if match:
+                m = [_f(match.group(k)) for k in (1, 2, 3)]
+                nc_site["vector"] = m
+                nc_site["magnetization"] = math.sqrt(sum(v * v for v in m))
+                if nc_site["charge"] is not None:
+                    moments.append(nc_site)
+                nc_site = None
         self.data["total_magnetization"] = magnet.get("total")
+        self.data["total_magnetization_vector"] = vector
         self.data["absolute_magnetization"] = magnet.get("absolute")
         self.data["site_moments"] = moments
+        self.data["site_moments_warning"] = self._stale_moments_warning(moments)
         self.data["wall_time"] = None
         for line in self.lines:
             match = _WALL.match(line)

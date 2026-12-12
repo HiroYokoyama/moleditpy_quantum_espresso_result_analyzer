@@ -302,7 +302,7 @@ def read_pdos(path):
         if not match:
             continue
         atom, element, wfc, l_name, j = match.groups()
-        _hdr, arows = read_columns(atm)
+        ahdr, arows = read_columns(atm)
         if len(arows) != len(rows):
             continue
         entry = {
@@ -314,6 +314,12 @@ def read_pdos(path):
         }
         if spin:
             entry["up"], entry["down"] = _column(arows, 1), _column(arows, 2)
+        elif "ldosup(e)" in _header_tokens(ahdr):
+            # Noncollinear without spin-orbit: the local DOS comes as its two
+            # spinor components, and the projection is their sum.
+            entry["none"] = [
+                a + b for a, b in zip(_column(arows, 1), _column(arows, 2))
+            ]
         else:
             entry["none"] = _column(arows, 1)
         out["projections"].append(entry)

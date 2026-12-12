@@ -21,6 +21,26 @@ _BANNER = "Program PWSCF v."
 #: A relax that stopped without converging the geometry.
 _GEOMETRY_FAILED = ("The maximum number of steps has been reached.", "bfgs failed")
 _ERROR_ROUTINE = re.compile(r"Error in routine\s+(\S+)\s*\((-?\d+)\):")
+_NUM_TEXT = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
+#: conv_thr as pw.x prints it at the start, and as a relax tightens it.
+_SCF_THRESHOLD = re.compile(
+    rf"^\s*(?:scf convergence threshold|new conv_thr)\s*=\s*({_NUM_TEXT})"
+)
+_SCF_ACCURACY = re.compile(rf"^\s*estimated scf accuracy\s+<\s+({_NUM_TEXT})\s+Ry")
+
+
+def _printed_bounds(text):
+    """(low, high): the range a number printed with *text*'s digits stands for.
+
+    pw.x rounds what it prints ("1.0E-08", "0.00000010"), so a comparison
+    of two printed values only says something when their ranges do not touch.
+    """
+    match = re.match(r"[-+]?\d*\.?(\d*)(?:[EeDd]([-+]?\d+))?$", text)
+    value = float(text.replace("D", "E").replace("d", "e"))
+    if not match:
+        return value, value
+    half = 0.5 * 10.0 ** (int(match.group(2) or 0) - len(match.group(1)))
+    return value - half, value + half
 
 
 class ParseCancelled(Exception):
@@ -43,6 +63,7 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
             "version": None,
             "input_file": None,  # as pw.x names it, e.g. "si.in"
             "termination_status": "Running",
+            "unconverged_scf": [],  # 1-based SCF cycles that ended above conv_thr
             "error": None,  # {"routine", "code", "message"} when pw.x stopped on one
             "calculation": None,
             "atoms": [],
@@ -71,9 +92,11 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
             "stress_kbar": None,
             "energy_components": [],
             "settings": [],
-            "total_magnetization": None,
+            "total_magnetization": None,  # noncollinear: the vector's length
+            "total_magnetization_vector": None,  # [mx, my, mz], noncollinear
             "absolute_magnetization": None,
-            "site_moments": [],
+            "site_moments": [],  # noncollinear sites add "vector"; magnetization = |m|
+            "site_moments_warning": None,  # why the moments can be stale
             "wall_time": None,
             "bands": None,
             "kpoint_list": [],  # [{"k": [kx, ky, kz] (2pi/alat), "weight"}]
@@ -147,7 +170,15 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
         elif self._last_scf_unconverged():
             self.data["termination_status"] = "SCF not converged"
         elif any(line.strip() == "JOB DONE." for line in self.lines[-50:]):
-            if self._geometry_unconverged():
+            missed, count = self._scf_missed_threshold()
+            self.data["unconverged_scf"] = missed
+            if missed and missed[-1] == count:
+                self.data["termination_status"] = "Terminated (SCF not converged)"
+            elif missed:
+                self.data["termination_status"] = (
+                    f"Terminated (SCF not converged in {len(missed)} of {count} steps)"
+                )
+            elif self._geometry_unconverged():
                 self.data["termination_status"] = "Terminated (geometry not converged)"
             else:
                 self.data["termination_status"] = "Terminated normally"
@@ -165,6 +196,39 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
             elif "convergence has been achieved" in line or line.startswith("!"):
                 converged = i
         return not_converged > converged
+
+    def _scf_missed_threshold(self):
+        """(missed, count): the 1-based SCF cycles that ended above conv_thr.
+
+        With scf_must_converge = .false. pw.x stops an SCF at electron_maxstep
+        and still prints "convergence has been achieved" (QE 7.x), so the
+        only sign is the final estimated accuracy, which pw.x compares with
+        conv_thr. Hybrid-functional runs tune the inner threshold themselves
+        and report their own outcome, so they are left out.
+        """
+        if "EXX-fraction" in self.raw_content:
+            return [], 0
+        missed = []
+        threshold = None
+        count = 0
+        for i, line in enumerate(self.lines):
+            match = _SCF_THRESHOLD.match(line)
+            if match:
+                threshold = match.group(1)
+                continue
+            if not line.startswith("!") or line.startswith("!!"):
+                continue
+            count += 1
+            if threshold is None:
+                continue
+            for after in self.lines[i + 1 : i + 6]:
+                match = _SCF_ACCURACY.match(after)
+                if match:
+                    low = _printed_bounds(match.group(1))[0]
+                    if low >= _printed_bounds(threshold)[1]:
+                        missed.append(count)
+                    break
+        return missed, count
 
     def _geometry_unconverged(self):
         """Whether a relax stopped at nstep or on a BFGS failure, unconverged."""

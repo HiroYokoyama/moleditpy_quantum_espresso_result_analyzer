@@ -56,9 +56,11 @@ def property_rows(data):
             ]
         )
     if data.get("total_magnetization") is not None:
-        rows.append(
-            ["Total magnetization", f"{data['total_magnetization']:.2f} Bohr mag/cell"]
-        )
+        text = f"{data['total_magnetization']:.2f} Bohr mag/cell"
+        vector = data.get("total_magnetization_vector")
+        if vector:
+            text += " (length of " + " ".join(f"{v:.2f}" for v in vector) + ")"
+        rows.append(["Total magnetization", text])
     if data.get("absolute_magnetization") is not None:
         rows.append(
             [
@@ -70,10 +72,26 @@ def property_rows(data):
     for site in data.get("site_moments") or []:
         idx = site["atom_idx"]
         name = f"{atoms[idx]}{idx + 1}" if idx < len(atoms) else f"atom {idx + 1}"
+        if site.get("vector"):
+            moment = (
+                f"|m| {site['magnetization']:.4f} ("
+                + ", ".join(f"{v:.4f}" for v in site["vector"])
+                + ")"
+            )
+        else:
+            moment = f"{site['magnetization']:.4f}"
+        rows.append([f"Moment of {name}", f"{moment} (charge {site['charge']:.4f})"])
+    if data.get("site_moments") and data.get("site_moments_warning"):
+        rows.append(["Moments note", data["site_moments_warning"]])
+    missed = data.get("unconverged_scf") or []
+    if missed:
+        word = "cycles" if len(missed) > 1 else "cycle"
+        cycles = ", ".join(str(n) for n in missed)
         rows.append(
             [
-                f"Moment of {name}",
-                f"{site['magnetization']:.4f} (charge {site['charge']:.4f})",
+                "SCF above conv_thr",
+                f"{word} {cycles}: stopped at electron_maxstep "
+                "(scf_must_converge = .false.)",
             ]
         )
     if data.get("wall_time"):

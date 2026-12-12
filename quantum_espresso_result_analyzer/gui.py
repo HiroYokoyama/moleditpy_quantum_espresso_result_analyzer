@@ -97,7 +97,12 @@ def status_kind(status):
     if status.startswith("Terminated normally"):
         return "ok"
     if status.startswith(
-        ("Running", "SCF not converged", "Terminated (geometry not converged)")
+        (
+            "Running",
+            "SCF not converged",
+            "Terminated (geometry not converged)",
+            "Terminated (SCF not converged",
+        )
     ):
         return "warn"
     if status.startswith("No file loaded"):
