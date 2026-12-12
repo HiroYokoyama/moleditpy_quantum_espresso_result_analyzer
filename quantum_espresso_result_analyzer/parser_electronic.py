@@ -29,6 +29,17 @@ _OPT_FINAL = re.compile(rf"^\s*Final (energy|enthalpy)\s+=\s+({_NUM})\s+Ry")
 _BFGS_DONE = re.compile(r"bfgs converged in\s+(\d+) scf cycles and\s+(\d+) bfgs steps")
 _NSTEP = re.compile(r"^\s*nstep\s*=\s*\d+", re.MULTILINE)
 _FORCE_THRESH = re.compile(rf"^\s*force convergence thresh\.\s*=\s*({_NUM})")
+#: The sections of MD (Verlet, thermostats) and of over-damped Langevin MD.
+_MD_SECTIONS = ("Molecular Dynamics Calculation", "Langevin Dynamics Calculation")
+#: The sections of BFGS and of damped dynamics, and the block both end with.
+_RELAX_SECTIONS = (
+    "Geometry Optimization",
+    "Damped Dynamics Calculation",
+    "Begin final coordinates",
+)
+#: The step line of vcsmd (variable-cell MD and damped cell dynamics):
+#: "Entering Dynamics;  it =     1   time =  0.00000 pico-seconds".
+_VCSMD_STEP = "Entering Dynamics;"
 #: Header lines only a variable-cell run prints.
 _CELL_HEADER = (
     "press convergence thresh",
@@ -58,6 +69,11 @@ def converged_energy_lines(lines):
                 found.append((i, line.startswith("!!"), _f(match.group(1))))
     if any(double for _, double, _ in found):
         return [(i, e) for i, double, e in found if double]
+    if found and any("EXX-fraction" in line for line in lines):
+        # A hybrid run still in its first outer EXX loop: its "!" lines are
+        # inner SCFs of one step, and the latest is the best estimate yet.
+        i, _, e = found[-1]
+        return [(i, e)]
     return [(i, e) for i, _, e in found]
 
 
@@ -169,22 +185,59 @@ class _ElectronicParsingMixin:
     def parse_calculation(self):
         """The calculation type, from the sections pw.x printed."""
         text = self.raw_content
-        cell_moves = "new unit-cell volume" in text
-        if "Molecular Dynamics Calculation" in text:
-            kind = "vc-md" if cell_moves else "md"
-        elif "Geometry Optimization" in text or "Begin final coordinates" in text:
-            kind = "vc-relax" if cell_moves else "relax"
-        elif "Band Structure Calculation" in text:
+        kind = self._ionic_kind()
+        if kind is None and "Band Structure Calculation" in text:
             # Both print this section; only nscf goes on to report the Fermi
             # level or the highest occupied level after it.
             tail = text.split("End of band structure calculation")[-1]
             levels = ("the Fermi energ", "highest occupied")
             kind = "nscf" if any(level in tail for level in levels) else "bands"
-        elif "Self-consistent Calculation" in text:
+        elif kind is None and "Self-consistent Calculation" in text:
             kind = self._kind_from_header() or "scf"
-        else:
-            kind = None
         self.data["calculation"] = kind
+
+    def _ionic_kind(self):
+        """relax, md or their vc- forms, from the sections an ionic run prints.
+
+        Verlet, thermostat and Langevin MD print their own section; BFGS and
+        damped dynamics print theirs and end with "Begin final coordinates".
+        Variable-cell MD and damped cell dynamics (vcsmd) print only
+        "Entering Dynamics;", and the thresholds say which it is: MD zeroes
+        them. None for a run that is not ionic.
+        """
+        text = self.raw_content
+        if any(section in text for section in _MD_SECTIONS):
+            kind = "md"
+        elif any(section in text for section in _RELAX_SECTIONS):
+            kind = "relax"
+        elif _VCSMD_STEP in text:
+            kind = "relax" if self._force_threshold() else "md"
+        else:
+            return None
+        return f"vc-{kind}" if self._cell_moves() else kind
+
+    def _force_threshold(self):
+        """The force convergence threshold of the header, or None."""
+        for line in self.lines:
+            match = _FORCE_THRESH.match(line)
+            if match:
+                return _f(match.group(1))
+        return None
+
+    def _cell_moves(self):
+        """Whether the cell is a variable of the run.
+
+        The header says so; an older output without those lines shows it by
+        a "new unit-cell volume" outside the final block, where every
+        damped-dynamics run prints its (fixed) cell.
+        """
+        text = self.raw_content
+        if any(marker in text for marker in _CELL_HEADER):
+            return True
+        outside = re.sub(
+            r"Begin final coordinates.*?(?:End final coordinates|\Z)", "", text, flags=re.S
+        )
+        return "new unit-cell volume" in outside
 
     def _kind_from_header(self):
         """relax, md or their vc- forms for a run still in its first SCF, else None.
@@ -196,12 +249,7 @@ class _ElectronicParsingMixin:
         text = self.raw_content
         if "JOB DONE." in text or not _NSTEP.search(text):
             return None
-        thresh = None
-        for line in self.lines:
-            match = _FORCE_THRESH.match(line)
-            if match:
-                thresh = _f(match.group(1))
-                break
+        thresh = self._force_threshold()
         if thresh is None:
             return None
         cell = any(marker in text for marker in _CELL_HEADER)

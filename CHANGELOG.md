@@ -4,6 +4,36 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## Unreleased
+
+Fixes found with real pw.x 7.4.1 outputs of damped dynamics, variable-cell
+MD, thermostat and Langevin MD, and BFGS runs that fail or stop at nstep.
+
+### Wrong results
+
+- **Damped dynamics shown as vc-relax** (0.3.1 and earlier): with
+  `ion_dynamics = 'damp'` pw.x prints the cell in its final block even when
+  the cell is fixed, so the run read as vc-relax. A damped run stopped at
+  `nstep` read as an SCF run that ended normally, with the input structure
+  as its result. It now reads as relax, "not converged" when stopped, with
+  the last computed structure.
+- **Variable-cell MD read as SCF** (0.3.1 and earlier): `calculation =
+  'vc-md'` has no "Molecular Dynamics Calculation" header. Its steps were
+  typed as optimisation cycles with no MD step, time, temperature or
+  conserved energy, and the structure and cell shown were the one pw.x
+  prints after its last step but never computes. All of these now come
+  from the run.
+- **Cell volume after a vc-md run** (0.3.1): the settings table showed the
+  volume of that uncomputed cell; it now shows the last computed one.
+
+### Fixed
+
+- A hybrid-functional run that is still in its first outer loop showed each
+  inner SCF as a separate step; it now shows one.
+- A run killed while printing forces gave a step with fewer forces than
+  atoms; that step now has no forces.
+- A damped relax killed while printing its final block read as vc-relax.
+
 ## 0.3.1 — 2026-12-12
 
 Fixes from a review of the pw.x and post-processing readers against 0.3.0.
