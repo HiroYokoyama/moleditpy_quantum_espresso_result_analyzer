@@ -1,0 +1,24 @@
+&control
+  calculation = 'scf'
+  prefix = 'au_so'
+  outdir = './tmp_au_so'
+  pseudo_dir = '.'
+/
+&system
+  ibrav = 2, celldm(1) = 7.71, nat = 1, ntyp = 1
+  ecutwfc = 30.0
+  occupations = 'smearing', smearing = 'mv', degauss = 0.02
+  noncolin = .true.
+  lspinorb = .true.
+  starting_magnetization(1) = 0.5
+/
+&electrons
+  conv_thr = 1.0d-8
+  mixing_beta = 0.3
+/
+ATOMIC_SPECIES
+ Au 196.967 Au_ONCV_PBE_FR_.upf
+ATOMIC_POSITIONS alat
+ Au 0.00 0.00 0.00
+K_POINTS automatic
+ 6 6 6 1 1 1

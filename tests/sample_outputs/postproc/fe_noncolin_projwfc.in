@@ -1,0 +1,6 @@
+&projwfc
+  prefix = 'fe_nc'
+  outdir = './tmp_fe_nc'
+  filpdos = 'fe_nc'
+  DeltaE = 0.02
+/
