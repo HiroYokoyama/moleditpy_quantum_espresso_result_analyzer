@@ -105,7 +105,8 @@ class TestMolecularDynamics(unittest.TestCase):
 
     def test_temperature_time_and_conserved_energy(self):
         second = self.steps[1]
-        self.assertAlmostEqual(second["time_ps"], 0.0019)
+        # Computed one 20 a.u. (0.9676 fs) time step after the start.
+        self.assertAlmostEqual(second["time_ps"], 0.0009676)
         self.assertAlmostEqual(second["temperature_k"], 8.63741980)
         self.assertAlmostEqual(second["ekin_ry"], 0.00008206)
         self.assertAlmostEqual(second["constant_ry"], -15.68340969)

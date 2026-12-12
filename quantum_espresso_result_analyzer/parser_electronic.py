@@ -119,7 +119,11 @@ class _ElectronicParsingMixin:
             trace["iterations"] = [
                 d for d in trace["iterations"] if d["energy"] is not None
             ]
-        self.data["scf_traces"] = [t for t in traces if t["iterations"]]
+        kept = [t for t in traces if t["iterations"]]
+        for n, trace in enumerate(kept, start=1):
+            # Named after filtering, so the names run on without gaps.
+            trace["step"] = f"SCF {n}"
+        self.data["scf_traces"] = kept
 
     def parse_energies(self):
         """Final energy, the Fermi level or HOMO/LUMO, and the number of ionic steps."""
