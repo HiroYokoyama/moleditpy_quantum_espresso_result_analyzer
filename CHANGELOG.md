@@ -4,6 +4,41 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 0.3.1 — 2026-12-12
+
+Fixes from a review of the pw.x and post-processing readers against 0.3.0.
+
+### Wrong results
+
+- **More than 9999 atoms**: pw.x writes the atom number as four digits, so
+  from atom 10000 on the force rows read `atom ****` and were not read. The
+  force list stopped at 9999, and the RMS and largest force left the rest
+  out. The rows are now read, as are the starting positions and per-site
+  moments with the same overflow. Affected all earlier versions.
+- **Time of an MD step**: pw.x adds the time step before it prints
+  "Entering Dynamics", so each step was shown at the time of the next
+  geometry (the first step at 0.0010 ps instead of 0). Steps now start at 0,
+  and a run that continues an earlier one keeps its offset. Affected all
+  earlier versions.
+- **Band symmetry and phonon DOS paired by guess**: with no bands.x or
+  matdyn input beside the files, the first filband or DOS file in the folder
+  was taken, even when it came from another run. A file is now taken only
+  when it is the only candidate; otherwise the band symmetry window asks for
+  the bands.x input, and the phonon window shows no DOS. Affected all
+  earlier versions.
+- **Settings of a vc-relax**: the Properties showed the first value of each
+  summary line, so the unit-cell volume, k points and threshold were those
+  of the input cell. They now come from the last summary (the final SCF), or
+  from the last "new unit-cell volume" when the run stopped before it.
+  Affected all earlier versions.
+
+### Fixed
+
+- A converged relax no longer keeps its final geometry twice in the list of
+  structures (the frames shown were not affected).
+- Ionic steps and SCF cycles are numbered without gaps when an SCF has no
+  structure or no iterations.
+
 ## 0.3.0 — 2026-12-12
 
 Checked against real QE 7.4.1 outputs of cases the samples did not cover

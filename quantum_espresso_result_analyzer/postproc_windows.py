@@ -617,7 +617,11 @@ class BandSymmetryDialog(PlotDialog):
         super().__init__(parent, path, "Band symmetry (bands.x)")
         filband, stdout = postproc.bands_companion(path)
         if not filband:
-            raise ValueError("No bands.x filband file found beside this output")
+            raise ValueError(
+                "No bands.x filband file could be matched to this output. "
+                "Put the bands.x input (the .in file that names filband) "
+                "beside it."
+            )
         self.bands = postproc.read_plot_file(filband)
         rap_path = filband + ".rap"
         self.rap = postproc.read_rap(rap_path) if os.path.isfile(rap_path) else None
