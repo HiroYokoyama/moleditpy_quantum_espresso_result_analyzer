@@ -110,35 +110,6 @@ def status_kind(status):
     return "error"
 
 
-def summary_lines(data):
-    """Short lines describing the run for the file panel."""
-    lines = []
-    calculation = data.get("calculation")
-    if calculation:
-        lines.append(f"Calculation: {calculation}")
-    optimized = data.get("optimized_energy_ry")
-    if optimized is not None:
-        bfgs = data.get("bfgs") or {}
-        steps = f" after {bfgs['steps']} BFGS steps" if bfgs else ""
-        lines.append(
-            f"Final {data.get('optimized_quantity') or 'energy'}: "
-            f"{optimized:.8f} Ry{steps}"
-        )
-    energy = data.get("final_energy_ry")
-    if energy is not None:
-        label = "Last SCF energy" if optimized is not None else "Total energy"
-        lines.append(f"{label}: {energy:.8f} Ry")
-    fermi = data.get("fermi_energy_ev")
-    if fermi is not None:
-        lines.append(f"Fermi energy: {fermi:.4f} eV")
-    elif data.get("homo_ev") is not None:
-        gap = ""
-        if data.get("lumo_ev") is not None:
-            gap = f", LUMO {data['lumo_ev']:.4f} eV"
-        lines.append(f"HOMO {data['homo_ev']:.4f} eV{gap}")
-    return lines
-
-
 class ElidedLabel(QLabel):
     """Label that elides its text with an ellipsis to fit the current width."""
 
@@ -453,10 +424,6 @@ class QEResultAnalyzerDialog(QDialog):
         self.lbl_status.setWordWrap(True)
         info.addWidget(self.lbl_status)
 
-        self.lbl_summary = QLabel("")
-        self.lbl_summary.setStyleSheet("color: #333; " + _LABEL_CSS)
-        info.addWidget(self.lbl_summary)
-
         self.lbl_updated = QLabel("Updated: ---")
         self.lbl_updated.setStyleSheet("color: #555; " + _LABEL_CSS)
         info.addWidget(self.lbl_updated)
@@ -704,7 +671,11 @@ class QEResultAnalyzerDialog(QDialog):
             QMessageBox.critical(self, "Error", f"Failed to load file:\n{e}")
 
     def update_file_info_labels(self):
-        """Show the file, its status, a short summary and the program version."""
+        """Show the file, its status, when it changed and the program version.
+
+        The same four lines as the ORCA Result Analyzer; energies, the Fermi
+        level and the rest are in Properties.
+        """
         data = self.parser.data if self.parser else {}
         self.lbl_file_path.setText(os.path.basename(self.file_path))
         self.lbl_file_path.setToolTip(self.file_path)
@@ -734,7 +705,6 @@ class QEResultAnalyzerDialog(QDialog):
         self.lbl_status.setStyleSheet(
             f"color: {colour}; font-weight: bold; " + _LABEL_CSS
         )
-        self.lbl_summary.setText("\n".join(summary_lines(data)))
 
     def reload_file(self):
         """Re-parse the currently loaded file."""

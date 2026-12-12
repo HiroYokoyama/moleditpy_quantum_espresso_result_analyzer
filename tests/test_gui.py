@@ -19,6 +19,7 @@ from _parser_loader import load_standalone_parser
 
 G = gui_harness.load_isolated("gui")
 U = gui_harness.load_isolated("utils")
+PROPS = gui_harness.load_isolated("property_analysis")
 P = load_standalone_parser("qe_gui_parser")
 SAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sample_outputs")
 
@@ -78,26 +79,24 @@ class TestStatusAndSummary(unittest.TestCase):
         self.assertEqual(G.status_kind("No file loaded"), "idle")
         self.assertEqual(G.status_kind("Error termination (readpp: x)"), "error")
 
-    def test_metal_summary(self):
-        lines = G.summary_lines(parsed("au_scf.out").data)
-        self.assertEqual(
-            lines,
-            [
-                "Calculation: scf",
-                "Total energy: -66.84229297 Ry",
-                "Fermi energy: 15.6891 eV",
-            ],
-        )
+    def test_metal_values_are_in_properties(self):
+        # The file panel no longer lists energies; Properties has each one.
+        rows = dict(PROPS.property_rows(parsed("au_scf.out").data))
+        self.assertEqual(rows["Calculation"], "scf")
+        self.assertTrue(rows["Total energy"].startswith("-66.84229297 Ry"))
+        self.assertEqual(rows["Fermi energy"], "15.6891 eV")
 
-    def test_relax_summary_keeps_both_energies(self):
-        lines = G.summary_lines(parsed("si_vcrelax.out").data)
-        self.assertEqual(lines[0], "Calculation: vc-relax")
-        self.assertEqual(lines[1], "Final enthalpy: -15.88614157 Ry after 5 BFGS steps")
-        self.assertEqual(lines[2], "Last SCF energy: -15.88483295 Ry")
-        self.assertEqual(lines[3], "HOMO 6.1208 eV")
+    def test_relax_values_are_in_properties(self):
+        rows = dict(PROPS.property_rows(parsed("si_vcrelax.out").data))
+        self.assertEqual(rows["Calculation"], "vc-relax")
+        self.assertEqual(rows["Final enthalpy"], "-15.8861415732 Ry")
+        self.assertEqual(rows["BFGS steps"], "5 (6 SCF cycles)")
+        self.assertTrue(rows["Total energy"].startswith("-15.88483295 Ry"))
+        self.assertEqual(rows["Highest occupied level"], "6.1208 eV")
 
-    def test_error_summary_is_empty(self):
-        self.assertEqual(G.summary_lines(parsed("si_error.out").data), [])
+    def test_no_bfgs_row_without_bfgs(self):
+        rows = dict(PROPS.property_rows(parsed("au_scf.out").data))
+        self.assertNotIn("BFGS steps", rows)
 
 
 class TestWindow(_Case):
@@ -107,6 +106,21 @@ class TestWindow(_Case):
         self.assertIn("#28a745", dlg.lbl_status.styleSheet())
         self.assertEqual(dlg.lbl_version.text(), "Quantum ESPRESSO Version: 7.4.1")
         self.assertTrue(dlg.btn_scf.isEnabled())
+
+    def test_file_panel_has_the_orca_lines(self):
+        # File, folder, status, modification time and version, as in the
+        # ORCA Result Analyzer: no energy summary.
+        dlg = self.dialog("si_vcrelax.out")
+        self.assertNotIn("lbl_summary", vars(dlg))
+        self.assertFalse(hasattr(G, "summary_lines"))
+        self.assertEqual(dlg.lbl_file_path.text(), "si_vcrelax.out")
+        self.assertEqual(dlg.lbl_status.text(), "Status: Terminated normally")
+        self.assertTrue(dlg.lbl_updated.text().startswith("Updated: "))
+        self.assertEqual(dlg.lbl_version.text(), "Quantum ESPRESSO Version: 7.4.1")
+
+    def test_warnings_stay_on_the_file_panel(self):
+        dlg = self.dialog("si_scf_unconverged.out")
+        self.assertEqual(dlg.lbl_status.text(), "Status: SCF not converged")
 
     def test_empty_window(self):
         dlg = self.dialog()
