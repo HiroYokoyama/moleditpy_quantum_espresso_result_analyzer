@@ -19,7 +19,12 @@ _ERROR_BAR = "%%%%%%%%%%"
 #: The banner each pw.x run starts with; a file may hold several runs.
 _BANNER = "Program PWSCF v."
 #: A relax that stopped without converging the geometry.
-_GEOMETRY_FAILED = ("The maximum number of steps has been reached.", "bfgs failed")
+_GEOMETRY_FAILED = (
+    "The maximum number of steps has been reached.",
+    "bfgs failed",
+    "Maximum number of iterations reached",  # vcsmd (damped cell dynamics)
+)
+_GEOMETRY_DONE = ("bfgs converged", "Damped Dynamics: convergence achieved")
 _ERROR_ROUTINE = re.compile(r"Error in routine\s+(\S+)\s*\((-?\d+)\):")
 _NUM_TEXT = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
 #: conv_thr as pw.x prints it at the start, and as a relax tightens it.
@@ -232,11 +237,12 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
 
     def _geometry_unconverged(self):
         """Whether a relax stopped at nstep or on a BFGS failure, unconverged."""
-        if "bfgs converged" in self.raw_content:
+        text = self.raw_content
+        if any(done in text for done in _GEOMETRY_DONE):
             return False
-        if "Geometry Optimization" not in self.raw_content:
+        if self._ionic_kind() not in ("relax", "vc-relax"):
             return False  # md also stops at "The maximum number of steps"
-        return any(text in self.raw_content for text in _GEOMETRY_FAILED)
+        return any(failed in text for failed in _GEOMETRY_FAILED)
 
     def _error_block(self):
         """The routine, code and message of the last error pw.x printed, or None."""

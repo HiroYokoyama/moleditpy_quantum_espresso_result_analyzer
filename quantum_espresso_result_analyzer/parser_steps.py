@@ -38,6 +38,16 @@ _MD_TIME = re.compile(rf"^\s*time\s+=\s+({_NUM})\s+pico-seconds")
 _MD_DT = re.compile(rf"^\s*Time step\s+=\s+{_NUM}\s+a\.u\.,\s+({_NUM})\s+femto-seconds")
 #: The time pw.x prints is F8.4 picoseconds, so within half its last digit.
 _MD_TIME_ROUNDING_PS = 0.5e-4
+#: vcsmd (variable-cell MD, damped cell dynamics) prints the time of the
+#: step itself, and its conserved energy as "Etot":
+#: "Entering Dynamics;  it =     2   time =  0.00097 pico-seconds",
+#: "Ekin =     0.00011296 Ry    T =    4.0 K  Etot =      -15.84701088".
+_VCSMD_STEP = re.compile(
+    rf"Entering Dynamics;\s+it\s+=\s+(\d+)\s+time\s+=\s+({_NUM})\s+pico-seconds"
+)
+_VCSMD_ENERGY = re.compile(
+    rf"^\s*Ekin\s+=\s+({_NUM})\s+Ry\s+T\s+=\s+({_NUM})\s+K\s+Etot\s+=\s+({_NUM})"
+)
 _MD_EKIN = re.compile(rf"kinetic energy \(Ekin\)\s+=\s+({_NUM})\s+Ry")
 _MD_TEMP = re.compile(rf"^\s*temperature\s+=\s+({_NUM})\s+K")
 _MD_CONST = re.compile(rf"Ekin \+ Etot \(const\)\s+=\s+({_NUM})\s+Ry")
@@ -232,7 +242,7 @@ def _md_step_times(points, dt_ps):
     """
     if not dt_ps:
         return
-    timed = [p for p in points if "time_ps" in p]
+    timed = [p for p in points if "time_ps" in p and not p.get("time_is_step")]
     if not timed:
         return
     first = timed[0]
@@ -290,7 +300,10 @@ class _StepsParsingMixin:
                     elif forces or row.strip():
                         break
                     j += 1
-                current.setdefault("forces_ry", forces)
+                if j < n_lines:
+                    # A block that runs to the end of the text is still being
+                    # written: its forces would leave atoms out.
+                    current.setdefault("forces_ry", forces)
                 i = j
                 continue
             match = _STRESS.search(line)
@@ -328,6 +341,15 @@ class _StepsParsingMixin:
                 match = _MD_ITER.search(line)
                 if match:
                     current.setdefault("md_step", int(match.group(1)))
+                match = _VCSMD_STEP.search(line)
+                if match:
+                    current.setdefault("md_step", int(match.group(1)))
+                    current.setdefault("time_ps", _f(match.group(2)))
+                    current["time_is_step"] = True  # not one step ahead
+                match = _VCSMD_ENERGY.match(line)
+                if match:
+                    for key, k in (("ekin_ry", 1), ("temperature_k", 2), ("constant_ry", 3)):
+                        current.setdefault(key, _f(match.group(k)))
             i += 1
         structures = [
             s for s in self.data.get("structures") or [] if s.get("line") is not None
@@ -491,10 +513,22 @@ class _StepsParsingMixin:
             if match and "MPI processes" not in values:
                 values["MPI processes"] = match.group(1)
         if "Unit-cell volume" in values:
+            # A new cell counts once pw.x has computed it (its "!" energy) or
+            # printed it as the final structure; a run that stops at its step
+            # limit prints one more cell that it never computed.
+            pending = None
+            final_block = False
             for line in self.lines[volume_line + 1 :]:
                 match = _NEW_VOLUME.match(line)
                 if match:
-                    values["Unit-cell volume"] = f"{match.group(1)} (a.u.)^3"
+                    pending = f"{match.group(1)} (a.u.)^3"
+                elif "Begin final coordinates" in line:
+                    final_block = True
+                elif line.startswith("!"):
+                    final_block = False
+                if pending and (final_block or line.startswith("!")):
+                    values["Unit-cell volume"] = pending
+                    pending = None
         settings = [[label, value] for label, value in values.items()]
         self.data["settings"] = settings
         magnet = {}
