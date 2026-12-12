@@ -498,13 +498,20 @@ def bands_companion(path):
         else:
             match = re.search(r"filband\s*=\s*['\"]?([^'\"\s,]+)", _read(path))
             candidates = [os.path.join(directory, match.group(1))] if match else []
-            # A filband another bands.x input names belongs to that run.
+            # A filband another bands.x input names belongs to that run, and
+            # with no input to say which, only a filband that is the only one
+            # left can be this run's: of two, either could be.
             claimed = set(inputs.values())
-            candidates += [
+            unclaimed = [
                 p
                 for k, p in find_files(directory)
-                if k == "filband" and p != path and os.path.basename(p) not in claimed
+                if k == "filband"
+                and p != path
+                and os.path.basename(p) not in claimed
+                and _head(p).lstrip().startswith("&plot")
             ]
+            if len(unclaimed) == 1:
+                candidates += unclaimed
         filband = next(
             (
                 c
@@ -519,13 +526,20 @@ def bands_companion(path):
         out = os.path.splitext(inp)[0] + ".out"
         if filband == name and os.path.isfile(out) and _program(_head(out)) == "BANDS":
             return path, out
+    named, unnamed = [], []
     for kind, candidate in find_files(directory):
         if kind != "filband" or _program(_head(candidate)) != "BANDS":
             continue
         written = inputs.get(os.path.normpath(os.path.splitext(candidate)[0] + ".in"))
-        if written is None or written == name:
-            return path, candidate
-    return path, None
+        if written == name:
+            named.append(candidate)
+        elif written is None:
+            unnamed.append(candidate)
+    if named:
+        return path, named[0]
+    # An output whose input is missing is this filband's only when it is the
+    # only such output: of two, either could be.
+    return path, unnamed[0] if len(unnamed) == 1 else None
 
 
 # --------------------------------------------------------------------------
@@ -851,10 +865,14 @@ def phdos_beside(freq_path):
         candidate = os.path.join(directory, fldos)
         if os.path.isfile(candidate) and detect_kind(candidate) == "phdos":
             return candidate
-    for kind, path in find_files(directory):
-        if kind == "phdos" and os.path.basename(path) not in foreign:
-            return path
-    return None
+    # With no matdyn input to say which, only a DOS file that is the only
+    # one left can be this run's: of two, either could be.
+    left = [
+        path
+        for kind, path in find_files(directory)
+        if kind == "phdos" and os.path.basename(path) not in foreign
+    ]
+    return left[0] if len(left) == 1 else None
 
 
 # --------------------------------------------------------------------------

@@ -169,8 +169,8 @@ class TestSiliconVcRelax(unittest.TestCase):
             self.assertAlmostEqual(length(vector), 2.8 * math.sqrt(2), places=4)
 
     def test_every_structure_and_cell_change_is_kept(self):
-        # Input, five BFGS steps and the final block.
-        self.assertEqual(len(self.d["structures"]), 7)
+        # Input and five BFGS steps; the final block repeats the last one.
+        self.assertEqual(len(self.d["structures"]), 6)
         volumes = [
             abs(
                 s["lattice"][0][0]

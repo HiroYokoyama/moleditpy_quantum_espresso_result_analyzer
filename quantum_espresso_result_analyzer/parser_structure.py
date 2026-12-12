@@ -22,7 +22,7 @@ _ALAT = re.compile(rf"lattice parameter \(alat\)\s*=\s*({_NUMBER})\s*a\.u\.")
 _CELLDM1 = re.compile(rf"celldm\(1\)=\s*({_NUMBER})")
 _AXIS = re.compile(rf"a\(([123])\) = \(\s*({_NUMBER})\s*({_NUMBER})\s*({_NUMBER})\s*\)")
 _TAU = re.compile(
-    rf"^\s*\d+\s+(\S+)\s+tau\(\s*\d+\)\s*=\s*\(\s*({_NUMBER})\s*({_NUMBER})\s*({_NUMBER})"
+    rf"^\s*\d+\s+(\S+)\s+tau\(\s*(?:\d+|\*+)\)\s*=\s*\(\s*({_NUMBER})\s*({_NUMBER})\s*({_NUMBER})"
 )
 _SPECIES = re.compile(r"^\s*(\S+)\s+[\d.]+\s+[\d.]+\s+(\S+)")
 _CELL_BLOCK = re.compile(
@@ -148,6 +148,14 @@ class _StructureParsingMixin:
         steps.extend(self._later_structures(alat_bohr, lattice, species))
         self.data["structures"] = steps
         final = self._final_structure(alat_bohr, lattice, species)
+        if (
+            final is not None
+            and len(steps) >= 2
+            and steps[-1]["line"] == final["line"]
+            and _same_structure(steps[-1], steps[-2])
+        ):
+            # A converged relax repeats its last geometry as the final block.
+            steps.pop()
         if final is None and steps:
             final = steps[-1]
         if final is None:
@@ -255,6 +263,16 @@ class _StructureParsingMixin:
             atoms.append(element_of(match.group(1), species))
             coords.append(xyz)
         return atoms, coords
+
+
+def _same_structure(a, b, tolerance=1e-6):
+    """Whether two structures have the same atoms, positions and cell (Angstrom)."""
+    if a["atoms"] != b["atoms"] or len(a["lattice"]) != len(b["lattice"]):
+        return False
+    pairs = list(zip(a["coords"], b["coords"])) + list(zip(a["lattice"], b["lattice"]))
+    return all(
+        abs(u - v) <= tolerance for p, q in pairs for u, v in zip(p, q)
+    )
 
 
 def is_isolated(coords, lattice):

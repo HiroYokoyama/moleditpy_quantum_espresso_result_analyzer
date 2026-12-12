@@ -22,8 +22,10 @@ RY_TO_HARTREE = 0.5
 _NUM = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
 
 _BANG = re.compile(rf"^!+\s+total energy\s+=\s+({_NUM})\s+Ry")
+#: pw.x writes the atom as I4 and the type as I2: past 9999 atoms (or 99
+#: types) the field is asterisks, and the row still holds a force.
 _FORCE = re.compile(
-    rf"^\s*atom\s+(\d+)\s+type\s+\d+\s+force\s+=\s+({_NUM})\s+({_NUM})\s+({_NUM})"
+    rf"^\s*atom\s+(\d+|\*+)\s+type\s+(?:\d+|\*+)\s+force\s+=\s+({_NUM})\s+({_NUM})\s+({_NUM})"
 )
 _TOTAL_FORCE = re.compile(rf"Total force\s+=\s+({_NUM})")
 _STRESS = re.compile(rf"total\s+stress\s+\(Ry/bohr\*\*3\)\s+\(kbar\)\s+P=\s*({_NUM})")
@@ -32,6 +34,10 @@ _GRADIENT_ERROR = re.compile(rf"^\s*Gradient error\s+=\s+({_NUM})\s+Ry/Bohr")
 _CELL_ERROR = re.compile(rf"^\s*Cell gradient error\s+=\s+({_NUM})\s+kbar")
 _MD_ITER = re.compile(r"Entering Dynamics:\s+iteration\s+=\s+(\d+)")
 _MD_TIME = re.compile(rf"^\s*time\s+=\s+({_NUM})\s+pico-seconds")
+#: "Time step             =    20.00 a.u.,  0.9676 femto-seconds"
+_MD_DT = re.compile(rf"^\s*Time step\s+=\s+{_NUM}\s+a\.u\.,\s+({_NUM})\s+femto-seconds")
+#: The time pw.x prints is F8.4 picoseconds, so within half its last digit.
+_MD_TIME_ROUNDING_PS = 0.5e-4
 _MD_EKIN = re.compile(rf"kinetic energy \(Ekin\)\s+=\s+({_NUM})\s+Ry")
 _MD_TEMP = re.compile(rf"^\s*temperature\s+=\s+({_NUM})\s+K")
 _MD_CONST = re.compile(rf"Ekin \+ Etot \(const\)\s+=\s+({_NUM})\s+Ry")
@@ -44,16 +50,16 @@ _MAGNET_VECTOR = re.compile(
     rf"^\s*total magnetization\s+=\s+({_NUM})\s+({_NUM})\s+({_NUM})\s+Bohr mag/cell"
 )
 _SITE_MOMENT = re.compile(
-    rf"atom\s+(\d+)\s+\(R=\s*{_NUM}\)\s+charge=\s*({_NUM})\s+magn=\s*({_NUM})"
+    rf"atom\s+(\d+|\*+)\s+\(R=\s*{_NUM}\)\s+charge=\s*({_NUM})\s+magn=\s*({_NUM})"
 )
 #: The QE 6.x form: "atom:    1    charge:  6.4627    magn:  1.9942    constr: 0.0000".
 _SITE_MOMENT_6 = re.compile(
-    rf"atom:\s*(\d+)\s+charge:\s*({_NUM})\s+magn:\s*({_NUM})"
+    rf"atom:\s*(\d+|\*+)\s+charge:\s*({_NUM})\s+magn:\s*({_NUM})"
 )
 #: The noncollinear report, one block per atom (all QE versions):
 #: "atom number    1 relative position :", "charge :  6.462694  (integrated ..)",
 #: "magnetization :   1.220917    0.704860    1.409836".
-_NC_ATOM = re.compile(r"^\s*atom number\s+(\d+)\s+relative position")
+_NC_ATOM = re.compile(r"^\s*atom number\s+(\d+|\*+)\s+relative position")
 _NC_CHARGE = re.compile(rf"^\s*charge :\s+({_NUM})")
 _NC_MAGN = re.compile(rf"^\s*magnetization :\s+({_NUM})\s+({_NUM})\s+({_NUM})\s*$")
 #: Ionic runs in which pw.x before 6.6 integrated the moments around the
@@ -64,6 +70,8 @@ _KPOINT = re.compile(r"^\s*k =\s*(.*?)\s*\(\s*[\d*]+ PWs\)\s+bands \(ev\):")
 #: Eigenvalues are printed 8f9.4: neighbours can touch ("-10.1234-9.8765"), and a
 #: value too wide for its field is a run of asterisks, which must keep its place.
 _FLOAT = re.compile(r"\*{3,}|[-+]?\d*\.\d+(?:[EeDd][-+]?\d+)?")
+#: "new unit-cell volume =    259.46938 a.u.^3 (    38.44939 Ang^3 )"
+_NEW_VOLUME = re.compile(rf"^\s*new unit-cell volume\s+=\s+({_NUM})\s+a\.u\.\^3")
 _WALL = re.compile(r"^\s*PWSCF\s+:\s+(.*?)\s+CPU\s+(.*?)\s+WALL")
 _PROCS = re.compile(r"running on\s+(\d+) processors")
 _KLIST = re.compile(
@@ -118,6 +126,11 @@ _EIGEN_WIDTH = 9
 
 def _f(text):
     return float(text.replace("D", "E").replace("d", "e"))
+
+
+def _atom_index(text, following):
+    """0-based atom index of an I4 field; *following* when it overflowed to asterisks."""
+    return following if text.startswith("*") else int(text) - 1
 
 
 def _value(text):
@@ -207,6 +220,34 @@ def _convergence(point):
     return conv
 
 
+def _md_step_times(points, dt_ps):
+    """Put on each MD point the time of the geometry its SCF was computed on.
+
+    pw.x adds the time step to the elapsed time before it prints "Entering
+    Dynamics", so the time printed after an SCF is that of the next
+    geometry: the first SCF, at t = 0, is followed by "time = dt". The time
+    of a step is therefore one time step less. Counting from the iteration
+    number keeps the F8.4 rounding of the printed value out of every step
+    but the offset, which is zero unless the run continues an earlier one.
+    """
+    if not dt_ps:
+        return
+    timed = [p for p in points if "time_ps" in p]
+    if not timed:
+        return
+    first = timed[0]
+    offset = None
+    if "md_step" in first:
+        offset = first["time_ps"] - first["md_step"] * dt_ps
+        if abs(offset) <= _MD_TIME_ROUNDING_PS:
+            offset = 0.0
+    for point in timed:
+        if offset is not None and "md_step" in point:
+            point["time_ps"] = offset + (point["md_step"] - 1) * dt_ps
+        else:
+            point["time_ps"] = point["time_ps"] - dt_ps
+
+
 class _StepsParsingMixin:
     """Fills scan_steps, gradients, stress, energy terms, settings and bands."""
 
@@ -217,6 +258,7 @@ class _StepsParsingMixin:
         lines = self.lines
         bangs = dict(converged_energy_lines(lines))
         n_lines = len(lines)
+        dt_ps = None
         i = 0
         while i < n_lines:
             line = lines[i]
@@ -231,6 +273,9 @@ class _StepsParsingMixin:
                 current = None
                 i += 1
                 continue
+            match = _MD_DT.match(line)
+            if match and dt_ps is None:
+                dt_ps = _f(match.group(1)) * 1e-3
             if current is None:
                 i += 1
                 continue
@@ -289,8 +334,9 @@ class _StepsParsingMixin:
         ]
         structure_lines = [s["line"] for s in structures]
         md = (self.data.get("calculation") or "").endswith("md")
+        _md_step_times(points, dt_ps)
         steps = []
-        for n, point in enumerate(points, start=1):
+        for point in points:
             before = bisect.bisect_left(structure_lines, point["line"])
             structure = structures[before - 1] if before else None
             if structure is None:
@@ -298,7 +344,7 @@ class _StepsParsingMixin:
             step = {
                 "type": "md_step" if md else "opt_cycle",
                 "scan_step_id": 1,
-                "step": n,
+                "step": len(steps) + 1,
                 "energy": point["energy_ry"] * RY_TO_HARTREE,
                 "energy_ry": point["energy_ry"],
                 "atoms": structure["atoms"],
@@ -418,28 +464,38 @@ class _StepsParsingMixin:
         )
 
     def parse_settings(self):
-        """The run summary pw.x prints at the start, magnetization and timing."""
-        settings = []
-        seen = set()
-        for line in self.lines:
+        """The run summary pw.x prints at the start, magnetization and timing.
+
+        vc-relax prints the summary again for its final SCF, with the new
+        volume, k points and threshold, so a later value replaces an earlier
+        one. A volume printed after the last summary ("new unit-cell volume",
+        from a run that stopped before its final SCF) replaces it too.
+        """
+        values = {}
+        volume_line = -1
+        for n, line in enumerate(self.lines):
             for label, key in _SETTINGS:
-                if label in seen or key not in line or "=" not in line:
+                if key not in line or "=" not in line:
                     continue
                 left, _, right = line.partition("=")
                 if left.strip() != key:
                     continue
-                settings.append([label, right.strip()])
-                seen.add(label)
-            if "Exchange-correlation" not in seen and "Exchange-correlation=" in line:
-                settings.append(["Exchange-correlation", line.split("=", 1)[1].strip()])
-                seen.add("Exchange-correlation")
-            if "k points" not in seen and "number of k points=" in line:
-                settings.append(["k points", line.split("=", 1)[1].strip()])
-                seen.add("k points")
+                values[label] = right.strip()
+                if label == "Unit-cell volume":
+                    volume_line = n
+            if "Exchange-correlation=" in line:
+                values["Exchange-correlation"] = line.split("=", 1)[1].strip()
+            if "number of k points=" in line:
+                values["k points"] = line.split("=", 1)[1].strip()
             match = _PROCS.search(line)
-            if match and "MPI processes" not in seen:
-                settings.append(["MPI processes", match.group(1)])
-                seen.add("MPI processes")
+            if match and "MPI processes" not in values:
+                values["MPI processes"] = match.group(1)
+        if "Unit-cell volume" in values:
+            for line in self.lines[volume_line + 1 :]:
+                match = _NEW_VOLUME.match(line)
+                if match:
+                    values["Unit-cell volume"] = f"{match.group(1)} (a.u.)^3"
+        settings = [[label, value] for label, value in values.items()]
         self.data["settings"] = settings
         magnet = {}
         moments = []
@@ -466,7 +522,7 @@ class _StepsParsingMixin:
             if match:
                 moments.append(
                     {
-                        "atom_idx": int(match.group(1)) - 1,
+                        "atom_idx": _atom_index(match.group(1), len(moments)),
                         "charge": _f(match.group(2)),
                         "magnetization": _f(match.group(3)),
                     }
@@ -474,7 +530,9 @@ class _StepsParsingMixin:
                 continue
             match = _NC_ATOM.match(line)
             if match:
-                index = int(match.group(1)) - 1
+                index = _atom_index(
+                    match.group(1), moments[-1]["atom_idx"] + 1 if moments else 0
+                )
                 if index == 0 or (moments and index <= moments[-1]["atom_idx"]):
                     moments = []  # a new report starts
                 nc_site = {"atom_idx": index, "charge": None}
