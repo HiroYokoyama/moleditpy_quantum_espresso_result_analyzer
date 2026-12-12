@@ -1,9 +1,11 @@
 """Electronic parsing: SCF iterations, total energies and the Fermi level or HOMO/LUMO."""
 
 import math
+import os
 import re
 
 from .constants import RY_TO_EV
+from .klabels import input_candidates
 
 _NUM = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
 _ITERATION = re.compile(r"^\s*iteration #\s*(\d+)")
@@ -16,6 +18,10 @@ _MAGNET = re.compile(
 #: Noncollinear runs print the total magnetization as a vector.
 _MAGNET_VECTOR = re.compile(
     rf"^\s*total magnetization\s+=\s+({_NUM})\s+({_NUM})\s+({_NUM})\s+Bohr mag/cell"
+)
+#: calculation = 'nscf' in the &CONTROL namelist of an input file.
+_INPUT_CALCULATION = re.compile(
+    r"^\s*calculation\s*=\s*['\"]([A-Za-z-]+)['\"]", re.IGNORECASE | re.MULTILINE
 )
 _FERMI = re.compile(rf"the Fermi energy is\s+({_NUM})\s+ev")
 _FERMI_SPIN = re.compile(
@@ -191,10 +197,31 @@ class _ElectronicParsingMixin:
             # level or the highest occupied level after it.
             tail = text.split("End of band structure calculation")[-1]
             levels = ("the Fermi energ", "highest occupied")
-            kind = "nscf" if any(level in tail for level in levels) else "bands"
+            if any(level in tail for level in levels):
+                kind = "nscf"
+            elif "JOB DONE." in tail:
+                kind = "bands"
+            else:
+                # Still running: an nscf has not printed its level yet, so
+                # the input beside the output says which it is.
+                kind = self._input_calculation() or "bands"
         elif kind is None and "Self-consistent Calculation" in text:
             kind = self._kind_from_header() or "scf"
         self.data["calculation"] = kind
+
+    def _input_calculation(self, max_bytes=2_000_000):
+        """'bands' or 'nscf' from the input file beside the output, else None."""
+        for path in input_candidates(self.filename, self.data.get("input_file")):
+            try:
+                if not os.path.isfile(path) or os.path.getsize(path) > max_bytes:
+                    continue
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    match = _INPUT_CALCULATION.search(f.read())
+            except OSError:
+                continue
+            if match and match.group(1).lower() in ("bands", "nscf"):
+                return match.group(1).lower()
+        return None
 
     def _ionic_kind(self):
         """relax, md or their vc- forms, from the sections an ionic run prints.

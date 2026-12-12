@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from _parser_loader import load_standalone_parser
 
 P = load_standalone_parser()
-BOHR = 0.52917720859
+BOHR = 0.529177210903
 SAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sample_outputs")
 
 

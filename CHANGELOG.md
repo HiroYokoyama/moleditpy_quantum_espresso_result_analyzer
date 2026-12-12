@@ -4,6 +4,45 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 0.4.1 — 2026-12-12
+
+Display fixes: what the windows showed or labelled was wrong or missing,
+while the numbers behind them were right.
+
+### Fixed
+
+- **Supercell and the 3D view**: after Show 2x2x2, switching Attach Unit Cell
+  or closing the Optimization / MD window drew one cell while the boxes still
+  read 2, 2, 2. Those redraws now keep the supercell the boxes show.
+- **DOS window on large runs**: every eigenvalue was evaluated on the whole
+  energy grid, which froze the window for runs with many k points and bands.
+  Each level now only touches the grid within 6 σ of it, and the width is
+  applied once it is entered rather than at every typed digit.
+- **Threshold graph without thresholds**: pw.x's energy, force and pressure
+  thresholds (etot_conv_thr, forc_conv_thr, press_conv_thr) are now read
+  from the header. The graph draws them, the Forces window and the CSV mark
+  each test YES or NO as pw.x compares them, and the RMS force, which has no
+  threshold, stays informational.
+- **"Scan Points" for a relax or MD run**: a pw.x run is one scan point, so
+  the Scan Points / All Trajectory choice is now hidden; it showed a single
+  point.
+- **OpenMP runs**: the MPI processes row was missing for hybrid MPI & OpenMP
+  and serial multi-threaded builds. Properties now shows the MPI processes
+  and the OpenMP threads per process.
+- **Running nscf shown as "bands"**: until an nscf run printed its Fermi
+  energy it was called a bands run. A run still in progress now takes its
+  type from the input file beside the output.
+- **Labels and units**: the DOS width is labelled "Gaussian σ"; its count
+  names the spin of each number; the DOS and Bands CSVs give the reference
+  level (shifted-energy columns, or the level of each row); the Bands CSV
+  gives k and path length in 2π/alat; the site moments and the k-point table
+  give their units.
+- **Forces window wording**: an MD run's step box reads "MD Trajectory" and
+  an SCF's "Computed Structures (1 step)", and the threshold graph's axis
+  names MD steps, rather than "Optimization Trajectory (1 steps)".
+- **Bohr radius**: 0.529177210903 Å, the value of QE 7 (CODATA 2018), in
+  place of 0.52917720859.
+
 ## 0.4.0 — 2026-12-12
 
 The band gap, an MD tab and CIF / POSCAR export; a shorter main window; and

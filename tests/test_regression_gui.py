@@ -302,7 +302,7 @@ class TestTrajectoryCloseRestoresFinal(unittest.TestCase):
         with patch.dict(sys.modules, {f"{G.__package__}.traj_analysis": module}):
             hub.show_trajectory()
         self.assertEqual(
-            fake.call_args.kwargs["restore_structure"], hub.load_structure_3d
+            fake.call_args.kwargs["restore_structure"], hub.redraw_structure
         )
 
 

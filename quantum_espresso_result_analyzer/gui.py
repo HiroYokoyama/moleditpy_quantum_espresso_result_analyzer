@@ -796,32 +796,55 @@ class QEResultAnalyzerDialog(QDialog):
             spin.setValue(1)
         self.load_structure_3d(fit_camera=True)
 
+    def _repeats(self):
+        """The a x b x c repeats the supercell boxes ask for."""
+        return tuple(spin.value() for spin in getattr(self, "supercell_spins", []))
+
+    def _supercell_structure(self, repeats):
+        """(atoms, coords, lattice) of the final structure repeated *repeats* times."""
+        data = self.parser.data
+        cell = supercell(
+            data.get("atoms") or [],
+            data.get("coords") or [],
+            data.get("lattice") or [],
+            repeats,
+            isolated=bool(data.get("isolated_molecule")),
+        )
+        return (
+            [site.element for site in cell.atoms],
+            [[float(v) for v in site.cart] for site in cell.atoms],
+            [[float(v) for v in row] for row in cell.lattice],
+        )
+
     def show_supercell(self):
         """Show the final structure repeated a x b x c times, with the larger box."""
-        repeats = tuple(spin.value() for spin in self.supercell_spins)
-        if repeats == (1, 1, 1):
+        repeats = self._repeats()
+        if not repeats or repeats == (1, 1, 1):
             self.load_structure_3d(fit_camera=True)
             return
-        data = self.parser.data
         try:
-            cell = supercell(
-                data.get("atoms") or [],
-                data.get("coords") or [],
-                data.get("lattice") or [],
-                repeats,
-                isolated=bool(data.get("isolated_molecule")),
-            )
+            structure = self._supercell_structure(repeats)
         except (ImportError, ValueError) as e:
             QMessageBox.warning(self, "Supercell", str(e))
             return
-        self.load_structure_3d(
-            fit_camera=True,
-            structure=(
-                [site.element for site in cell.atoms],
-                [[float(v) for v in site.cart] for site in cell.atoms],
-                [[float(v) for v in row] for row in cell.lattice],
-            ),
-        )
+        self.load_structure_3d(fit_camera=True, structure=structure)
+
+    def redraw_structure(self):
+        """Draw the final structure again as the supercell boxes show it.
+
+        Used where the view is redrawn for another reason (the unit-cell
+        option, closing the Optimization / MD window), so the 3D view and
+        the a, b, c boxes never disagree.
+        """
+        repeats = self._repeats()
+        structure = None
+        if repeats and repeats != (1, 1, 1):
+            try:
+                structure = self._supercell_structure(repeats)
+            except (ImportError, ValueError):
+                for spin in self.supercell_spins:
+                    spin.setValue(1)
+        self.load_structure_3d(structure=structure)
 
     def _toggle_attach_cell(self, checked):
         """Persist the unit-cell option and redraw the structure with it applied."""
@@ -829,7 +852,7 @@ class QEResultAnalyzerDialog(QDialog):
         save_section(
             self.settings_file, "structure_settings", {"attach_cell": self.attach_cell}
         )
-        self.load_structure_3d()
+        self.redraw_structure()
 
     def build_molecule(self, structure=None):
         """The final structure as an RDKit molecule, with its cell attached, or None.
@@ -960,7 +983,7 @@ class QEResultAnalyzerDialog(QDialog):
                 isolated=bool(self.parser.data.get("isolated_molecule")),
                 attach_cell=self.attach_cell,
                 # Closing it puts the final structure back, not the slider's step.
-                restore_structure=self.load_structure_3d,
+                restore_structure=self.redraw_structure,
                 free_axes=self.parser.data.get("free_axes"),
             )
 

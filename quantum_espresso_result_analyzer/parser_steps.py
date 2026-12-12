@@ -32,6 +32,12 @@ _STRESS = re.compile(rf"total\s+stress\s+\(Ry/bohr\*\*3\)\s+\(kbar\)\s+P=\s*({_N
 _ENERGY_ERROR = re.compile(rf"^\s*Energy error\s+=\s+({_NUM})\s+Ry")
 _GRADIENT_ERROR = re.compile(rf"^\s*Gradient error\s+=\s+({_NUM})\s+Ry/Bohr")
 _CELL_ERROR = re.compile(rf"^\s*Cell gradient error\s+=\s+({_NUM})\s+kbar")
+#: The ionic thresholds of the header (etot_conv_thr, forc_conv_thr, press_conv_thr).
+_THRESHOLDS = (
+    ("energy change", re.compile(rf"^\s*energy convergence thresh\.\s*=\s*({_NUM})")),
+    ("max gradient", re.compile(rf"^\s*force convergence thresh\.\s*=\s*({_NUM})")),
+    ("cell gradient", re.compile(rf"^\s*press convergence thresh\.\s*=\s*({_NUM})")),
+)
 _MD_ITER = re.compile(r"Entering Dynamics:\s+iteration\s+=\s+(\d+)")
 _MD_TIME = re.compile(rf"^\s*time\s+=\s+({_NUM})\s+pico-seconds")
 #: "Time step             =    20.00 a.u.,  0.9676 femto-seconds"
@@ -83,7 +89,16 @@ _FLOAT = re.compile(r"\*{3,}|[-+]?\d*\.\d+(?:[EeDd][-+]?\d+)?")
 #: "new unit-cell volume =    259.46938 a.u.^3 (    38.44939 Ang^3 )"
 _NEW_VOLUME = re.compile(rf"^\s*new unit-cell volume\s+=\s+({_NUM})\s+a\.u\.\^3")
 _WALL = re.compile(r"^\s*PWSCF\s+:\s+(.*?)\s+CPU\s+(.*?)\s+WALL")
-_PROCS = re.compile(r"running on\s+(\d+) processors")
+_PROCS = re.compile(r"running on\s+(\d+) processors\b")
+#: OpenMP builds: "Parallel version (MPI & OpenMP), running on 16 processor
+#: cores", then the MPI processes and threads; a serial OpenMP build prints
+#: "Serial multi-threaded version, running on 4 processor cores".
+_MPI_COUNT = re.compile(r"^\s*Number of MPI processes:\s+(\d+)")
+_THREADS = re.compile(r"^\s*Threads/MPI process:\s+(\d+)")
+_SERIAL_THREADS = re.compile(
+    r"Serial multi-threaded version, running on\s+(\d+) processor cores"
+)
+_THREAD_LABEL = "OpenMP threads per MPI process"
 _NKS = re.compile(r"number of k points=\s*(\d+)")
 _KLIST = re.compile(
     rf"k\(\s*\d+\)\s*=\s*\(\s*({_NUM})\s+({_NUM})\s+({_NUM})\s*\),\s*wk\s*=\s*({_NUM})"
@@ -237,11 +252,15 @@ def _free_components(forces, free_axes):
     ]
 
 
-def _convergence(point, free_axes=None):
+def _convergence(point, free_axes=None, thresholds=None):
     """The BFGS errors and the force size, in the Gaussian window's keys.
 
     The RMS and largest force count only the components that may move, as
-    pw.x's total force and its optimizer do.
+    pw.x's total force and its optimizer do. With the header's *thresholds*
+    ({key: value}) each of the three pw.x tests (energy error, largest force
+    or gradient error, cell gradient error) carries its tolerance and is
+    marked YES when below it, as pw.x compares them; the RMS force has no
+    threshold of its own and stays INFO.
     """
     conv = {}
     if point.get("energy_error_ry") is not None:
@@ -256,10 +275,32 @@ def _convergence(point, free_axes=None):
             conv["max gradient"] = {"value": max(abs(v) for v in components)}
     if point.get("cell_error_kbar") is not None:
         conv["cell gradient"] = {"value": point["cell_error_kbar"]}
-    # pw.x prints no thresholds beside these, so no value is marked as met or not.
-    for value in conv.values():
-        value["converged"] = "INFO"
+    thresholds = thresholds or {}
+    for key, value in conv.items():
+        limit = thresholds.get(key)
+        if limit is None:
+            value["converged"] = "INFO"
+            continue
+        value["tolerance"] = limit
+        value["converged"] = "YES" if abs(value["value"]) < limit else "NO"
     return conv
+
+
+def ionic_thresholds(lines):
+    """{convergence key: threshold} from the header; MD zeroes them, so {} there."""
+    found = {}
+    for line in lines:
+        if "Self-consistent Calculation" in line:
+            break  # the header is over
+        for key, pattern in _THRESHOLDS:
+            match = pattern.match(line)
+            if match and key not in found:
+                value = _f(match.group(1))
+                if value is not None and value > 0:
+                    found[key] = value
+        if len(found) == len(_THRESHOLDS):
+            break
+    return found
 
 
 def _md_step_times(points, dt_ps):
@@ -288,6 +329,25 @@ def _md_step_times(points, dt_ps):
             point["time_ps"] = offset + (point["md_step"] - 1) * dt_ps
         else:
             point["time_ps"] = point["time_ps"] - dt_ps
+
+
+def _parallel_rows(line, values):
+    """Add the MPI processes (and OpenMP threads) that *line* states to *values*.
+
+    The first header wins: a vc-relax prints its summary again, not these.
+    """
+    match = _PROCS.search(line) or _MPI_COUNT.match(line)
+    if match and "MPI processes" not in values:
+        values["MPI processes"] = match.group(1)
+        return
+    match = _SERIAL_THREADS.search(line)
+    if match and "MPI processes" not in values:
+        values["MPI processes"] = "1"
+        values[_THREAD_LABEL] = match.group(1)
+        return
+    match = _THREADS.match(line)
+    if match and _THREAD_LABEL not in values:
+        values[_THREAD_LABEL] = match.group(1)
 
 
 class _StepsParsingMixin:
@@ -389,6 +449,7 @@ class _StepsParsingMixin:
         structure_lines = [s["line"] for s in structures]
         md = (self.data.get("calculation") or "").endswith("md")
         free_axes = self.data.get("free_axes")
+        thresholds = {} if md else ionic_thresholds(self.lines)
         _md_step_times(points, dt_ps)
         steps = []
         for point in points:
@@ -406,7 +467,7 @@ class _StepsParsingMixin:
                 "coords": structure["coords"],
                 "lattice": structure["lattice"],
                 "volume": cell_volume(structure["lattice"]),
-                "convergence": _convergence(point, free_axes),
+                "convergence": _convergence(point, free_axes, thresholds),
                 "gradients": gradient_records(point.get("forces_ry") or [], free_axes),
             }
             for key in (
@@ -542,9 +603,7 @@ class _StepsParsingMixin:
                 values["Exchange-correlation"] = line.split("=", 1)[1].strip()
             if "number of k points=" in line:
                 values["k points"] = line.split("=", 1)[1].strip()
-            match = _PROCS.search(line)
-            if match and "MPI processes" not in values:
-                values["MPI processes"] = match.group(1)
+            _parallel_rows(line, values)
         if "Unit-cell volume" in values:
             # A new cell counts once pw.x has computed it (its "!" energy) or
             # printed it as the final structure; a run that stops at its step
