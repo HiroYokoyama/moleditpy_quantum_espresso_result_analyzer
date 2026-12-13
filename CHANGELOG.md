@@ -4,6 +4,18 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 1.0.0 — 2026-12-13
+
+First stable major release. Code and behaviour are identical to `0.5.0`; this
+milestone marks the completion of the full scientific audit against real
+Quantum ESPRESSO 7.4.1 outputs, complete QE `ibrav` Bravais lattice support,
+and the headless CLI.
+
+Users upgrading from `0.4.1` or earlier should review the `0.4.2` **Wrong
+results** entries below (especially non-magnetic spin-orbit runs, band-gap
+overlap handling, SOC PDOS/fat-bands, quoted `/` paths in namelists, and
+CIF/POSCAR export fixes).
+
 ## 0.5.0 — 2026-12-13
 
 Graduated from `[Under development]`, added complete QE Bravais lattice support
