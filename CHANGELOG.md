@@ -4,6 +4,11 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 1.0.3 — 2026-12-14
+
+Metadata release: add CITATION.cff so Zenodo records list the author
+correctly. No code or behaviour changes.
+
 ## 1.0.2 — 2026-12-14
 
 Metadata release: README carries the Zenodo concept DOI badge
