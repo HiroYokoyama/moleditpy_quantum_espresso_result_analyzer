@@ -797,11 +797,11 @@ def read_fc_header(path):
 
 
 def cubic_axes(ibrav, celldm):
-    """Real-space axes (rows) in units of alat for ibrav 1-8, else None.
+    """Real-space axes (rows) in units of alat for every QE ibrav (latgen.f90), else None.
 
-    pw.x's conventions (its latgen): celldm(2) = b/a, celldm(3) = c/a and
-    celldm(4) = cos(gamma) of the trigonal cell. Named for the cubic lattices
-    the k-point names use; the others serve the 3D view of phonon modes.
+    Supports ibrav 1..14, -3, -5, -9, -12, -13 and 91 with QE's celldm(2..6)
+    conventions (b/a, c/a, cos(ab/bc), cos(ac), cos(ab)). Named for the cubic
+    lattices the k-point names use; all others serve the 3D view of phonon modes.
     """
     if ibrav == 1:
         return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
@@ -809,26 +809,96 @@ def cubic_axes(ibrav, celldm):
         return [[-0.5, 0.0, 0.5], [0.0, 0.5, 0.5], [-0.5, 0.5, 0.0]]
     if ibrav == 3:
         return [[0.5, 0.5, 0.5], [-0.5, 0.5, 0.5], [-0.5, -0.5, 0.5]]
+    if ibrav == -3:
+        return [[-0.5, 0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, -0.5]]
     if len(celldm) < 4:
         return None
-    b_a, c_a, cos_g = celldm[1], celldm[2], celldm[3]
-    if ibrav == 4:
+    b_a, c_a, c4 = celldm[1], celldm[2], celldm[3]
+    c5 = celldm[4] if len(celldm) > 4 else 0.0
+    c6 = celldm[5] if len(celldm) > 5 else 0.0
+    if ibrav == 4 and c_a > 0:
         return [[1.0, 0.0, 0.0], [-0.5, math.sqrt(3.0) / 2.0, 0.0], [0.0, 0.0, c_a]]
-    if ibrav == 5 and -0.5 < cos_g < 1.0:
-        tx = math.sqrt((1.0 - cos_g) / 2.0)
-        ty = math.sqrt((1.0 - cos_g) / 6.0)
-        tz = math.sqrt((1.0 + 2.0 * cos_g) / 3.0)
+    if ibrav == 5 and -0.5 < c4 < 1.0:
+        tx = math.sqrt((1.0 - c4) / 2.0)
+        ty = math.sqrt((1.0 - c4) / 6.0)
+        tz = math.sqrt((1.0 + 2.0 * c4) / 3.0)
         return [[tx, -ty, tz], [0.0, 2.0 * ty, tz], [-tx, -ty, tz]]
-    if ibrav == 6:
+    if ibrav == -5 and -0.5 < c4 < 1.0:
+        t1 = math.sqrt(1.0 + 2.0 * c4)
+        t2 = math.sqrt(1.0 - c4)
+        u = (t1 - 2.0 * t2) / 3.0
+        v = (t1 + t2) / 3.0
+        return [[u, v, v], [v, u, v], [v, v, u]]
+    if ibrav == 6 and c_a > 0:
         return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, c_a]]
-    if ibrav == 7:
+    if ibrav == 7 and c_a > 0:
         return [
             [0.5, -0.5, c_a / 2.0],
             [0.5, 0.5, c_a / 2.0],
             [-0.5, -0.5, c_a / 2.0],
         ]
-    if ibrav == 8:
+    if ibrav == 8 and b_a > 0 and c_a > 0:
         return [[1.0, 0.0, 0.0], [0.0, b_a, 0.0], [0.0, 0.0, c_a]]
+    if ibrav == 9 and b_a > 0 and c_a > 0:
+        return [[0.5, 0.5 * b_a, 0.0], [-0.5, 0.5 * b_a, 0.0], [0.0, 0.0, c_a]]
+    if ibrav == -9 and b_a > 0 and c_a > 0:
+        return [[0.5, -0.5 * b_a, 0.0], [0.5, 0.5 * b_a, 0.0], [0.0, 0.0, c_a]]
+    if ibrav == 91 and b_a > 0 and c_a > 0:
+        return [
+            [1.0, 0.0, 0.0],
+            [0.0, 0.5 * b_a, -0.5 * c_a],
+            [0.0, 0.5 * b_a, 0.5 * c_a],
+        ]
+    if ibrav == 10 and b_a > 0 and c_a > 0:
+        return [
+            [0.5, 0.0, 0.5 * c_a],
+            [0.5, 0.5 * b_a, 0.0],
+            [0.0, 0.5 * b_a, 0.5 * c_a],
+        ]
+    if ibrav == 11 and b_a > 0 and c_a > 0:
+        return [
+            [0.5, 0.5 * b_a, 0.5 * c_a],
+            [-0.5, 0.5 * b_a, 0.5 * c_a],
+            [-0.5, -0.5 * b_a, 0.5 * c_a],
+        ]
+    if ibrav == 12 and b_a > 0 and c_a > 0 and abs(c4) < 1.0:
+        sen = math.sqrt(1.0 - c4 * c4)
+        return [[1.0, 0.0, 0.0], [b_a * c4, b_a * sen, 0.0], [0.0, 0.0, c_a]]
+    if ibrav == -12 and b_a > 0 and c_a > 0 and abs(c5) < 1.0:
+        sen = math.sqrt(1.0 - c5 * c5)
+        return [[1.0, 0.0, 0.0], [0.0, b_a, 0.0], [c_a * c5, 0.0, c_a * sen]]
+    if ibrav == 13 and b_a > 0 and c_a > 0 and abs(c4) < 1.0:
+        sen = math.sqrt(1.0 - c4 * c4)
+        return [
+            [0.5, 0.0, -0.5 * c_a],
+            [b_a * c4, b_a * sen, 0.0],
+            [0.5, 0.0, 0.5 * c_a],
+        ]
+    if ibrav == -13 and b_a > 0 and c_a > 0 and abs(c5) < 1.0:
+        sen = math.sqrt(1.0 - c5 * c5)
+        return [
+            [0.5, 0.5 * b_a, 0.0],
+            [-0.5, 0.5 * b_a, 0.0],
+            [c_a * c5, 0.0, c_a * sen],
+        ]
+    if (
+        ibrav == 14
+        and b_a > 0
+        and c_a > 0
+        and abs(c4) < 1.0
+        and abs(c5) < 1.0
+        and abs(c6) < 1.0
+    ):
+        singam = math.sqrt(1.0 - c6 * c6)
+        term = 1.0 + 2.0 * c4 * c5 * c6 - c4 * c4 - c5 * c5 - c6 * c6
+        if term <= 0.0:
+            return None
+        tz = math.sqrt(term / (1.0 - c6 * c6))
+        return [
+            [1.0, 0.0, 0.0],
+            [b_a * c6, b_a * singam, 0.0],
+            [c_a * c5, c_a * (c4 - c5 * c6) / singam, c_a * tz],
+        ]
     return None
 
 

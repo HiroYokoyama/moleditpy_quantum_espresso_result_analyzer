@@ -4,7 +4,7 @@
 [![GitHub tag](https://img.shields.io/github/v/tag/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer?label=version)](https://github.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/tags)
 [![GitHub Downloads](https://img.shields.io/github/downloads/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/total)](https://github.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/releases)
 
-**Under development.** A [MoleditPy](https://github.com/HiroYokoyama/python_molecular_editor)
+A [MoleditPy](https://github.com/HiroYokoyama/python_molecular_editor)
 plugin that reads Quantum ESPRESSO `pw.x` output (`.out`, `.log`, `.pwo`) and
 shows it the way the Gaussian, GAMESS and ORCA result analyzers do: one window
 that loads the result and puts the structure and its cell in MoleditPy's 3D
@@ -131,6 +131,17 @@ All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
 There is no molecular orbital window. pw.x output holds no orbital
 coefficients (the basis is plane waves), so orbitals have to be made with
 `pp.x` as cube files.
+
+## Command line
+
+The plugin can also be run headlessly (without opening a window) via MoleditPy
+or Python:
+
+```bash
+moleditpy -r quantum_espresso_result_analyzer parse si_scf.out
+moleditpy -r quantum_espresso_result_analyzer parse si_scf.out --json -s final_energy_ry -s lattice
+moleditpy -r quantum_espresso_result_analyzer xyz si_vcrelax.out --all -o trajectory.xyz
+```
 
 ## Installation
 

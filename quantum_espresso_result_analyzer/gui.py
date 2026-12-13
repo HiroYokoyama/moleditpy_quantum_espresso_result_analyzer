@@ -621,8 +621,7 @@ class QEResultAnalyzerDialog(QDialog):
         QMessageBox.about(
             self,
             "About Quantum ESPRESSO Result Analyzer",
-            f"<b>Quantum ESPRESSO Result Analyzer v{PLUGIN_VERSION}</b> "
-            "(under development)<br><br>"
+            f"<b>Quantum ESPRESSO Result Analyzer v{PLUGIN_VERSION}</b><br><br>"
             "Analyzer for Quantum ESPRESSO output files.<br><br>"
             "<b>Author:</b> Hiromichi Yokoyama<br>"
             "<b>License:</b> LGPL-3.0-or-later<br>"

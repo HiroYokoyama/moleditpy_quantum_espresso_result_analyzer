@@ -86,8 +86,8 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(M.PLUGIN_AUTHOR, "HiroYokoyama")
         self.assertEqual(M.PLUGIN_LICENSE, "LGPL-3.0-or-later")
 
-    def test_description_marks_it_as_under_development(self):
-        self.assertTrue(M.PLUGIN_DESCRIPTION.startswith("[Under development]"))
+    def test_description_is_not_marked_under_development(self):
+        self.assertNotIn("under development", M.PLUGIN_DESCRIPTION.lower())
 
 
 class TestDetection(unittest.TestCase):

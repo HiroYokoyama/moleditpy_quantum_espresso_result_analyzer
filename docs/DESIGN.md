@@ -5,10 +5,12 @@ Gaussian, GAMESS and ORCA result analyzers show theirs: one hub window that
 loads the result, puts the structure in the main 3D view, and opens one window
 per kind of result.
 
-Status: under development. 0.1.2 reads every result a pw.x output holds: status,
+Status: released (0.5.0). Reads every result a pw.x output holds: status,
 structure and cell, optimization and MD steps, forces, stress, cell changes,
 SCF trace (with magnetization), eigenvalues and DOS, energy terms, run
-settings, k points, symmetry and timing.
+settings, k points, symmetry and timing, plus post-processing outputs
+(projwfc.x, dos.x, bands.x, matdyn.x, ph.x / dynmat.x, epsilon.x) and a
+headless CLI (`moleditpy -r quantum_espresso_result_analyzer`).
 
 ## Principles
 

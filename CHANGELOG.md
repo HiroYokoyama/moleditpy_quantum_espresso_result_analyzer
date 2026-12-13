@@ -4,6 +4,28 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 0.5.0 — 2026-12-13
+
+Graduated from `[Under development]`, added complete QE Bravais lattice support
+for post-processing files, and added a headless command-line interface.
+
+### Added
+
+- **All Quantum ESPRESSO Bravais lattices (`ibrav`)**: `postproc.cubic_axes`
+  now implements every QE `ibrav` index (`1..14`, `-3`, `-5`, `-9`, `-12`,
+  `-13`, `91`) matching `Modules/latgen.f90` verbatim, so phonon/mode files
+  from non-cubic cells (hexagonal, trigonal, tetragonal, orthorhombic,
+  monoclinic, triclinic) reconstruct the exact lattice vectors.
+- **Headless CLI** (`moleditpy -r quantum_espresso_result_analyzer` /
+  `python -m quantum_espresso_result_analyzer`): `parse` (human-readable
+  summary or `--json`, filterable with `-s/--section`) and `xyz` (final
+  structure or `--all` ionic steps as multi-frame XYZ).
+
+### Changed
+
+- Removed the `[Under development]` label from plugin metadata, About dialog,
+  and documentation.
+
 ## 0.4.2 — 2026-12-13
 
 Full scientific and UI audit fixes: eight wrong-results fixes, Fortran

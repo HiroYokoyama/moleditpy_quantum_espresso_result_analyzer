@@ -298,7 +298,10 @@ class TestModeEdgeCases(unittest.TestCase):
         for a in axes:
             self.assertAlmostEqual(sum(v * v for v in a), 1.0)
         self.assertAlmostEqual(sum(x * y for x, y in zip(axes[0], axes[1])), cos_g)
-        self.assertIsNone(P.cubic_axes(14, [1.0, 1, 1, 0, 0, 0]))
+        self.assertEqual(
+            P.cubic_axes(14, [1.0, 1, 1, 0, 0, 0]),
+            [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        )
 
     def test_unreadable_basis_vectors(self):
         lines = ["  1  2  0  10.0 0 0 0 0 0", "Basis vectors", "  1 0 0", "  0 x 1"]
@@ -360,6 +363,96 @@ class TestEpsilon(unittest.TestCase):
         self.assertAlmostEqual(eps["epsr"]["components"]["x"][0], 20.796297230)
         with self.assertRaises(ValueError):
             P.read_epsilon(path("si.dos"))
+
+
+class TestBravaisLattices(unittest.TestCase):
+    """All Quantum ESPRESSO Bravais lattices (Modules/latgen.f90) in cubic_axes."""
+
+    @staticmethod
+    def _norm(v):
+        return (v[0] ** 2 + v[1] ** 2 + v[2] ** 2) ** 0.5
+
+    @staticmethod
+    def _dot(u, v):
+        return u[0] * v[0] + u[1] * v[1] + u[2] * v[2]
+
+    @staticmethod
+    def _vol(lat):
+        a, b, c = lat
+        cx = b[1] * c[2] - b[2] * c[1]
+        cy = b[2] * c[0] - b[0] * c[2]
+        cz = b[0] * c[1] - b[1] * c[0]
+        return abs(a[0] * cx + a[1] * cy + a[2] * cz)
+
+    def test_all_twenty_qe_ibrav_indices_return_valid_cells(self):
+        # cubic_axes returns lattice vectors in units of alat (celldm[0]).
+        # celldm = [a, b/a, c/a, cos(bc), cos(ac), cos(ab)]
+        b_a = 1.2
+        c_a = 1.5
+        cos_bc = 0.25
+        cos_ac = 0.15
+        cos_ab = 0.20
+        cases = [
+            (1, [1.0, 0, 0, 0, 0, 0], 1.0),
+            (2, [1.0, 0, 0, 0, 0, 0], 0.25),
+            (3, [1.0, 0, 0, 0, 0, 0], 0.5),
+            (-3, [1.0, 0, 0, 0, 0, 0], 0.5),
+            (4, [1.0, 0, c_a, 0, 0, 0], c_a * (3.0**0.5) / 2.0),
+            (5, [1.0, 0, 0, cos_bc, 0, 0], None),
+            (-5, [1.0, 0, 0, cos_bc, 0, 0], None),
+            (6, [1.0, 0, c_a, 0, 0, 0], c_a),
+            (7, [1.0, 0, c_a, 0, 0, 0], c_a / 2.0),
+            (8, [1.0, b_a, c_a, 0, 0, 0], b_a * c_a),
+            (9, [1.0, b_a, c_a, 0, 0, 0], b_a * c_a / 2.0),
+            (-9, [1.0, b_a, c_a, 0, 0, 0], b_a * c_a / 2.0),
+            (91, [1.0, b_a, c_a, 0, 0, 0], b_a * c_a / 2.0),
+            (10, [1.0, b_a, c_a, 0, 0, 0], b_a * c_a / 4.0),
+            (11, [1.0, b_a, c_a, 0, 0, 0], b_a * c_a / 2.0),
+            (12, [1.0, b_a, c_a, cos_ab, 0, 0], b_a * c_a * (1.0 - cos_ab**2) ** 0.5),
+            (-12, [1.0, b_a, c_a, 0, cos_ac, 0], b_a * c_a * (1.0 - cos_ac**2) ** 0.5),
+            (13, [1.0, b_a, c_a, cos_ab, 0, 0], b_a * c_a * (1.0 - cos_ab**2) ** 0.5 / 2.0),
+            (-13, [1.0, b_a, c_a, 0, cos_ac, 0], b_a * c_a * (1.0 - cos_ac**2) ** 0.5 / 2.0),
+            (14, [1.0, b_a, c_a, cos_bc, cos_ac, cos_ab], None),
+        ]
+        for ibrav, celldm, expected_vol in cases:
+            with self.subTest(ibrav=ibrav):
+                lat = P.cubic_axes(ibrav, celldm)
+                self.assertIsNotNone(lat)
+                self.assertEqual(len(lat), 3)
+                vol = self._vol(lat)
+                self.assertGreater(vol, 0.0)
+                if expected_vol is not None:
+                    self.assertAlmostEqual(vol, expected_vol, places=6)
+
+    def test_trigonal_5_and_minus5_have_equal_lengths_and_angle(self):
+        celldm = [1.0, 0, 0, 0.3, 0, 0]
+        for ibrav in (5, -5):
+            with self.subTest(ibrav=ibrav):
+                lat = P.cubic_axes(ibrav, celldm)
+                norms = [self._norm(v) for v in lat]
+                for n in norms:
+                    self.assertAlmostEqual(n, 1.0, places=6)
+                for i, j in ((0, 1), (1, 2), (0, 2)):
+                    cos_ij = self._dot(lat[i], lat[j]) / (norms[i] * norms[j])
+                    self.assertAlmostEqual(cos_ij, 0.3, places=6)
+
+    def test_triclinic_14_reproduces_lengths_and_angles(self):
+        b_a, c_a = 1.3, 1.7
+        cos_bc, cos_ac, cos_ab = 0.25, -0.15, 0.35
+        lat = P.cubic_axes(14, [1.0, b_a, c_a, cos_bc, cos_ac, cos_ab])
+        n0, n1, n2 = (self._norm(v) for v in lat)
+        self.assertAlmostEqual(n0, 1.0, places=6)
+        self.assertAlmostEqual(n1, b_a, places=6)
+        self.assertAlmostEqual(n2, c_a, places=6)
+        self.assertAlmostEqual(self._dot(lat[1], lat[2]) / (n1 * n2), cos_bc, places=6)
+        self.assertAlmostEqual(self._dot(lat[0], lat[2]) / (n0 * n2), cos_ac, places=6)
+        self.assertAlmostEqual(self._dot(lat[0], lat[1]) / (n0 * n1), cos_ab, places=6)
+
+    def test_invalid_or_free_ibrav_returns_none(self):
+        self.assertIsNone(P.cubic_axes(0, [1.0, 0, 0, 0, 0, 0]))
+        self.assertIsNone(P.cubic_axes(99, [1.0, 0, 0, 0, 0, 0]))
+        self.assertIsNone(P.cubic_axes(5, [1.0, 0, 0, 1.0, 0, 0]))
+        self.assertIsNone(P.cubic_axes(14, [1.0, 1.0, 1.0, 0.9, 0.9, -0.9]))
 
 
 if __name__ == "__main__":
