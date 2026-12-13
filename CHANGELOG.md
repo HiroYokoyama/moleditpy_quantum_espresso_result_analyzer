@@ -4,6 +4,11 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 1.0.1 — 2026-12-14
+
+Metadata release: Zenodo DOI archiving enabled for this repository. No code
+or behaviour changes.
+
 ## 1.0.0 — 2026-12-13
 
 First stable major release. Code and behaviour are identical to `0.5.0`; this
