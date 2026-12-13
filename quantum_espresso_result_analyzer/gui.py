@@ -586,7 +586,15 @@ class QEResultAnalyzerDialog(QDialog):
                 except (RuntimeError, AttributeError) as e:
                     logging.warning("Could not close the %s window: %s", attr, e)
                 setattr(self, attr, None)
-        return True
+        remaining = []
+        for dlg in list(getattr(self, "postproc_windows", ())):
+            try:
+                if dlg.close() is False:
+                    remaining.append(dlg)
+            except (RuntimeError, AttributeError) as e:
+                logging.warning("Could not close a post-processing window: %s", e)
+        self.postproc_windows = remaining
+        return not remaining
 
     def reject(self):
         """Route Esc through close() so closeEvent cleanup always runs."""

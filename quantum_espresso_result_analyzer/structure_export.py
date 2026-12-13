@@ -8,7 +8,7 @@ the cell, so a molecule that crosses the cell boundary stays whole.
 
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
-from .parser_structure import _inverse
+from .parser_structure import _det, _inverse
 from .results import cell_parameters
 from .utils import get_default_export_path, notify
 
@@ -24,18 +24,42 @@ def fractional(coords, lattice):
     ]
 
 
+def _right_handed(lattice):
+    """Return *lattice* with positive determinant (flipping a3 if left-handed)."""
+    if lattice and len(lattice) == 3 and _det(lattice) < 0:
+        return [
+            list(lattice[0]),
+            list(lattice[1]),
+            [0.0 if v == 0 else -v for v in lattice[2]],
+        ]
+    return lattice
+
+
+def _is_axis_aligned(lattice, tol=1e-8):
+    """Whether a1, a2, a3 lie along the global Cartesian x, y, z axes."""
+    if not lattice or len(lattice) != 3:
+        return False
+    return all(
+        abs(lattice[i][j]) <= tol
+        for i in range(3)
+        for j in range(3)
+        if i != j
+    )
+
+
 def _check(atoms, coords, lattice):
     if not atoms or len(atoms) != len(coords):
         raise ValueError("The structure has no atoms to write.")
+    lattice = _right_handed(lattice)
     frac = fractional(coords, lattice)
     if frac is None:
         raise ValueError("The structure has no cell to write.")
-    return frac
+    return frac, lattice
 
 
 def to_cif(atoms, coords, lattice, title="structure"):
     """CIF text in space group P1, with fractional coordinates."""
-    frac = _check(atoms, coords, lattice)
+    frac, lattice = _check(atoms, coords, lattice)
     params = cell_parameters(lattice)
     name = "".join(c if c.isalnum() or c in "_-." else "_" for c in title) or "structure"
     lines = [
@@ -77,13 +101,17 @@ def to_poscar(atoms, coords, lattice, title="structure", free_axes=None):
     keeping their order within each element. With *free_axes* (per atom,
     which of x, y, z may move) the file has Selective dynamics flags.
     """
-    frac = _check(atoms, coords, lattice)
+    frac, lattice = _check(atoms, coords, lattice)
     order = []
     for element in atoms:
         if element not in order:
             order.append(element)
     indices = [i for element in order for i, a in enumerate(atoms) if a == element]
     fixed = free_axes and any(not all(axes) for axes in free_axes)
+    partial_fixed = fixed and any(
+        any(axes) and not all(axes) for axes in free_axes
+    )
+    use_cartesian = partial_fixed and not _is_axis_aligned(lattice)
     lines = [title.replace("\n", " ") or "structure", "1.0"]
     for vector in lattice:
         lines.append("  " + " ".join(f"{v:16.10f}" for v in vector))
@@ -91,9 +119,10 @@ def to_poscar(atoms, coords, lattice, title="structure", free_axes=None):
     lines.append("  " + " ".join(f"{atoms.count(e):>4}" for e in order))
     if fixed:
         lines.append("Selective dynamics")
-    lines.append("Direct")
+    lines.append("Cartesian" if use_cartesian else "Direct")
+    positions = coords if use_cartesian else frac
     for i in indices:
-        row = "  " + " ".join(f"{v:16.10f}" for v in frac[i])
+        row = "  " + " ".join(f"{v:16.10f}" for v in positions[i])
         if fixed:
             axes = free_axes[i] if i < len(free_axes) else [True, True, True]
             row += "   " + " ".join("T" if free else "F" for free in axes)

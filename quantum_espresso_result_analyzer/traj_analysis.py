@@ -623,6 +623,8 @@ class TrajectoryResultDialog(QDialog):
             return
 
         y = self.display_energies[idx]
+        if self.use_log_scale:
+            y = max(y, 1e-7)
 
         if self.show_coord_x:
             # Explicit None checks so that 0.0 is not treated as missing.
@@ -1042,9 +1044,13 @@ class TrajectoryResultDialog(QDialog):
         try:
             self.setCursor(Qt.CursorShape.WaitCursor)
             for i in range(len(self.steps)):
+                if self._is_closing:
+                    break
                 self.slider.setValue(i)
                 # Force update
                 QApplication.processEvents()
+                if self._is_closing:
+                    break
                 mw.plotter.render()
 
                 img_array = mw.plotter.screenshot(
@@ -1055,20 +1061,22 @@ class TrajectoryResultDialog(QDialog):
                     images.append(img)
 
             # Save GIF
-            if images:
+            if images and not self._is_closing:
                 encode_frames_to_gif(images, path, fps, transparent, use_hq)
                 notify(self, f"GIF saved to: {os.path.basename(path)}", 5000)
 
         # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
         except Exception as e:  # pylint: disable=broad-exception-caught
-            QMessageBox.critical(self, "Error", f"Failed to save GIF:\n{e}")
+            if not self._is_closing:
+                QMessageBox.critical(self, "Error", f"Failed to save GIF:\n{e}")
         finally:
             self._gif_saving = False
-            self.btn_save_gif.setEnabled(True)
-            self.setCursor(Qt.CursorShape.ArrowCursor)
-            self.slider.setValue(original_idx)
-            if was_playing:
-                self.toggle_play()
+            if not self._is_closing:
+                self.btn_save_gif.setEnabled(True)
+                self.setCursor(Qt.CursorShape.ArrowCursor)
+                self.slider.setValue(original_idx)
+                if was_playing:
+                    self.toggle_play()
 
     # pylint: enable=duplicate-code
 
@@ -1087,12 +1095,13 @@ class TrajectoryResultDialog(QDialog):
         if getattr(self, "timer", None) is not None and self.timer.isActive():
             self.timer.stop()
         self.is_playing = False  # ensure bond orders run in update_structure below
-        if self.restore_structure is not None:
+        suppress = getattr(self.parent(), "_suppress_restore", False) is True
+        if not suppress and self.restore_structure is not None:
             try:
                 self.restore_structure()
             except (RuntimeError, AttributeError) as e:
                 logging.warning("Could not restore the final structure on close: %s", e)
-        elif self.all_steps and self.all_steps[-1].get("atoms"):
+        elif not suppress and self.all_steps and self.all_steps[-1].get("atoms"):
             # No hub to ask: the last step is the final structure.
             step = self.all_steps[-1]
             self.update_structure(step["atoms"], step["coords"], step.get("lattice"))

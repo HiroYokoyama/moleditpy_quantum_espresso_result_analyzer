@@ -1,7 +1,7 @@
 """Plugin entry points and metadata for the Quantum ESPRESSO Result Analyzer plugin."""
 
 PLUGIN_NAME = "Quantum ESPRESSO Result Analyzer"
-PLUGIN_VERSION = "0.4.1"
+PLUGIN_VERSION = "0.4.2"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "[Under development] Analyzer for Quantum ESPRESSO pw.x output files "
@@ -110,6 +110,7 @@ def _on_document_reset(context):
     win = context.get_window("analyzer")
     if win is not None:
         try:
+            win._suppress_restore = True
             win.close()
         except (RuntimeError, AttributeError) as e:
             logging.warning(

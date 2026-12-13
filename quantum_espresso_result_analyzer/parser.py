@@ -192,7 +192,10 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
             else:
                 self.data["termination_status"] = "Terminated normally"
         self.data["converged"] = self._geometry_converged()
-        self.data["noncollinear"] = "Noncollinear calculation" in self.raw_content
+        self.data["noncollinear"] = (
+            "Noncollinear calculation" in self.raw_content
+            or "Non magnetic calculation with spin-orbit" in self.raw_content
+        )
 
     def _last_scf_unconverged(self):
         """Whether the last SCF of the run ended with "convergence NOT achieved".

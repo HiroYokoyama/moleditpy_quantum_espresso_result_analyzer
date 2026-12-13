@@ -25,7 +25,7 @@ _BANG = re.compile(rf"^!+\s+total energy\s+=\s+({_NUM})\s+Ry")
 #: pw.x writes the atom as I4 and the type as I2: past 9999 atoms (or 99
 #: types) the field is asterisks, and the row still holds a force.
 _FORCE = re.compile(
-    rf"^\s*atom\s+(\d+|\*+)\s+type\s+(?:\d+|\*+)\s+force\s+=\s+({_NUM})\s+({_NUM})\s+({_NUM})"
+    rf"^\s*atom\s+(\d+|\*+)\s+type\s+(?:\d+|\*+)\s+force\s+=\s*({_NUM})\s*({_NUM})\s*({_NUM})"
 )
 _TOTAL_FORCE = re.compile(rf"Total force\s+=\s+({_NUM})")
 _STRESS = re.compile(rf"total\s+stress\s+\(Ry/bohr\*\*3\)\s+\(kbar\)\s+P=\s*({_NUM})")
@@ -101,7 +101,7 @@ _SERIAL_THREADS = re.compile(
 _THREAD_LABEL = "OpenMP threads per MPI process"
 _NKS = re.compile(r"number of k points=\s*(\d+)")
 _KLIST = re.compile(
-    rf"k\(\s*\d+\)\s*=\s*\(\s*({_NUM})\s+({_NUM})\s+({_NUM})\s*\),\s*wk\s*=\s*({_NUM})"
+    rf"k\(\s*(?:\d+|\*+)\)\s*=\s*\(\s*({_NUM})\s*({_NUM})\s*({_NUM})\s*\),\s*wk\s*=\s*({_NUM})"
 )
 _TIMING_HEADER = re.compile(r"^\s*(Called by \S+:|[A-Za-z][A-Za-z ]* routines)\s*$")
 _SYMMETRY = re.compile(r"^\s*(\d+ Sym\. Ops\..*found.*|No symmetry found.*)$")
@@ -404,12 +404,12 @@ class _StepsParsingMixin:
                     current["pressure_kbar"] = _f(match.group(1))
                     rows = []
                     for row in lines[i + 1 : i + 4]:
-                        try:
-                            values = [_f(v) for v in row.split()]
-                        except ValueError:
-                            continue  # a row cut short by a running job
-                        if len(values) == 6:
-                            rows.append(values)
+                        tokens = re.findall(_NUM, row)
+                        if len(tokens) == 6:
+                            try:
+                                rows.append([_f(v) for v in tokens])
+                            except ValueError:
+                                continue  # a row cut short by a running job
                     if len(rows) == 3:
                         current["stress_ry_bohr3"] = [r[:3] for r in rows]
                         current["stress_kbar"] = [r[3:] for r in rows]
@@ -787,9 +787,10 @@ class _StepsParsingMixin:
             elif "SPIN DOWN" in line:
                 channel = "down"
             elif _KPOINT.match(line):
-                coords = [
-                    _value(v) for v in _FLOAT.findall(_KPOINT.match(line).group(1))
-                ]
+                coords = []
+                for v in _FLOAT.findall(_KPOINT.match(line).group(1)):
+                    count = max(1, len(v) // 7) if v.startswith("*") else 1
+                    coords.extend([_value(v)] * count)
                 values = []
                 j = i + 1
                 while j < len(lines):

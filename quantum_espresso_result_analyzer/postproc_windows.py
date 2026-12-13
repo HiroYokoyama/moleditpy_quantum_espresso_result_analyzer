@@ -799,8 +799,10 @@ class PhononDialog(PlotDialog):
             ax_dos = self.figure.add_subplot(grid[1], sharey=ax)
         elif self.freq:
             ax, ax_dos = self.figure.add_subplot(111), None
-        else:
+        elif with_dos:
             ax, ax_dos = None, self.figure.add_subplot(111)
+        else:
+            ax, ax_dos = None, None
         if ax is not None:
             q = self.freq["qpoints"]
             xs = path_distances(q)
@@ -1151,10 +1153,11 @@ class ModesDialog(PlotDialog):
     def _plot_spectrum(self, ax):
         rows = self.current_rows()
         width = self.spin_width.value()
-        top = max((r["cm1"] for r in rows), default=100.0)
-        xs = [i * (top * 1.2 + 50) / 1000 for i in range(1001)]
-        headers, columns = ["Frequency (cm-1)"], [xs]
         centres = [r["cm1"] for r in rows]
+        lo = min(0.0, min(centres, default=0.0) - max(50.0, width * 5))
+        hi = max(100.0, max(centres, default=100.0) * 1.2 + 50.0)
+        xs = [lo + i * (hi - lo) / 1000 for i in range(1001)]
+        headers, columns = ["Frequency (cm-1)"], [xs]
         for key, check, colour, name in (
             ("ir", self.chk_ir, "#d62728", "IR"),
             ("raman", self.chk_raman, "#1f77b4", "Raman"),
@@ -1183,6 +1186,12 @@ class ModesDialog(PlotDialog):
             columns.append(ys)
         if len(headers) == 1:
             ax.vlines(centres, 0, 1, color="#555555")
+            headers = ["Mode", "Frequency (cm-1)", "Frequency (THz)"]
+            columns = [
+                [r["index"] for r in rows],
+                [r["cm1"] for r in rows],
+                [r["thz"] for r in rows],
+            ]
         mode = self.selected_mode()
         if mode is not None:
             chosen = next(
@@ -1249,11 +1258,26 @@ class ModesDialog(PlotDialog):
         try:
             import pyvista as pv  # pylint: disable=import-outside-toplevel
 
+            # Choose a global phase that maximizes the real displacement
+            # norm so complex modes near +/-i (or circularly polarized modes
+            # where sum(u^2) == 0) do not vanish at phase=0.
+            vecs = mode.get("vector") or ()
+            phase_sum = sum(c * c for atom_u in vecs for c in atom_u)
+            if abs(phase_sum) > 1e-12:
+                arrow_phase = -0.5 * math.atan2(phase_sum.imag, phase_sum.real)
+            elif any(
+                sum(abs(c) ** 2 for c in atom_u) > 4e-4
+                and sum(c.real**2 for c in atom_u) < 4e-4
+                for atom_u in vecs
+            ):
+                arrow_phase = 0.25 * math.pi
+            else:
+                arrow_phase = 0.0
             rest = postproc.mode_frame(
-                self.structure, mode, q, 0.0, 0.0, self.repeats()
+                self.structure, mode, q, arrow_phase, 0.0, self.repeats()
             )[1]
             moved = postproc.mode_frame(
-                self.structure, mode, q, 0.0, 1.0, self.repeats()
+                self.structure, mode, q, arrow_phase, 1.0, self.repeats()
             )[1]
             for i, (a, b) in enumerate(zip(rest, moved)):
                 vec = [b[c] - a[c] for c in range(3)]
@@ -1455,6 +1479,8 @@ class EpsilonDialog(PlotDialog):
             else:
                 series = {comp: comps.get(comp, [])}
             for axis, ys in series.items():
+                if not ys:
+                    continue
                 label = f"{title} {axis}".strip()
                 ax.plot(
                     xs,

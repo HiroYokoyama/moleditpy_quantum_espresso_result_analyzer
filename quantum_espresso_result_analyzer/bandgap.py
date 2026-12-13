@@ -93,14 +93,19 @@ def _edges_by_level(per_k, level):
 
 
 def _edges_by_count(per_k, occupied):
-    """(vbm, cbm, False) with the lowest *occupied* bands filled."""
+    """(vbm, cbm, overlap) with the lowest *occupied* bands filled."""
     tops, bottoms = [], []
     for k, values in enumerate(per_k):
         if 0 < occupied <= len(values) and math.isfinite(values[occupied - 1]):
             tops.append((values[occupied - 1], k, occupied - 1))
         if occupied < len(values) and math.isfinite(values[occupied]):
             bottoms.append((values[occupied], k, occupied))
-    return _highest(tops), _lowest(bottoms), False
+    vbm, cbm = _highest(tops), _lowest(bottoms)
+    if vbm is None or cbm is None:
+        return vbm, cbm, False
+    # pylint: disable-next=unsubscriptable-object
+    overlap = cbm[0] < vbm[0] - _TOLERANCE
+    return vbm, cbm, overlap
 
 
 def _smallest_direct(per_k, vbm_band, cbm_band, level=None):
@@ -184,7 +189,7 @@ def _summary(channel, per_k, vbm, cbm, crossing, level):
     }
     if crossing or vbm is None or cbm is None:
         return out
-    out["gap"] = cbm[0] - vbm[0]
+    out["gap"] = max(0.0, cbm[0] - vbm[0])
     out["direct"] = vbm[1] == cbm[1]
     direct = _smallest_direct(per_k, vbm[2], cbm[2], level)
     if direct:
@@ -205,7 +210,10 @@ def _overall(result):
     result["direct_gap"] = None
     if result["metal"] or not result["vbm"] or not result["cbm"]:
         return
-    result["gap"] = result["cbm"]["energy"] - result["vbm"]["energy"]
+    if result["cbm"]["energy"] < result["vbm"]["energy"] - _TOLERANCE:
+        result["metal"] = True
+        return
+    result["gap"] = max(0.0, result["cbm"]["energy"] - result["vbm"]["energy"])
     result["direct"] = result["vbm"]["k_index"] == result["cbm"]["k_index"]
     directs = [p["direct_gap"] for p in parts if p["direct_gap"]]
     if len(parts) == 1 and directs:

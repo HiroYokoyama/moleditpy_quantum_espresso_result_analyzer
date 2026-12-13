@@ -78,7 +78,8 @@ def summary_text(rows):
         # The first step has the starting velocities; leave it out of the mean.
         mean_t = mean_of(rows, "temperature_k", skip=1 if len(rows) > 1 else 0)
         if mean_t is not None:
-            parts.append(f"Mean temperature {mean_t:.1f} K (after step 1)")
+            suffix = " (after step 1)" if len(rows) > 1 else ""
+            parts.append(f"Mean temperature {mean_t:.1f} K{suffix}")
     drift = drift_per_ps(rows)
     if drift is not None:
         parts.append(f"conserved-energy drift {drift * RY_TO_EV * 1000:.3f} meV/ps")

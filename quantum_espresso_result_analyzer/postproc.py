@@ -340,7 +340,7 @@ def group_pdos(pdos, by):
             label = f"{p['element']} {p['l']}"
         else:
             label = f"{p['element']}{p['atom']} {p['l']}"
-        if p["j"] is not None:
+        if p["j"] is not None and by in ("element_l", "atom_l"):
             label += f" j={p['j']:g}"
         target = groups.setdefault(
             label, {c: [0.0] * len(pdos["energies"]) for c in channels}
@@ -390,6 +390,8 @@ def read_plot_file(path):
         values = _plot_floats(line)
         if values is None:
             break
+        if not values:
+            continue
         numbers.append(values)
     kpoints, values = [], []
     i = 0
@@ -547,7 +549,7 @@ def bands_companion(path):
 
 
 _STATE = re.compile(
-    r"state #\s*(\d+):\s*atom\s+(\d+)\s*\(\s*(\S+?)\s*\)\s*,\s*wfc\s+(\d+)\s*\(l=\s*(\d+)"
+    r"state #\s*(\d+):\s*atom\s+(\d+)\s*\(\s*(\S+?)\s*\)\s*,\s*wfc\s+(\d+)\s*\((?:j=\s*[\d.]+\s+)?l=\s*(\d+)"
 )
 _KLINE = re.compile(
     r"^\s*k =\s+(" + _FLOAT + r")\s+(" + _FLOAT + r")\s+(" + _FLOAT + r")"
@@ -697,8 +699,15 @@ def convert_phonon_dos(dos_per_cm1, unit):
 
 
 def _namelist_value(text, key):
-    match = re.search(r"\b" + key + r"\s*=\s*['\"]?([^'\"\s,/]+)", text, re.IGNORECASE)
-    return match.group(1) if match else None
+    match = re.search(
+        r"\b" + key + r"\s*=\s*(?:'([^']*)'|\"([^\"]*)\"|([^\s,/]+))",
+        text,
+        re.IGNORECASE,
+    )
+    if not match:
+        return None
+    val = next(g for g in match.groups() if g is not None).strip()
+    return val or None
 
 
 def matdyn_input_for(freq_path):
@@ -765,11 +774,9 @@ def _matdyn_writer(modes_path):
     (not divided by the square root of the mass); both are laid out alike.
     """
     directory, name = os.path.split(modes_path)
-    for text in _inputs(directory).values():
-        if "&input" not in text.lower():
-            continue
+    for _candidate, text in _matdyn_inputs(directory):
         for key, default in (("flvec", "matdyn.modes"), ("fleig", "matdyn.eig")):
-            if (_namelist_value(text, key) or default) == name:
+            if _file_value(text, key, default) == name:
                 return text, key
     return None, None
 
@@ -1189,7 +1196,7 @@ def prefix_for(path):
     target = os.path.basename(pdos) if pdos else name
     for text in inputs.values():
         for key in ("filpdos", "fildos", "filband"):
-            if _namelist_value(text, key) == target:
+            if _file_value(text, key) == target:
                 return _prefix_of(text)
     return os.path.basename(pdos) if pdos else None
 

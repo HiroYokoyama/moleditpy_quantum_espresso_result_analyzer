@@ -20,7 +20,7 @@ def encode_frames_to_gif(images, path, fps, transparent, use_hq):
         if use_hq:
             if transparent:
                 # Alpha preservation with adaptive palette
-                alpha = img.split()[3]
+                alpha = img.convert("RGBA").split()[3]
                 img_rgb = img.convert("RGB")
                 # Quantize to 255 colors to leave room for transparency
                 img_p = img_rgb.convert("P", palette=Image.Palette.ADAPTIVE, colors=255)

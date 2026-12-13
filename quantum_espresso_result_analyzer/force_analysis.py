@@ -1215,6 +1215,17 @@ class ForceViewerDialog(QDialog):
                     e,
                 )
             self.graph_dlg = None
+        if (
+            getattr(self.parent_dlg, "_suppress_restore", False) is not True
+            and hasattr(self.parent_dlg, "redraw_structure")
+        ):
+            try:
+                self.parent_dlg.redraw_structure()
+            except (RuntimeError, AttributeError) as e:
+                logging.warning(
+                    "Force analysis: could not restore the final structure on close: %s",
+                    e,
+                )
         # accept() not super().closeEvent(): QDialog.closeEvent calls reject(),
         # which is routed back through close() and would recurse.
         event.accept()

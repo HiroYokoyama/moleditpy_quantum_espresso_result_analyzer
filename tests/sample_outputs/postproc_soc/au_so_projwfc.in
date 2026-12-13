@@ -1,0 +1,7 @@
+&projwfc
+  prefix = 'au_so'
+  outdir = './tmp_au_so'
+  filpdos = 'au_so'
+  degauss = 0.02
+  DeltaE = 0.1
+/

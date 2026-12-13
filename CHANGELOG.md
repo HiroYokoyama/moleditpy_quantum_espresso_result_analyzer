@@ -4,6 +4,60 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 0.4.2 — 2026-12-13
+
+Full scientific and UI audit fixes: eight wrong-results fixes, Fortran
+fused-column parser hardening, and display/lifecycle fixes.
+
+### Wrong results
+
+- **Non-magnetic spin-orbit (`lspinorb = .true.`) runs treated as 2 electrons per band**
+  (0.4.1 and earlier): when `starting_magnetization` is not set, `pw.x` prints
+  `"Non magnetic calculation with spin-orbit"` instead of `"Noncollinear calculation"`,
+  leaving `data["noncollinear"]` false and halving the electron-count occupied
+  band index in `bands` runs.
+
+- **Negative band gap for overlapping bands** (0.4.1 and earlier): even-electron
+  metals/semimetals in `bands` runs (electron-count mode) and spin-polarized
+  two-Fermi-energy runs with cross-channel band overlap reported a negative gap
+  instead of metallic behaviour.
+- **SOC PDOS grouping by element or atom** (0.4.1 and earlier): `group_pdos`
+  appended `j=...` even for `"element"` and `"atom"` groupings, merging
+  different-$l$ orbitals of the same $j$. `j` is now appended only for
+  orbital-resolved (`element_l`, `atom_l`) groupings.
+- **SOC `projwfc.x` fat-bands reader** (0.4.1 and earlier): `_STATE` did not
+  accept `j=...` before `l=...`, failing on every `lspinorb = .true.`
+  `projwfc.x` output.
+- **Quoted paths with `/` in namelists** (0.4.1 and earlier): `_namelist_value`
+  stopped at `/`, truncating paths like `'./si444.fc'` and skipping
+  $1/\sqrt{M}$ mass-weighting for `fleig` eigenvectors, `E_F` discovery, and
+  `matdyn_lattice`.
+- **Default `matdyn.modes`/`matdyn.eig` writer mismatch** (0.4.1 and earlier):
+  `_matdyn_writer` matched any `&input` file (such as `dynmat.in` or `q2r.in`),
+  dropping 3D structure/labels and skipping `fleig` mass-weighting.
+- **Blank lines in `&plot` files (`filband`, `flfrq`)** (0.4.1 and earlier):
+  empty lines shifted all subsequent k-points and eigenvalues/frequencies.
+- **CIF / POSCAR export** (0.4.1 and earlier): left-handed cells (`det < 0`)
+  are now converted to right-handed cells with identical Cartesian coordinates;
+  non-orthogonal cells with partial `if_pos` constraints write POSCAR in
+  `Cartesian` mode so VASP `Selective dynamics` matches QE's Cartesian axes.
+
+### Fixed
+
+- **Complex phonon 3D arrows**: static arrows now pick the global phase that
+  maximizes the real displacement norm so modes near $\pm i$ do not vanish.
+- **Gamma-point phonon spectrum & CSV**: imaginary modes (`< 0 cm⁻¹`) are no
+  longer clipped at 0, and `fildyn`-only CSV export writes the actual modes.
+- **Fortran fused-column parsing**: large negative forces (`<= -1000 Ry/Bohr`),
+  high-pressure kbar stress tensors (`<= -10 GPa`), adjacent overflowed k-point
+  asterisks, and `nk >= 100000` k-point indices now parse cleanly.
+- **Lifecycle & display**: close `postproc_windows` on file change/close/`File -> New`;
+  do not resurrect the closed QE structure on `File -> New`; guard `save_gif()`
+  against mid-export close; restore final structure/supercell when `ForceViewerDialog`
+  closes; clamp log-scale highlight marker at `1e-7`; handle RGB frames in
+  `encode_frames_to_gif`; skip missing components in `EpsilonDialog`; omit
+  `"(after step 1)"` on single-row MD summaries.
+
 ## 0.4.1 — 2026-12-12
 
 Display fixes: what the windows showed or labelled was wrong or missing,
