@@ -4,6 +4,12 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 1.0.2 — 2026-12-14
+
+Metadata release: README carries the Zenodo concept DOI badge
+(10.5281/zenodo.25158909), including in the shipped ZIP. No code or
+behaviour changes.
+
 ## 1.0.1 — 2026-12-14
 
 Metadata release: Zenodo DOI archiving enabled for this repository. No code
