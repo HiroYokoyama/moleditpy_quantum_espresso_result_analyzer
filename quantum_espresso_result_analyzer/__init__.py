@@ -1,7 +1,7 @@
 """Plugin entry points and metadata for the Quantum ESPRESSO Result Analyzer plugin."""
 
 PLUGIN_NAME = "Quantum ESPRESSO Result Analyzer"
-PLUGIN_VERSION = "1.0.3"
+PLUGIN_VERSION = "1.0.4"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Analyzer for Quantum ESPRESSO pw.x output files "
@@ -13,7 +13,7 @@ PLUGIN_DESCRIPTION = (
 )
 PLUGIN_TAGS = ["Analysis", "DFT", "File"]
 PLUGIN_SUPPORTED_MOLEDITPY_VERSION = ">=5.0.0, <6.0.0"
-PLUGIN_SUPPORTED_PYTHON_VERSION = ">=3.9, <3.15"
+PLUGIN_SUPPORTED_PYTHON_VERSION = ">=3.9"
 PLUGIN_DEPENDENCIES = ["rdkit", "PySide6-Essentials", "matplotlib", "Pillow"]
 PLUGIN_OPTIONAL_DEPENDENCIES = []
 PLUGIN_LICENSE = "LGPL-3.0-or-later"
