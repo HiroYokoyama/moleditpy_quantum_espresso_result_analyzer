@@ -8,10 +8,10 @@ from PySide6.QtCore import QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QApplication,
-    QComboBox,
     QDialog,
     QFileDialog,
     QGridLayout,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -540,8 +540,9 @@ class QEResultAnalyzerDialog(QDialog):
             grid.addWidget(button, n // 2, n % 2)
 
         # Supercell: the final structure repeated along a, b and c.
-        super_row = QHBoxLayout()
-        super_row.addWidget(QLabel("Supercell:"))
+        super_box = QGroupBox("Supercell")
+        super_layout = QVBoxLayout(super_box)
+        spin_row = QHBoxLayout()
         self.supercell_spins = []
         for axis in "abc":
             spin = QSpinBox()
@@ -549,12 +550,19 @@ class QEResultAnalyzerDialog(QDialog):
             spin.setValue(1)
             spin.setPrefix(f"{axis} ")
             spin.setToolTip(f"Copies of the cell along {axis}")
-            super_row.addWidget(spin)
+            spin_row.addWidget(spin)
             self.supercell_spins.append(spin)
-        super_row.addStretch()
-        layout.addLayout(super_row)
+        self.supercell_box_button = QPushButton("Big box")
+        self.supercell_box_button.setCheckable(True)
+        self.supercell_box_button.setChecked(self.supercell_box)
+        self.supercell_box_button.setToolTip(
+            "Pressed: one box around the whole supercell.\n"
+            "Released: the box of the original cell."
+        )
+        self.supercell_box_button.toggled.connect(self._supercell_box_toggled)
+        spin_row.addWidget(self.supercell_box_button)
+        super_layout.addLayout(spin_row)
 
-        # Second line: shortcuts, then Show / Reset (keeps the window narrow).
         super_btn_row = QHBoxLayout()
         self.supercell_presets = []
         for n in (2, 3):
@@ -573,23 +581,8 @@ class QEResultAnalyzerDialog(QDialog):
         self.btn_supercell_reset.setToolTip("Back to the cell itself (1 x 1 x 1)")
         self.btn_supercell_reset.clicked.connect(self.reset_supercell)
         super_btn_row.addWidget(self.btn_supercell_reset)
-        super_btn_row.addStretch()
-        layout.addLayout(super_btn_row)
-
-        # Third line: which box the 3D view draws around a supercell.
-        box_row = QHBoxLayout()
-        box_row.addWidget(QLabel("Cell box:"))
-        self.supercell_box_combo = QComboBox()
-        self.supercell_box_combo.addItems(["Original cell", "Whole supercell"])
-        self.supercell_box_combo.setCurrentIndex(1 if self.supercell_box else 0)
-        self.supercell_box_combo.setToolTip(
-            "The box drawn around a supercell: the cell it was repeated from, "
-            "or the whole repeated cell"
-        )
-        self.supercell_box_combo.currentIndexChanged.connect(self._supercell_box_chosen)
-        box_row.addWidget(self.supercell_box_combo)
-        box_row.addStretch()
-        layout.addLayout(box_row)
+        super_layout.addLayout(super_btn_row)
+        layout.addWidget(super_box)
 
         layout.addStretch()
         btn_layout = QHBoxLayout()
@@ -809,7 +802,7 @@ class QEResultAnalyzerDialog(QDialog):
         for widget in [
             *self.supercell_spins,
             *self.supercell_presets,
-            self.supercell_box_combo,
+            self.supercell_box_button,
             self.btn_supercell,
             self.btn_supercell_reset,
         ]:
@@ -906,9 +899,9 @@ class QEResultAnalyzerDialog(QDialog):
         )
         self.redraw_structure()
 
-    def _supercell_box_chosen(self, index):
+    def _supercell_box_toggled(self, checked):
         """Persist the supercell box option and redraw with it applied."""
-        self.supercell_box = index == 1
+        self.supercell_box = bool(checked)
         save_section(
             self.settings_file,
             "structure_settings",

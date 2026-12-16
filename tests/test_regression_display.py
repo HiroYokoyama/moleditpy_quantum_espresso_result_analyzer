@@ -159,7 +159,7 @@ class TestSupercellStaysShown(_HubCase):
         with patch.object(G, "save_section") as save, patch.object(
             self.dlg, "redraw_structure"
         ) as redraw:
-            self.dlg._supercell_box_chosen(1)
+            self.dlg._supercell_box_toggled(True)
         self.assertTrue(self.dlg.supercell_box)
         self.assertEqual(save.call_args.args[2], {"supercell_box": True})
         redraw.assert_called_once()
