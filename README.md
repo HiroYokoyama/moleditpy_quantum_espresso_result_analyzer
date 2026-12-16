@@ -77,7 +77,9 @@ All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
   Attach Unit Cell), so the Quantum ESPRESSO Input Generator and other plugins
   that read the cell can take it up.
 - **Supercell**: the final structure repeated a x b x c times (up to 10 along
-  each axis), with the larger box; Reset goes back to the cell.
+  each axis), inside the box of the original cell (the Box button switches
+  to one box around the whole supercell); 2x2x2 and 3x3x3 are shortcuts, and
+  Reset goes back to the cell.
 - **SCF trace**: total energy, estimated accuracy and magnetization per
   iteration, for every SCF of the run.
 - **Band gap**: the gap, direct or indirect, with the band and k point of the
