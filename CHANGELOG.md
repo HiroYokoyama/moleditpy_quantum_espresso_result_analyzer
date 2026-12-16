@@ -4,6 +4,16 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 1.1.0 — 2026-12-16
+
+- **Supercell shortcuts**: `2x2x2` and `3x3x3` buttons set the a, b and c
+  repeats and show the supercell at once.
+- **Narrower main window**: the Supercell row is split in two (a, b, c on the
+  first line; the shortcuts, Show and Reset on the second), so the window is as
+  narrow as the ORCA Result Analyzer's (minimum width 572 px down to 398 px).
+- **Cell box of a supercell**: the 3D view keeps drawing the original cell
+  around the repeated atoms instead of one box around the whole supercell.
+
 ## 1.0.4 — 2026-12-16
 
 - `PLUGIN_SUPPORTED_PYTHON_VERSION` is now `">=3.9"` (was `">=3.9, <3.15"`): the plugin no longer declares an upper Python bound, so the Plugin Installer stops warning on Python 3.15 and later. Metadata only; no code or behaviour changes.

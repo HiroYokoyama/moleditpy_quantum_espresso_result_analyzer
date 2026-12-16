@@ -551,18 +551,30 @@ class QEResultAnalyzerDialog(QDialog):
             spin.setToolTip(f"Copies of the cell along {axis}")
             super_row.addWidget(spin)
             self.supercell_spins.append(spin)
+        super_row.addStretch()
+        layout.addLayout(super_row)
+
+        # Second line: shortcuts, then Show / Reset (keeps the window narrow).
+        super_btn_row = QHBoxLayout()
+        self.supercell_presets = []
+        for n in (2, 3):
+            preset = QPushButton(f"{n}x{n}x{n}")
+            preset.setToolTip(f"Show a {n} x {n} x {n} supercell")
+            preset.clicked.connect(lambda _=False, n=n: self.show_supercell_preset(n))
+            super_btn_row.addWidget(preset)
+            self.supercell_presets.append(preset)
         self.btn_supercell = QPushButton("Show")
         self.btn_supercell.setToolTip(
             "Show the final structure repeated in the 3D view (1 x 1 x 1: the cell itself)"
         )
         self.btn_supercell.clicked.connect(self.show_supercell)
-        super_row.addWidget(self.btn_supercell)
+        super_btn_row.addWidget(self.btn_supercell)
         self.btn_supercell_reset = QPushButton("Reset")
         self.btn_supercell_reset.setToolTip("Back to the cell itself (1 x 1 x 1)")
         self.btn_supercell_reset.clicked.connect(self.reset_supercell)
-        super_row.addWidget(self.btn_supercell_reset)
-        super_row.addStretch()
-        layout.addLayout(super_row)
+        super_btn_row.addWidget(self.btn_supercell_reset)
+        super_btn_row.addStretch()
+        layout.addLayout(super_btn_row)
 
         layout.addStretch()
         btn_layout = QHBoxLayout()
@@ -779,7 +791,12 @@ class QEResultAnalyzerDialog(QDialog):
         has_cell = bool(data.get("atoms")) and cell_property_json(
             data.get("lattice") or []
         ) is not None
-        for widget in [*self.supercell_spins, self.btn_supercell, self.btn_supercell_reset]:
+        for widget in [
+            *self.supercell_spins,
+            *self.supercell_presets,
+            self.btn_supercell,
+            self.btn_supercell_reset,
+        ]:
             widget.setEnabled(has_cell)
         if hasattr(self, "export_action"):
             self.export_action.setEnabled(has_cell)
@@ -796,6 +813,12 @@ class QEResultAnalyzerDialog(QDialog):
         structure_export.ask_and_save(
             self, self.file_path, data, title or "structure", data.get("free_axes")
         )
+
+    def show_supercell_preset(self, n):
+        """Set the repeats to n x n x n and show that supercell."""
+        for spin in self.supercell_spins:
+            spin.setValue(n)
+        self.show_supercell()
 
     def reset_supercell(self):
         """Set the repeats back to 1 x 1 x 1 and show the cell itself."""
@@ -820,11 +843,12 @@ class QEResultAnalyzerDialog(QDialog):
         return (
             [site.element for site in cell.atoms],
             [[float(v) for v in site.cart] for site in cell.atoms],
-            [[float(v) for v in row] for row in cell.lattice],
+            # The box stays the original cell, so the repeats show inside it.
+            [[float(v) for v in row] for row in data.get("lattice") or []],
         )
 
     def show_supercell(self):
-        """Show the final structure repeated a x b x c times, with the larger box."""
+        """Show the final structure repeated a x b x c times, in the original cell box."""
         repeats = self._repeats()
         if not repeats or repeats == (1, 1, 1):
             self.load_structure_3d(fit_camera=True)
