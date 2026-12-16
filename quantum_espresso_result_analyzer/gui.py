@@ -552,7 +552,7 @@ class QEResultAnalyzerDialog(QDialog):
             spin.setToolTip(f"Copies of the cell along {axis}")
             spin_row.addWidget(spin)
             self.supercell_spins.append(spin)
-        self.supercell_box_button = QPushButton("Big box")
+        self.supercell_box_button = QPushButton("Whole box")
         self.supercell_box_button.setCheckable(True)
         self.supercell_box_button.setChecked(self.supercell_box)
         self.supercell_box_button.setToolTip(
