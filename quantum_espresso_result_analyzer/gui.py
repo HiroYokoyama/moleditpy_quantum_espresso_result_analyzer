@@ -552,12 +552,12 @@ class QEResultAnalyzerDialog(QDialog):
             spin.setToolTip(f"Copies of the cell along {axis}")
             spin_row.addWidget(spin)
             self.supercell_spins.append(spin)
-        self.supercell_box_button = QPushButton("Whole box")
+        self.supercell_box_button = QPushButton(self._box_label(self.supercell_box))
         self.supercell_box_button.setCheckable(True)
         self.supercell_box_button.setChecked(self.supercell_box)
         self.supercell_box_button.setToolTip(
-            "Pressed: one box around the whole supercell.\n"
-            "Released: the box of the original cell."
+            "Box: whole - one box around the whole supercell.\n"
+            "Box: cell - the box of the original cell."
         )
         self.supercell_box_button.toggled.connect(self._supercell_box_toggled)
         spin_row.addWidget(self.supercell_box_button)
@@ -899,9 +899,15 @@ class QEResultAnalyzerDialog(QDialog):
         )
         self.redraw_structure()
 
+    @staticmethod
+    def _box_label(whole):
+        """Text of the box button: the box it draws now."""
+        return "Box: whole" if whole else "Box: cell"
+
     def _supercell_box_toggled(self, checked):
         """Persist the supercell box option and redraw with it applied."""
         self.supercell_box = bool(checked)
+        self.supercell_box_button.setText(self._box_label(self.supercell_box))
         save_section(
             self.settings_file,
             "structure_settings",
