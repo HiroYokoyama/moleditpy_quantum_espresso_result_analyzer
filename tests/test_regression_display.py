@@ -136,6 +136,38 @@ class TestSupercellStaysShown(_HubCase):
         self.assertIsNone(load.call_args.kwargs.get("structure"))
         self.assertEqual([s.value() for s in self.dlg.supercell_spins], [1, 1, 1])
 
+    def test_presets_set_the_repeats_and_show(self):
+        labels = [b.text() for b in self.dlg.supercell_presets]
+        self.assertEqual(labels, ["2x2x2", "3x3x3"])
+        with patch.object(self.dlg, "show_supercell") as show:
+            self.dlg.supercell_presets[1].clicked.emit()
+        self.assertEqual([s.value() for s in self.dlg.supercell_spins], [3, 3, 3])
+        show.assert_called_once()
+
+    def test_supercell_keeps_the_original_cell_box(self):
+        atoms, _coords, lattice = self.dlg._supercell_structure((2, 2, 2))
+        self.assertEqual(len(atoms), 16)
+        self.assertEqual(lattice, self.dlg.parser.data["lattice"])
+
+    def test_whole_supercell_box_can_be_chosen(self):
+        self.dlg.supercell_box = True
+        lattice = self.dlg._supercell_structure((2, 2, 2))[2]
+        original = self.dlg.parser.data["lattice"]
+        self.assertAlmostEqual(lattice[0][1], 2 * original[0][1])
+
+    def test_toggle_saves_and_redraws(self):
+        with patch.object(G, "save_section") as save, patch.object(
+            self.dlg, "redraw_structure"
+        ) as redraw:
+            self.dlg._supercell_box_toggled(True)
+        self.assertTrue(self.dlg.supercell_box)
+        self.assertEqual(save.call_args.args[2], {"supercell_box": True})
+        self.assertEqual(self.dlg.supercell_box_button.text(), "Box: whole")
+        with patch.object(G, "save_section"), patch.object(self.dlg, "redraw_structure"):
+            self.dlg._supercell_box_toggled(False)
+        self.assertEqual(self.dlg.supercell_box_button.text(), "Box: cell")
+        redraw.assert_called_once()
+
 
 def _many_levels(n_k, n_bands, seed=1):
     rng = random.Random(seed)

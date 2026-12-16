@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QGridLayout,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -221,11 +222,10 @@ class QEResultAnalyzerDialog(QDialog):
         self.props_dlg = None
         self.postproc_dlg = None
         self.settings_file = os.path.join(os.path.dirname(__file__), "settings.json")
-        self.attach_cell = bool(
-            load_section(self.settings_file, "structure_settings").get(
-                "attach_cell", True
-            )
-        )
+        structure_settings = load_section(self.settings_file, "structure_settings")
+        self.attach_cell = bool(structure_settings.get("attach_cell", True))
+        # False: a supercell is drawn inside the original cell's box.
+        self.supercell_box = bool(structure_settings.get("supercell_box", False))
 
         self.setWindowTitle(f"Quantum ESPRESSO Result Analyzer (v{PLUGIN_VERSION})")
         self.resize(450, 615)
@@ -540,8 +540,9 @@ class QEResultAnalyzerDialog(QDialog):
             grid.addWidget(button, n // 2, n % 2)
 
         # Supercell: the final structure repeated along a, b and c.
-        super_row = QHBoxLayout()
-        super_row.addWidget(QLabel("Supercell:"))
+        super_box = QGroupBox("Supercell")
+        super_layout = QVBoxLayout(super_box)
+        spin_row = QHBoxLayout()
         self.supercell_spins = []
         for axis in "abc":
             spin = QSpinBox()
@@ -549,20 +550,39 @@ class QEResultAnalyzerDialog(QDialog):
             spin.setValue(1)
             spin.setPrefix(f"{axis} ")
             spin.setToolTip(f"Copies of the cell along {axis}")
-            super_row.addWidget(spin)
+            spin_row.addWidget(spin)
             self.supercell_spins.append(spin)
+        self.supercell_box_button = QPushButton(self._box_label(self.supercell_box))
+        self.supercell_box_button.setCheckable(True)
+        self.supercell_box_button.setChecked(self.supercell_box)
+        self.supercell_box_button.setToolTip(
+            "Box: whole - one box around the whole supercell.\n"
+            "Box: cell - the box of the original cell."
+        )
+        self.supercell_box_button.toggled.connect(self._supercell_box_toggled)
+        spin_row.addWidget(self.supercell_box_button)
+        super_layout.addLayout(spin_row)
+
+        super_btn_row = QHBoxLayout()
+        self.supercell_presets = []
+        for n in (2, 3):
+            preset = QPushButton(f"{n}x{n}x{n}")
+            preset.setToolTip(f"Show a {n} x {n} x {n} supercell")
+            preset.clicked.connect(lambda _=False, n=n: self.show_supercell_preset(n))
+            super_btn_row.addWidget(preset)
+            self.supercell_presets.append(preset)
         self.btn_supercell = QPushButton("Show")
         self.btn_supercell.setToolTip(
             "Show the final structure repeated in the 3D view (1 x 1 x 1: the cell itself)"
         )
         self.btn_supercell.clicked.connect(self.show_supercell)
-        super_row.addWidget(self.btn_supercell)
+        super_btn_row.addWidget(self.btn_supercell)
         self.btn_supercell_reset = QPushButton("Reset")
         self.btn_supercell_reset.setToolTip("Back to the cell itself (1 x 1 x 1)")
         self.btn_supercell_reset.clicked.connect(self.reset_supercell)
-        super_row.addWidget(self.btn_supercell_reset)
-        super_row.addStretch()
-        layout.addLayout(super_row)
+        super_btn_row.addWidget(self.btn_supercell_reset)
+        super_layout.addLayout(super_btn_row)
+        layout.addWidget(super_box)
 
         layout.addStretch()
         btn_layout = QHBoxLayout()
@@ -779,7 +799,13 @@ class QEResultAnalyzerDialog(QDialog):
         has_cell = bool(data.get("atoms")) and cell_property_json(
             data.get("lattice") or []
         ) is not None
-        for widget in [*self.supercell_spins, self.btn_supercell, self.btn_supercell_reset]:
+        for widget in [
+            *self.supercell_spins,
+            *self.supercell_presets,
+            self.supercell_box_button,
+            self.btn_supercell,
+            self.btn_supercell_reset,
+        ]:
             widget.setEnabled(has_cell)
         if hasattr(self, "export_action"):
             self.export_action.setEnabled(has_cell)
@@ -796,6 +822,12 @@ class QEResultAnalyzerDialog(QDialog):
         structure_export.ask_and_save(
             self, self.file_path, data, title or "structure", data.get("free_axes")
         )
+
+    def show_supercell_preset(self, n):
+        """Set the repeats to n x n x n and show that supercell."""
+        for spin in self.supercell_spins:
+            spin.setValue(n)
+        self.show_supercell()
 
     def reset_supercell(self):
         """Set the repeats back to 1 x 1 x 1 and show the cell itself."""
@@ -820,11 +852,17 @@ class QEResultAnalyzerDialog(QDialog):
         return (
             [site.element for site in cell.atoms],
             [[float(v) for v in site.cart] for site in cell.atoms],
-            [[float(v) for v in row] for row in cell.lattice],
+            # By default the box stays the original cell: the repeats show inside it.
+            [
+                [float(v) for v in row]
+                for row in (
+                    cell.lattice if self.supercell_box else data.get("lattice") or []
+                )
+            ],
         )
 
     def show_supercell(self):
-        """Show the final structure repeated a x b x c times, with the larger box."""
+        """Show the final structure repeated a x b x c times, in the original cell box."""
         repeats = self._repeats()
         if not repeats or repeats == (1, 1, 1):
             self.load_structure_3d(fit_camera=True)
@@ -858,6 +896,22 @@ class QEResultAnalyzerDialog(QDialog):
         self.attach_cell = bool(checked)
         save_section(
             self.settings_file, "structure_settings", {"attach_cell": self.attach_cell}
+        )
+        self.redraw_structure()
+
+    @staticmethod
+    def _box_label(whole):
+        """Text of the box button: the box it draws now."""
+        return "Box: whole" if whole else "Box: cell"
+
+    def _supercell_box_toggled(self, checked):
+        """Persist the supercell box option and redraw with it applied."""
+        self.supercell_box = bool(checked)
+        self.supercell_box_button.setText(self._box_label(self.supercell_box))
+        save_section(
+            self.settings_file,
+            "structure_settings",
+            {"supercell_box": self.supercell_box},
         )
         self.redraw_structure()
 
