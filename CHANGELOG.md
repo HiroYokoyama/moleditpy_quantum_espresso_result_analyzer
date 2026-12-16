@@ -4,6 +4,12 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 1.1.1 — 2026-12-16
+
+- **Supercell buttons rearranged**: Show sits beside the a, b and c boxes; the
+  second row is Box: cell / whole, 1x1x1, 2x2x2 and 3x3x3. 1x1x1 replaces
+  Reset (back to the cell itself).
+
 ## 1.1.0 — 2026-12-16
 
 - **Supercell shortcuts**: `2x2x2` and `3x3x3` buttons set the a, b and c

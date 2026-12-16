@@ -138,9 +138,9 @@ class TestSupercellStaysShown(_HubCase):
 
     def test_presets_set_the_repeats_and_show(self):
         labels = [b.text() for b in self.dlg.supercell_presets]
-        self.assertEqual(labels, ["2x2x2", "3x3x3"])
+        self.assertEqual(labels, ["1x1x1", "2x2x2", "3x3x3"])
         with patch.object(self.dlg, "show_supercell") as show:
-            self.dlg.supercell_presets[1].clicked.emit()
+            self.dlg.supercell_presets[2].clicked.emit()
         self.assertEqual([s.value() for s in self.dlg.supercell_spins], [3, 3, 3])
         show.assert_called_once()
 

@@ -552,6 +552,16 @@ class QEResultAnalyzerDialog(QDialog):
             spin.setToolTip(f"Copies of the cell along {axis}")
             spin_row.addWidget(spin)
             self.supercell_spins.append(spin)
+        self.btn_supercell = QPushButton("Show")
+        self.btn_supercell.setToolTip(
+            "Show the final structure repeated in the 3D view (1 x 1 x 1: the cell itself)"
+        )
+        self.btn_supercell.clicked.connect(self.show_supercell)
+        spin_row.addWidget(self.btn_supercell)
+        super_layout.addLayout(spin_row)
+
+        # Second row: the box, then shortcuts (1x1x1 is the cell itself).
+        super_btn_row = QHBoxLayout()
         self.supercell_box_button = QPushButton(self._box_label(self.supercell_box))
         self.supercell_box_button.setCheckable(True)
         self.supercell_box_button.setChecked(self.supercell_box)
@@ -560,27 +570,19 @@ class QEResultAnalyzerDialog(QDialog):
             "Box: cell - the box of the original cell."
         )
         self.supercell_box_button.toggled.connect(self._supercell_box_toggled)
-        spin_row.addWidget(self.supercell_box_button)
-        super_layout.addLayout(spin_row)
-
-        super_btn_row = QHBoxLayout()
+        super_btn_row.addWidget(self.supercell_box_button)
         self.supercell_presets = []
-        for n in (2, 3):
+        for n in (1, 2, 3):
             preset = QPushButton(f"{n}x{n}x{n}")
-            preset.setToolTip(f"Show a {n} x {n} x {n} supercell")
+            tip = (
+                "Back to the cell itself"
+                if n == 1
+                else f"Show a {n} x {n} x {n} supercell"
+            )
+            preset.setToolTip(tip)
             preset.clicked.connect(lambda _=False, n=n: self.show_supercell_preset(n))
             super_btn_row.addWidget(preset)
             self.supercell_presets.append(preset)
-        self.btn_supercell = QPushButton("Show")
-        self.btn_supercell.setToolTip(
-            "Show the final structure repeated in the 3D view (1 x 1 x 1: the cell itself)"
-        )
-        self.btn_supercell.clicked.connect(self.show_supercell)
-        super_btn_row.addWidget(self.btn_supercell)
-        self.btn_supercell_reset = QPushButton("Reset")
-        self.btn_supercell_reset.setToolTip("Back to the cell itself (1 x 1 x 1)")
-        self.btn_supercell_reset.clicked.connect(self.reset_supercell)
-        super_btn_row.addWidget(self.btn_supercell_reset)
         super_layout.addLayout(super_btn_row)
         layout.addWidget(super_box)
 
@@ -804,7 +806,6 @@ class QEResultAnalyzerDialog(QDialog):
             *self.supercell_presets,
             self.supercell_box_button,
             self.btn_supercell,
-            self.btn_supercell_reset,
         ]:
             widget.setEnabled(has_cell)
         if hasattr(self, "export_action"):
@@ -824,16 +825,10 @@ class QEResultAnalyzerDialog(QDialog):
         )
 
     def show_supercell_preset(self, n):
-        """Set the repeats to n x n x n and show that supercell."""
+        """Set the repeats to n x n x n and show that supercell (1: the cell itself)."""
         for spin in self.supercell_spins:
             spin.setValue(n)
         self.show_supercell()
-
-    def reset_supercell(self):
-        """Set the repeats back to 1 x 1 x 1 and show the cell itself."""
-        for spin in self.supercell_spins:
-            spin.setValue(1)
-        self.load_structure_3d(fit_camera=True)
 
     def _repeats(self):
         """The a x b x c repeats the supercell boxes ask for."""
