@@ -149,6 +149,21 @@ class TestSupercellStaysShown(_HubCase):
         self.assertEqual(len(atoms), 16)
         self.assertEqual(lattice, self.dlg.parser.data["lattice"])
 
+    def test_whole_supercell_box_can_be_chosen(self):
+        self.dlg.supercell_box = True
+        lattice = self.dlg._supercell_structure((2, 2, 2))[2]
+        original = self.dlg.parser.data["lattice"]
+        self.assertAlmostEqual(lattice[0][1], 2 * original[0][1])
+
+    def test_toggle_saves_and_redraws(self):
+        with patch.object(G, "save_section") as save, patch.object(
+            self.dlg, "redraw_structure"
+        ) as redraw:
+            self.dlg._supercell_box_chosen(1)
+        self.assertTrue(self.dlg.supercell_box)
+        self.assertEqual(save.call_args.args[2], {"supercell_box": True})
+        redraw.assert_called_once()
+
 
 def _many_levels(n_k, n_bands, seed=1):
     rng = random.Random(seed)

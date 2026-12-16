@@ -8,6 +8,7 @@ from PySide6.QtCore import QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
     QDialog,
     QFileDialog,
     QGridLayout,
@@ -221,11 +222,10 @@ class QEResultAnalyzerDialog(QDialog):
         self.props_dlg = None
         self.postproc_dlg = None
         self.settings_file = os.path.join(os.path.dirname(__file__), "settings.json")
-        self.attach_cell = bool(
-            load_section(self.settings_file, "structure_settings").get(
-                "attach_cell", True
-            )
-        )
+        structure_settings = load_section(self.settings_file, "structure_settings")
+        self.attach_cell = bool(structure_settings.get("attach_cell", True))
+        # False: a supercell is drawn inside the original cell's box.
+        self.supercell_box = bool(structure_settings.get("supercell_box", False))
 
         self.setWindowTitle(f"Quantum ESPRESSO Result Analyzer (v{PLUGIN_VERSION})")
         self.resize(450, 615)
@@ -576,6 +576,21 @@ class QEResultAnalyzerDialog(QDialog):
         super_btn_row.addStretch()
         layout.addLayout(super_btn_row)
 
+        # Third line: which box the 3D view draws around a supercell.
+        box_row = QHBoxLayout()
+        box_row.addWidget(QLabel("Cell box:"))
+        self.supercell_box_combo = QComboBox()
+        self.supercell_box_combo.addItems(["Original cell", "Whole supercell"])
+        self.supercell_box_combo.setCurrentIndex(1 if self.supercell_box else 0)
+        self.supercell_box_combo.setToolTip(
+            "The box drawn around a supercell: the cell it was repeated from, "
+            "or the whole repeated cell"
+        )
+        self.supercell_box_combo.currentIndexChanged.connect(self._supercell_box_chosen)
+        box_row.addWidget(self.supercell_box_combo)
+        box_row.addStretch()
+        layout.addLayout(box_row)
+
         layout.addStretch()
         btn_layout = QHBoxLayout()
         btn_layout.addStretch()
@@ -794,6 +809,7 @@ class QEResultAnalyzerDialog(QDialog):
         for widget in [
             *self.supercell_spins,
             *self.supercell_presets,
+            self.supercell_box_combo,
             self.btn_supercell,
             self.btn_supercell_reset,
         ]:
@@ -843,8 +859,13 @@ class QEResultAnalyzerDialog(QDialog):
         return (
             [site.element for site in cell.atoms],
             [[float(v) for v in site.cart] for site in cell.atoms],
-            # The box stays the original cell, so the repeats show inside it.
-            [[float(v) for v in row] for row in data.get("lattice") or []],
+            # By default the box stays the original cell: the repeats show inside it.
+            [
+                [float(v) for v in row]
+                for row in (
+                    cell.lattice if self.supercell_box else data.get("lattice") or []
+                )
+            ],
         )
 
     def show_supercell(self):
@@ -882,6 +903,16 @@ class QEResultAnalyzerDialog(QDialog):
         self.attach_cell = bool(checked)
         save_section(
             self.settings_file, "structure_settings", {"attach_cell": self.attach_cell}
+        )
+        self.redraw_structure()
+
+    def _supercell_box_chosen(self, index):
+        """Persist the supercell box option and redraw with it applied."""
+        self.supercell_box = index == 1
+        save_section(
+            self.settings_file,
+            "structure_settings",
+            {"supercell_box": self.supercell_box},
         )
         self.redraw_structure()
 

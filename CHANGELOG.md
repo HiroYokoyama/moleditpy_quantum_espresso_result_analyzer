@@ -13,6 +13,8 @@ affected.
   narrow as the ORCA Result Analyzer's (minimum width 572 px down to 398 px).
 - **Cell box of a supercell**: the 3D view keeps drawing the original cell
   around the repeated atoms instead of one box around the whole supercell.
+  The new Cell box drop-down (Original cell / Whole supercell) switches back
+  to the large box; the choice is remembered.
 
 ## 1.0.4 — 2026-12-16
 
