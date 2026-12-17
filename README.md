@@ -6,10 +6,9 @@
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25158909.svg)](https://doi.org/10.5281/zenodo.25158909)
 
 A [MoleditPy](https://github.com/HiroYokoyama/python_molecular_editor)
-plugin that reads Quantum ESPRESSO `pw.x` output (`.out`, `.log`, `.pwo`) and
-shows it the way the Gaussian, GAMESS and ORCA result analyzers do: one window
-that loads the result and puts the structure and its cell in MoleditPy's 3D
-view, and one window per kind of result.
+plugin that reads Quantum ESPRESSO `pw.x` output (`.out`, `.log`, `.pwo`): one
+window that loads the result and puts the structure and its cell in
+MoleditPy's 3D view, and one window per kind of result.
 
 ## Screenshots
 
@@ -148,12 +147,15 @@ moleditpy -r quantum_espresso_result_analyzer xyz si_vcrelax.out --all -o trajec
 
 ## Installation
 
-Install it from MoleditPy's plugin installer, or download
-`quantum_espresso_result_analyzer_<version>.zip` from the
-[releases](https://github.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/releases)
-and run `moleditpy --install-plugin quantum_espresso_result_analyzer_<version>.zip`.
+1. Ensure MoleditPy 5 is installed.
+2. Download the plugin from the
+   [MoleditPy Plugin Explorer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=Quantum+ESPRESSO+Result+Analyzer)
+   and run `moleditpy --install-plugin quantum_espresso_result_analyzer_<version>.zip`,
+   or install it with MoleditPy's Plugin Installer.
+3. Restart MoleditPy: **Quantum ESPRESSO Result Analyzer** appears under
+   Extensions.
 
-Requires MoleditPy 5. No other plugin is needed.
+No other plugin is needed.
 
 ## Development
 
@@ -175,6 +177,12 @@ for `si_vcrelax_damp_nstep.out`, a damped vc-relax from a = 10.30 bohr
 stopped at nstep) and cleaned with
 `tools/sanitize_qe_output.py`. The design is in [docs/DESIGN.md](docs/DESIGN.md).
 
-## License
+## License & Disclaimer
 
 LGPL-3.0-or-later. See [LICENSING.md](LICENSING.md).
+
+Provided *as is* without warranty of any kind, and the author assumes no
+responsibility or liability for the results. Users are responsible for
+checking and validating the results before using them, especially in
+publications. If you find a bug, please
+[open an issue](https://github.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/issues).
