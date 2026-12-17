@@ -266,8 +266,25 @@ class QEResultAnalyzerDialog(QDialog):
 
     # Drag and drop: a folder opens the picker, an output file loads directly.
 
+    def _drop_kind(self, path):
+        """detect_kind of a dragged file, read once per drag rather than on every mouse move."""
+        kinds = getattr(self, "_drag_kinds", None)
+        if kinds is None:
+            kinds = self._drag_kinds = {}
+        if path not in kinds:
+            try:
+                kinds[path] = detect_kind(path) if os.path.isfile(path) else None
+            except OSError as e:
+                logging.warning("Drag and drop: reading %s failed: %s", path, e)
+                kinds[path] = None
+        return kinds[path]
+
     def dragEnterEvent(self, event):
         """Accept a dragged folder or output file, reject anything else."""
+        self._drag_kinds = {}
+        self._judge_drag(event)
+
+    def _judge_drag(self, event):
         mime = event.mimeData()
         if mime.hasUrls():
             for url in mime.urls():
@@ -275,13 +292,13 @@ class QEResultAnalyzerDialog(QDialog):
                 if os.path.isdir(local) or local.lower().endswith(OUTPUT_EXTENSIONS):
                     accept_drop_as_copy(event)
                     return
-                if os.path.isfile(local) and detect_kind(local):
+                if self._drop_kind(local):
                     accept_drop_as_copy(event)
                     return
         event.ignore()
 
     def dragMoveEvent(self, event):
-        self.dragEnterEvent(event)
+        self._judge_drag(event)
 
     def dropEvent(self, event):
         """Open a dropped folder via the file picker, or load a dropped file."""
@@ -289,7 +306,7 @@ class QEResultAnalyzerDialog(QDialog):
             local = url.toLocalFile()
             if os.path.isdir(local):
                 open_it = self._open_directory_path
-            elif os.path.isfile(local) and detect_kind(local):
+            elif self._drop_kind(local):
                 open_it = self._open_postproc_path
             elif local.lower().endswith(OUTPUT_EXTENSIONS) and os.path.isfile(local):
                 open_it = self.load_file

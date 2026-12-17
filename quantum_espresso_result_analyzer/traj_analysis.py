@@ -725,6 +725,20 @@ class TrajectoryResultDialog(QDialog):
 
         mol.AddConformer(conf)
 
+        try:
+            self._draw_step(mol, lattice)
+        # Reached from the slider's signal; RDKit/VTK errors do not map to Python types.
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            logging.error(
+                "Trajectory: drawing a step (%d atoms) in 3D failed: %s",
+                len(atoms),
+                e,
+                exc_info=True,
+            )
+            notify(self, f"Could not draw this step: {e}", 5000)
+
+    def _draw_step(self, mol, lattice):
+        """Bond *mol*, attach the cell and draw it in the shared 3D view."""
         # Determine bonds — skip dummy atoms to avoid RDKit crashes.
         # Skip DetermineBondOrders during animation playback to avoid per-frame
         # latency; connectivity is sufficient while playing.
