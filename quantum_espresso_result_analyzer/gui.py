@@ -699,12 +699,13 @@ class QEResultAnalyzerDialog(QDialog):
                 "again when it has finished.",
             )
             return
-        if not self.close_all_sub_dialogs():
-            return
         try:
             new_parser = load_qe_parser(path, self)
             if new_parser is None:  # cancelled by the user
                 notify(self, "Loading cancelled", 3000)
+                return
+            # Only now: a cancelled or failed load keeps the open file's windows.
+            if not self.close_all_sub_dialogs():
                 return
             self.parser = new_parser
             self.file_path = path
