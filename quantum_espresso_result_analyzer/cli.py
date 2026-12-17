@@ -8,12 +8,13 @@ No QApplication is created.
 
 import argparse
 import json
+import math
 import os
 import sys
 from collections import Counter
 
 from . import PLUGIN_VERSION
-from .bandgap import band_gap
+from .bandgap import band_gap, gap_kind
 from .loading import read_qe_text
 from .parser import QEParser
 from .results import cell_parameters
@@ -83,7 +84,7 @@ def _format_status(data):
         routine = err.get("routine")
         msg = err.get("message")
         detail = f"{routine}: {msg}" if routine and msg else (msg or routine or "")
-        if detail:
+        if detail and detail not in status:
             extras.append(detail)
     unconv = data.get("unconverged_scf") or []
     if unconv:
@@ -143,7 +144,7 @@ def _append_electronic_lines(lines, data):
         if gap.get("metal"):
             lines.append("Band gap:    none (metal)")
         elif gap.get("gap") is not None:
-            kind = "direct" if gap.get("direct") else "indirect"
+            kind = gap_kind(gap)
             lines.append(f"Band gap:    {gap['gap']:.4f} eV ({kind})")
 
     _append_magnetization_and_bands(lines, data)
@@ -281,11 +282,28 @@ def _load(path):
 
 
 def _write(args, text):
+    """Write *text* to -o PATH or standard output; returns the exit status."""
     if args.output:
-        with open(args.output, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text + "\n")
+        try:
+            with open(args.output, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text + "\n")
+        except OSError as exc:
+            print(f"Error: cannot write {args.output}: {exc}", file=sys.stderr)
+            return 1
     else:
         sys.stdout.write(text + "\n")
+    return 0
+
+
+def _jsonable(value):
+    """*value* with every non-finite float (an overflowed field) as None, which JSON has."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: _jsonable(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(item) for item in value]
+    return value
 
 
 def xyz_frame(atoms, coords, comment):
@@ -344,8 +362,7 @@ def _xyz_command(args):
         if data.get("final_energy_ry") is not None:
             comment += f"  E = {data['final_energy_ry']:.8f} Ry"
         frames = [xyz_frame(data["atoms"], data["coords"], comment)]
-    _write(args, "\n".join(frames))
-    return 0
+    return _write(args, "\n".join(frames))
 
 
 def _parse_command(args):
@@ -366,20 +383,37 @@ def _parse_command(args):
                 )
                 return 2
             data = {name: data[name] for name in args.section}
-        text = json.dumps(data, indent=args.indent, ensure_ascii=False, default=str)
+        text = json.dumps(
+            _jsonable(data),
+            indent=args.indent,
+            ensure_ascii=False,
+            default=str,
+            allow_nan=False,
+        )
     else:
         text = "\n".join(summary_lines(os.path.abspath(args.file), data))
-    _write(args, text)
-    return 0
+    return _write(args, text)
 
 
 def main(argv=None):
     """Run the command line with *argv* (default sys.argv[1:]); return the status."""
     parser = _build_parser()
     args = parser.parse_args(argv)
-    if args.command == "parse":
-        return _parse_command(args)
-    if args.command == "xyz":
-        return _xyz_command(args)
+    commands = {"parse": _parse_command, "xyz": _xyz_command}
+    try:
+        if args.command in commands:
+            status = commands[args.command](args)
+            # Flush here: a closed pipe found at interpreter exit gives status 120.
+            sys.stdout.flush()
+            return status
+    except BrokenPipeError:
+        # The reader went away (``| head``): stop quietly, as other tools do.
+        try:
+            fd = sys.stdout.fileno()
+        except (AttributeError, OSError, ValueError):
+            fd = None  # not a real file: nothing is flushed to it at exit
+        if fd is not None:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), fd)
+        return 1
     parser.print_help()
     return 2

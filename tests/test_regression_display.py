@@ -145,7 +145,7 @@ class TestSupercellStaysShown(_HubCase):
         show.assert_called_once()
 
     def test_supercell_keeps_the_original_cell_box(self):
-        atoms, _coords, lattice = self.dlg._supercell_structure((2, 2, 2))
+        atoms, _coords, lattice = self.dlg._supercell_structure((2, 2, 2))[:3]
         self.assertEqual(len(atoms), 16)
         self.assertEqual(lattice, self.dlg.parser.data["lattice"])
 
@@ -161,7 +161,10 @@ class TestSupercellStaysShown(_HubCase):
         ) as redraw:
             self.dlg._supercell_box_toggled(True)
         self.assertTrue(self.dlg.supercell_box)
-        self.assertEqual(save.call_args.args[2], {"supercell_box": True})
+        self.assertEqual(
+            save.call_args.args[2],
+            {"attach_cell": self.dlg.attach_cell, "supercell_box": True},
+        )
         self.assertEqual(self.dlg.supercell_box_button.text(), "Box: whole")
         with patch.object(G, "save_section"), patch.object(self.dlg, "redraw_structure"):
             self.dlg._supercell_box_toggled(False)

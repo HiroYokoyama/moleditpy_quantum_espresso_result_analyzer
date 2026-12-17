@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 
 from . import PLUGIN_VERSION, structure_export
 from .fixed_theme import FixedTheme
-from .loading import load_qe_parser
+from .loading import load_qe_parser, loading_in_progress
 from .postproc import detect_kind
 from .results import dos_available
 from .settings import load_section, save_section
@@ -103,6 +103,7 @@ def status_kind(status):
             "SCF not converged",
             "Terminated (geometry not converged)",
             "Terminated (SCF not converged",
+            "Terminated (stopped",
         )
     ):
         return "warn"
@@ -214,6 +215,7 @@ class QEResultAnalyzerDialog(QDialog):
         self.parser = parser
         self.file_path = file_path
         self.context = context
+        self._draw_error = ""
         self.scf_dlg = None
         self.traj_dlg = None
         self.forces_dlg = None
@@ -227,6 +229,9 @@ class QEResultAnalyzerDialog(QDialog):
         # False: a supercell is drawn inside the original cell's box.
         self.supercell_box = bool(structure_settings.get("supercell_box", False))
 
+        # Freed once closed: Qt would otherwise keep it, and its parser, as a
+        # child of the main window until MoleditPy exits.
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setWindowTitle(f"Quantum ESPRESSO Result Analyzer (v{PLUGIN_VERSION})")
         self.resize(450, 615)
         self.setAcceptDrops(True)
@@ -686,6 +691,14 @@ class QEResultAnalyzerDialog(QDialog):
                 "Post-processing outputs open from Analysis > Post-processing.",
             )
             return
+        if loading_in_progress():  # reached while another load pumps events
+            QMessageBox.information(
+                self,
+                "Still Loading",
+                f"Another output file is still loading; open {os.path.basename(path)} "
+                "again when it has finished.",
+            )
+            return
         if not self.close_all_sub_dialogs():
             return
         try:
@@ -697,9 +710,17 @@ class QEResultAnalyzerDialog(QDialog):
             self.file_path = path
             sync_main_window_file(self.mw, path, self.context)
             self.update_file_info_labels()
-            self.load_structure_3d(fit_camera=True)
+            drawn = self.load_structure_3d(fit_camera=True)
             self.update_button_states()
-            notify(self, f"Successfully loaded: {os.path.basename(path)}", 5000)
+            if drawn:
+                notify(self, f"Successfully loaded: {os.path.basename(path)}", 5000)
+            else:
+                QMessageBox.warning(
+                    self,
+                    "Structure Not Drawn",
+                    f"{os.path.basename(path)} was loaded, but its structure "
+                    f"could not be drawn:\n{self._draw_error}",
+                )
         # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
         except Exception as e:  # pylint: disable=broad-exception-caught
             logging.error("Loading %s failed: %s", path, e, exc_info=True)
@@ -835,7 +856,11 @@ class QEResultAnalyzerDialog(QDialog):
         return tuple(spin.value() for spin in getattr(self, "supercell_spins", []))
 
     def _supercell_structure(self, repeats):
-        """(atoms, coords, lattice) of the final structure repeated *repeats* times."""
+        """(atoms, coords, box lattice, cell lattice) of the final structure repeated *repeats* times.
+
+        The box is what the 3D view draws; the cell, the repeated lattice, is
+        what the molecule carries as its moleditpy_cell record.
+        """
         data = self.parser.data
         cell = supercell(
             data.get("atoms") or [],
@@ -854,6 +879,7 @@ class QEResultAnalyzerDialog(QDialog):
                     cell.lattice if self.supercell_box else data.get("lattice") or []
                 )
             ],
+            [[float(v) for v in row] for row in cell.lattice],
         )
 
     def show_supercell(self):
@@ -881,7 +907,14 @@ class QEResultAnalyzerDialog(QDialog):
         if repeats and repeats != (1, 1, 1):
             try:
                 structure = self._supercell_structure(repeats)
-            except (ImportError, ValueError):
+            except (ImportError, ValueError) as e:
+                logging.warning(
+                    "Redrawing the %s supercell of %s failed: %s",
+                    "x".join(map(str, repeats)),
+                    self.file_path,
+                    e,
+                )
+                notify(self, f"Supercell not shown: {e}", 8000)
                 for spin in self.supercell_spins:
                     spin.setValue(1)
         self.load_structure_3d(structure=structure)
@@ -889,9 +922,7 @@ class QEResultAnalyzerDialog(QDialog):
     def _toggle_attach_cell(self, checked):
         """Persist the unit-cell option and redraw the structure with it applied."""
         self.attach_cell = bool(checked)
-        save_section(
-            self.settings_file, "structure_settings", {"attach_cell": self.attach_cell}
-        )
+        self._save_structure_settings()
         self.redraw_structure()
 
     @staticmethod
@@ -903,22 +934,31 @@ class QEResultAnalyzerDialog(QDialog):
         """Persist the supercell box option and redraw with it applied."""
         self.supercell_box = bool(checked)
         self.supercell_box_button.setText(self._box_label(self.supercell_box))
+        self._save_structure_settings()
+        self.redraw_structure()
+
+    def _save_structure_settings(self):
+        """Persist both structure options: the section is replaced as a whole."""
         save_section(
             self.settings_file,
             "structure_settings",
-            {"supercell_box": self.supercell_box},
+            {"attach_cell": self.attach_cell, "supercell_box": self.supercell_box},
         )
-        self.redraw_structure()
 
     def build_molecule(self, structure=None):
         """The final structure as an RDKit molecule, with its cell attached, or None.
 
-        *structure* is (atoms, coords, lattice) to draw instead, e.g. a supercell.
+        *structure* is (atoms, coords, box lattice[, cell lattice]) to draw
+        instead, e.g. a supercell; the cell lattice, when given, is the record.
         """
         data = self.parser.data
         if structure is None:
             structure = (data.get("atoms"), data.get("coords"), data.get("lattice"))
-        atoms, coords, lattice = (part if part is not None else [] for part in structure)
+        atoms, coords, lattice = (
+            part if part is not None else [] for part in structure[:3]
+        )
+        if len(structure) > 3 and structure[3] is not None:
+            lattice = structure[3]
         if not atoms or len(atoms) != len(coords) or Chem is None:
             return None
         mol = Chem.RWMol()  # pylint: disable=no-member
@@ -937,7 +977,8 @@ class QEResultAnalyzerDialog(QDialog):
         return final_mol
 
     def load_structure_3d(self, fit_camera=False, structure=None):
-        """Draw the final structure (or *structure*, see build_molecule) in 3D."""
+        """Draw the final structure (or *structure*, see build_molecule) in 3D; False if drawing failed."""
+        self._draw_error = ""
         try:
             final_mol = self.build_molecule(structure)
             if final_mol is None:
@@ -946,7 +987,7 @@ class QEResultAnalyzerDialog(QDialog):
                 # Not for the empty window, which must not blank out the host.
                 if self.file_path and Chem is not None:
                     self.clear_structure_3d()
-                return
+                return True
             if hasattr(self.mw, "current_mol"):
                 self.mw.current_mol = final_mol
             self.context.draw_molecule_3d(final_mol)
@@ -966,6 +1007,7 @@ class QEResultAnalyzerDialog(QDialog):
             )
             if plotter is not None:
                 plotter.render()
+            return True
         # C++ library boundary: RDKit/VTK/pyvista exceptions do not map to Python types
         except Exception as e:  # pylint: disable=broad-exception-caught
             logging.error(
@@ -974,6 +1016,9 @@ class QEResultAnalyzerDialog(QDialog):
                 e,
                 exc_info=True,
             )
+            self._draw_error = str(e)
+            notify(self, f"Could not draw the structure: {e}", 8000)
+            return False
 
     def clear_structure_3d(self):
         """Remove the molecule and the cell box from the main 3D view."""
@@ -995,11 +1040,22 @@ class QEResultAnalyzerDialog(QDialog):
             if self.scf_dlg is not None:
                 self.scf_dlg.close()
             self.scf_dlg = SCFTraceDialog(self, traces)
+            self._free_on_close("scf_dlg", self.scf_dlg)
             self.scf_dlg.show()
         # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
         except Exception as e:  # pylint: disable=broad-exception-caught
             logging.error("Opening the SCF Trace window failed: %s", e, exc_info=True)
             QMessageBox.critical(self, "Error", f"Could not open SCF Trace:\n{e}")
+
+    def _free_on_close(self, attr, dlg):
+        """Have Qt delete *dlg* once closed, and forget it in *attr* when it is gone."""
+        dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dlg.destroyed.connect(lambda *_a, d=dlg: self._forget(attr, d))
+
+    def _forget(self, attr, dlg):
+        """Drop *attr* if it still holds *dlg*, a window Qt has deleted."""
+        if getattr(self, attr, None) is dlg:
+            setattr(self, attr, None)
 
     def _show(self, attr, factory, title):
         """Close the window stored in *attr*, open a new one from *factory*."""
@@ -1009,6 +1065,7 @@ class QEResultAnalyzerDialog(QDialog):
                 old.close()
             dlg = factory()
             setattr(self, attr, dlg)
+            self._free_on_close(attr, dlg)
             dlg.show()
         # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
         except Exception as e:  # pylint: disable=broad-exception-caught

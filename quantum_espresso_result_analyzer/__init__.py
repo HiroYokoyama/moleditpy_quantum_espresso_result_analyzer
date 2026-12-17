@@ -1,7 +1,7 @@
 """Plugin entry points and metadata for the Quantum ESPRESSO Result Analyzer plugin."""
 
 PLUGIN_NAME = "Quantum ESPRESSO Result Analyzer"
-PLUGIN_VERSION = "1.1.1"
+PLUGIN_VERSION = "1.1.2"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Analyzer for Quantum ESPRESSO pw.x output files "
@@ -38,25 +38,29 @@ _UTF16_BOMS = (b"\xff\xfe", b"\xfe\xff")
 
 
 def _open_qe_file(path, context):
-    """Parse and display a Quantum ESPRESSO output file in the analyzer window."""
+    """Parse and display a Quantum ESPRESSO output file; True once it is shown, else None."""
     QApplication.processEvents()
     mw = context.get_main_window()
 
-    from .loading import load_qe_parser
+    from .loading import LoadBusy, load_qe_parser
 
     try:
         parser = load_qe_parser(path, mw)
+    except LoadBusy as e:
+        logging.warning("Opening %s refused: %s", path, e)
+        QMessageBox.information(mw, "Still Loading", str(e))
+        return None
     except (OSError, ValueError) as e:
         QMessageBox.critical(mw, "Error Reading File", f"Could not read file:\n{e}")
-        return
+        return None
     if parser is None:  # cancelled by the user
-        return
+        return None
 
     existing = context.get_window("analyzer")
     if existing is not None:
         try:
             if existing.close() is False:
-                return
+                return None
         except (RuntimeError, AttributeError) as e:
             logging.warning("Could not close the previous analyzer window: %s", e)
 
@@ -76,6 +80,7 @@ def _open_qe_file(path, context):
     QApplication.processEvents()
     win.load_structure_3d(fit_camera=True)
     QApplication.processEvents()
+    return True
 
 
 def _open_qe_analyzer_empty(context):
@@ -162,7 +167,9 @@ def initialize(context):
             if _can_decline(context):
                 return False
             raise ValueError(f"{path} is not Quantum ESPRESSO output")
-        _open_qe_file(path, context)
+        # Never False for our own file: MoleditPy would hand it to the next
+        # opener, and the ORCA analyzer takes any .out without looking.
+        return _open_qe_file(path, context)
 
     def handle_drop(path):
         if path.lower().endswith(OUTPUT_EXTENSIONS):

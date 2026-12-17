@@ -21,7 +21,7 @@ env:
 
 jobs:
   # -------------------------------------------------------------------------
-  # Standard unit tests  Eno external dependencies required
+  # Standard unit tests: no Qt binding; matplotlib, scipy and RDKit
   # -------------------------------------------------------------------------
   test:
     # Python 3.9 is not available on Ubuntu 26.04 (the current ubuntu-latest).
@@ -46,6 +46,15 @@ jobs:
       - name: Install dependencies
         run: pip install pytest pytest-cov matplotlib scipy
 
+      # RDKit builds the molecule handed to MoleditPy (build_molecule: the
+      # bonds and the moleditpy_cell record); without it tests/test_molecule.py
+      # and TestMolecule skip. PyPI has RDKit wheels for every Python above
+      # (3.9 resolves to the last release built for it), but a Python left
+      # without one must skip those tests, not fail the job.
+      - name: Install RDKit (molecule tests)
+        continue-on-error: true
+        run: pip install rdkit
+
       - name: Clone main app (real-context integration tests)
         shell: bash
         run: |
@@ -56,7 +65,7 @@ jobs:
           git -C "../python_molecular_editor" log -1 --format="%H %s"
 
       # Single run: plain output and coverage in one pass. Coverage is
-      # reported, not enforced  Ethe build fails on test failures only.
+      # reported, not enforced — the build fails on test failures only.
       - name: Run tests with coverage
         env:
           CI_MAIN_APP_SRC: ${{ github.workspace }}/../python_molecular_editor/moleditpy/src
@@ -73,8 +82,8 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
 
   # -------------------------------------------------------------------------
-  # Integration tests  Eclones the main MoleditPy app to enable real
-  # PluginContext tests (TestWithRealPluginContext, TestAPIChecker)
+  # Integration tests — clones the main MoleditPy app to enable real
+  # PluginContext tests (TestAPIChecker)
   # -------------------------------------------------------------------------
   test-integration:
     runs-on: ubuntu-latest
@@ -115,7 +124,7 @@ jobs:
         run: python -m pytest tests/test_api.py -v
 
   # -------------------------------------------------------------------------
-  # Static analysis  Epylint against .pylintrc.
+  # Static analysis — pylint against .pylintrc.
   #
   # The score is a ratchet, not a gate on individual messages: --fail-under
   # lets it rise freely and fails the build if it drops. Nothing enforced

@@ -4,6 +4,76 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 1.1.2 — unreleased
+
+Fixes found by auditing the VASP Result Analyzer, which started as a copy of
+this plugin, and checking each finding and the VASP 0.2.1 fixes here.
+
+### Wrong results
+
+Each affected 1.1.1 and earlier; recheck these runs.
+
+- **Spin-polarized band gap between spin channels** was called "direct"; it
+  is now "spin-flip", with the smallest same-spin direct gap beside it.
+- **FIRE relaxations and damped cell dynamics** (`ion_dynamics='fire'`,
+  `cell_dynamics='damp-pr'`, `'damp-w'`, `'none'`): a converged run was not
+  reported converged, and a FIRE relax that stopped at nstep was called an
+  SCF.
+- **Runs stopped at max_seconds or by the exit file** were reported
+  "Terminated normally"; pw.x still prints JOB DONE after such a stop.
+- **Output read while pw.x was writing it:** a half-written last line or
+  positions block was read as data (a stress of -101.0 instead of
+  -101.83 kbar, one atom of two).
+- **Supercell sent to MoleditPy** carried the one-cell lattice as its cell
+  record.
+- **Path jumps** were dropped in the fat-band, bands.x, phonon dispersion and
+  modes windows.
+- **An overflowed field (`*****`)** in a projwfc.x, dos.x or epsilon.x table
+  dropped its row, which emptied the projections or shifted Im ε against
+  Re ε by one energy, also in the CSV. Such fields now read as NaN.
+- **A k point whose coordinate line was damaged** was dropped from one spin
+  channel, which shifted that channel's bands against the other's. It now
+  keeps its place with NaN coordinates.
+
+### Errors
+
+- Save GIF in the Optimization / MD window works; GIF frame delays are at
+  least 20 ms.
+- File > New no longer brings the old structure back from the trajectory
+  window; a drawing failure is no longer reported as a successful load.
+- The opener tells MoleditPy when it opened a file. A Quantum ESPRESSO file
+  that fails to load or is cancelled is not declined, so MoleditPy does not
+  hand it to another plugin (the ORCA analyzer takes any .out).
+- The two structure options no longer overwrite each other in settings.json.
+- Forces' Reload from File refreshes the main window and reports failures.
+- Errors in the post-processing windows' controls are logged and shown; Esc
+  in the modes window stops its animation.
+- `parse --json` writes null for non-finite numbers; ordinary command-line
+  failures print a message, not a traceback.
+- Grouping fat-band weights is one pass (64 atoms: 5 s to 0.08 s).
+- pw.x output is read on a worker thread, so the window stays responsive
+  and Cancel stops the load. A file opened during a load gets a
+  "still loading" message.
+- The modes window closes again on Esc, Close and the window's close box
+  (the earlier Esc fix left it open).
+- Closed analysis and post-processing windows are freed with their data.
+- Save GIF samples runs of more than 500 steps (every Nth step, shown in
+  the dialog), so a long MD run no longer holds every frame in memory.
+
+### Other
+
+- `run_tests.py` keeps to tests/ when only options are given; the sanitizer
+  replaces `--host` names as whole words and reports cluster paths and host
+  names; the release workflow passes its version input through the
+  environment; the test harness no longer leaves a PySide6 stub in
+  `sys.modules`.
+- CI installs RDKit, and the molecule handed to MoleditPy has tests.
+- The FIRE, damped-cell-dynamics, max_seconds, exit-file, spin-flip-gap and
+  path-jump fixes are tested on real pw.x 7.4.1 runs of those cases
+  (`tests/sample_outputs/si_fire_*`, `si_vcrelax_damp*`, `si_max_seconds`,
+  `si_exit_file`, `o2_triplet_scf` and `postproc_jump/`), not only on edited
+  or synthetic output.
+
 ## 1.1.1 — 2026-12-16
 
 - **Supercell buttons rearranged**: Show sits beside the a, b and c boxes; the

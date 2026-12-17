@@ -38,7 +38,14 @@ from PySide6.QtWidgets import (
 
 from . import structure_export
 from .cell_analysis import CellPanel
-from .gif_export import HAS_PIL, Image, encode_frames_to_gif
+from .gif_export import (
+    HAS_PIL,
+    MAX_GIF_FRAMES,
+    Image,
+    encode_frames_to_gif,
+    gif_frame_indices,
+    gif_stride,
+)
 from .md_analysis import MDPanel
 from .results import cell_changes, md_available
 from .utils import (
@@ -127,6 +134,8 @@ class TrajectoryResultDialog(QDialog):
         self.show_coord_x = has_coord_values
         self.use_log_scale = False
         self.is_playing = False
+        self._is_closing = False
+        self._gif_saving = False
         self.timer = QTimer()
         self.timer.timeout.connect(self.next_frame)
         # pylint: disable-next=no-member
@@ -704,7 +713,13 @@ class TrajectoryResultDialog(QDialog):
                 conf.SetAtomPosition(
                     i, Point3D(coords[i][0], coords[i][1], coords[i][2])
                 )
-        except (RuntimeError, AttributeError, IndexError, TypeError, ValueError):
+        except (RuntimeError, AttributeError, IndexError, TypeError, ValueError) as e:
+            logging.warning(
+                "Trajectory: building the molecule of a step (%d atoms) failed: %s",
+                len(atoms),
+                e,
+            )
+            notify(self, f"Could not draw this step: {e}", 5000)
             return
 
         mol.AddConformer(conf)
@@ -967,11 +982,12 @@ class TrajectoryResultDialog(QDialog):
                 notify(self, f"Data saved to: {os.path.basename(path)}", 5000)
             # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
             except Exception as e:  # pylint: disable=broad-exception-caught
+                logging.error("Trajectory: saving the CSV %s failed: %s", path, e)
                 QMessageBox.critical(self, "Error", str(e))
 
     # pylint: disable=duplicate-code  # Qt setup mirrors freq_analysis.save_gif; gif_export.py stays PySide6-free
     def save_gif(self):
-        """Prompt for GIF settings and export a playback loop of all steps as an animated GIF."""
+        """Prompt for GIF settings and export a playback loop of the steps as an animated GIF."""
         if not HAS_PIL:
             QMessageBox.warning(self, "Error", "PIL (Pillow) not installed.")
             return
@@ -984,7 +1000,7 @@ class TrajectoryResultDialog(QDialog):
         form = QFormLayout(dialog)
 
         spin_fps = QSpinBox()
-        spin_fps.setRange(1, 60)
+        spin_fps.setRange(1, 50)  # a GIF cannot play faster than 2 cs a frame
         spin_fps.setValue(self.spin_fps.value())
         form.addRow("FPS:", spin_fps)
 
@@ -995,6 +1011,26 @@ class TrajectoryResultDialog(QDialog):
         chk_hq = QCheckBox()
         chk_hq.setChecked(True)
         form.addRow("High Quality (Adaptive):", chk_hq)
+
+        n_steps = len(self.steps)
+        spin_stride = QSpinBox()
+        spin_stride.setRange(1, max(1, n_steps - 1))
+        spin_stride.setValue(gif_stride(n_steps))
+        spin_stride.setToolTip(
+            "Every frame is held in memory until the GIF is written, so a long "
+            f"run is sampled to at most {MAX_GIF_FRAMES} frames by default. "
+            "The last step is always included."
+        )
+        lbl_frames = QLabel()
+
+        def show_frame_count(stride):
+            count = len(gif_frame_indices(n_steps, stride))
+            lbl_frames.setText(f"{count} frames from {n_steps} steps")
+
+        spin_stride.valueChanged.connect(show_frame_count)
+        show_frame_count(spin_stride.value())
+        form.addRow("Every Nth step:", spin_stride)
+        form.addRow("Frames:", lbl_frames)
 
         btns = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -1009,6 +1045,7 @@ class TrajectoryResultDialog(QDialog):
         fps = spin_fps.value()
         transparent = chk_trans.isChecked()
         use_hq = chk_hq.isChecked()
+        indices = gif_frame_indices(n_steps, spin_stride.value())
 
         default_path = get_default_export_path(
             self.output_path, suffix="_traj_anim", extension=".gif"
@@ -1030,12 +1067,12 @@ class TrajectoryResultDialog(QDialog):
         images = []
         original_idx = self.slider.value()
 
-        # Access Plotter from gl_widget?
-        # Ideally gl_widget IS the main window or has controller.
-        # The constructor passed 'gl_widget' which in show_scan is 'self.mw'.
+        # MoleditPy 5 keeps the plotter on the main window's view_3d_manager.
         mw = self.gl_widget
-
-        if not hasattr(mw, "plotter"):
+        plotter = getattr(mw, "plotter", None) or getattr(
+            getattr(mw, "view_3d_manager", None), "plotter", None
+        )
+        if plotter is None:
             QMessageBox.warning(self, "Error", "Cannot access 3D plotter for capture.")
             return
 
@@ -1043,7 +1080,7 @@ class TrajectoryResultDialog(QDialog):
         self.btn_save_gif.setEnabled(False)
         try:
             self.setCursor(Qt.CursorShape.WaitCursor)
-            for i in range(len(self.steps)):
+            for i in indices:
                 if self._is_closing:
                     break
                 self.slider.setValue(i)
@@ -1051,9 +1088,9 @@ class TrajectoryResultDialog(QDialog):
                 QApplication.processEvents()
                 if self._is_closing:
                     break
-                mw.plotter.render()
+                plotter.render()
 
-                img_array = mw.plotter.screenshot(
+                img_array = plotter.screenshot(
                     transparent_background=transparent, return_img=True
                 )
                 if img_array is not None:
@@ -1067,6 +1104,7 @@ class TrajectoryResultDialog(QDialog):
 
         # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
         except Exception as e:  # pylint: disable=broad-exception-caught
+            logging.error("Trajectory: saving the GIF %s failed: %s", path, e, exc_info=True)
             if not self._is_closing:
                 QMessageBox.critical(self, "Error", f"Failed to save GIF:\n{e}")
         finally:
@@ -1095,7 +1133,9 @@ class TrajectoryResultDialog(QDialog):
         if getattr(self, "timer", None) is not None and self.timer.isActive():
             self.timer.stop()
         self.is_playing = False  # ensure bond orders run in update_structure below
-        suppress = getattr(self.parent(), "_suppress_restore", False) is True
+        # The window has no Qt parent: the hub is the owner of restore_structure.
+        hub = getattr(self.restore_structure, "__self__", None)
+        suppress = getattr(hub, "_suppress_restore", False) is True
         if not suppress and self.restore_structure is not None:
             try:
                 self.restore_structure()
