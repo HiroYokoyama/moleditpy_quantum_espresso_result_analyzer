@@ -135,9 +135,12 @@ def band_gap(data):
     - ``metal``: True when a band crosses the Fermi energy;
     - ``gap``: CBM - VBM in eV over every channel (None for a metal or with
       no empty band computed);
-    - ``direct``: whether the VBM and CBM are at the same k point;
+    - ``direct``: whether the VBM and CBM are at the same k point, in the
+      same spin channel;
+    - ``spin_flip``: whether the VBM and CBM are in different spin channels;
     - ``vbm`` / ``cbm``: {"energy", "k_index", "band", "channel"};
-    - ``direct_gap``: {"gap", "k_index"}, the smallest gap at one k point;
+    - ``direct_gap``: {"gap", "k_index", "channel"}, the smallest gap at one
+      k point within one spin channel;
     - ``channels``: per spin channel, the same keys without ``channels``;
     - ``method``: "Fermi energy", "electron count" or "highest occupied level".
     """
@@ -193,7 +196,7 @@ def _summary(channel, per_k, vbm, cbm, crossing, level):
     out["direct"] = vbm[1] == cbm[1]
     direct = _smallest_direct(per_k, vbm[2], cbm[2], level)
     if direct:
-        out["direct_gap"] = {"gap": direct[0], "k_index": direct[1]}
+        out["direct_gap"] = {"gap": direct[0], "k_index": direct[1], "channel": channel}
     return out
 
 
@@ -207,6 +210,7 @@ def _overall(result):
     result["cbm"] = min(cbms, key=lambda e: e["energy"]) if cbms else None
     result["gap"] = None
     result["direct"] = False
+    result["spin_flip"] = False
     result["direct_gap"] = None
     if result["metal"] or not result["vbm"] or not result["cbm"]:
         return
@@ -214,10 +218,22 @@ def _overall(result):
         result["metal"] = True
         return
     result["gap"] = max(0.0, result["cbm"]["energy"] - result["vbm"]["energy"])
-    result["direct"] = result["vbm"]["k_index"] == result["cbm"]["k_index"]
-    directs = [p["direct_gap"] for p in parts if p["direct_gap"]]
-    if len(parts) == 1 and directs:
-        result["direct_gap"] = directs[0]
+    # Edges in different spin channels are no vertical transition, even at one k.
+    result["spin_flip"] = result["vbm"]["channel"] != result["cbm"]["channel"]
+    result["direct"] = (
+        not result["spin_flip"]
+        and result["vbm"]["k_index"] == result["cbm"]["k_index"]
+    )
+    directs = [p["direct_gap"] for p in parts if p["direct_gap"] and not p["metal"]]
+    if directs:
+        result["direct_gap"] = min(directs, key=lambda d: d["gap"])
+
+
+def gap_kind(result):
+    """"direct", "indirect" or "spin-flip" for a band_gap result with a gap."""
+    if result.get("spin_flip"):
+        return "spin-flip"
+    return "direct" if result.get("direct") else "indirect"
 
 
 def kpoint_text(data, k_index):
@@ -240,7 +256,9 @@ def gap_rows(data):
         if result["vbm"] and not result["cbm"]:
             rows.append(["Band gap", "no empty band computed (raise nbnd)"])
         return rows
-    kind = "direct" if result["direct"] else "indirect"
+    kind = gap_kind(result)
+    if kind == "spin-flip":
+        kind = "spin-flip: VBM and CBM in different spin channels"
     rows.append(["Band gap", f"{result['gap']:.4f} eV ({kind})"])
     for name, key in (("Valence band maximum", "vbm"), ("Conduction band minimum", "cbm")):
         edge = result[key]
@@ -253,12 +271,10 @@ def gap_rows(data):
         rows.append([name, text])
     direct = result.get("direct_gap")
     if direct and not result["direct"]:
-        rows.append(
-            [
-                "Smallest direct gap",
-                f"{direct['gap']:.4f} eV at k = {kpoint_text(data, direct['k_index'])}",
-            ]
-        )
+        text = f"{direct['gap']:.4f} eV at k = {kpoint_text(data, direct['k_index'])}"
+        if direct["channel"] in ("up", "down"):
+            text += f", spin {direct['channel']}"
+        rows.append(["Smallest direct gap", text])
     if len(result["channels"]) > 1:
         for channel, part in result["channels"].items():
             if part["metal"]:
