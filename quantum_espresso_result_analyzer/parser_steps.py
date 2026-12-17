@@ -22,7 +22,8 @@ from .parser_structure import is_isolated
 RY_TO_HARTREE = 0.5
 _NUM = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
 
-_BANG = re.compile(rf"^!+\s+total energy\s+=\s+({_NUM})\s+Ry")
+#: The energy is F17.8: from 1e6 Ry on, it touches the "=".
+_BANG = re.compile(rf"^!+\s+total energy\s+=\s*({_NUM})\s+Ry")
 #: pw.x writes the atom as I4 and the type as I2: past 9999 atoms (or 99
 #: types) the field is asterisks, and the row still holds a force.
 _FORCE = re.compile(
@@ -304,7 +305,25 @@ def ionic_thresholds(lines):
     return found
 
 
-def _md_step_times(points, dt_ps):
+def _dt_from_times(points):
+    """The MD time step in ps from the printed step times, or None.
+
+    A restarted MD does not print "Time step" again; the F8.4 times of its
+    first and last steps give it.
+    """
+    timed = [
+        p
+        for p in points
+        if "time_ps" in p and "md_step" in p and not p.get("time_is_step")
+    ]
+    if len(timed) < 2 or timed[-1]["md_step"] == timed[0]["md_step"]:
+        return None
+    return (timed[-1]["time_ps"] - timed[0]["time_ps"]) / (
+        timed[-1]["md_step"] - timed[0]["md_step"]
+    )
+
+
+def _md_step_times(points, dt_ps, from_iteration=True):
     """Put on each MD point the time of the geometry its SCF was computed on.
 
     pw.x adds the time step to the elapsed time before it prints "Entering
@@ -313,6 +332,8 @@ def _md_step_times(points, dt_ps):
     of a step is therefore one time step less. Counting from the iteration
     number keeps the F8.4 rounding of the printed value out of every step
     but the offset, which is zero unless the run continues an earlier one.
+    A time step estimated from the printed times is not exact enough for
+    that, so each printed time is then moved back by one step instead.
     """
     if not dt_ps:
         return
@@ -321,7 +342,7 @@ def _md_step_times(points, dt_ps):
         return
     first = timed[0]
     offset = None
-    if "md_step" in first:
+    if from_iteration and "md_step" in first:
         offset = first["time_ps"] - first["md_step"] * dt_ps
         if abs(offset) <= _MD_TIME_ROUNDING_PS:
             offset = 0.0
@@ -451,7 +472,10 @@ class _StepsParsingMixin:
         md = (self.data.get("calculation") or "").endswith("md")
         free_axes = self.data.get("free_axes")
         thresholds = {} if md else ionic_thresholds(self.lines)
-        _md_step_times(points, dt_ps)
+        if dt_ps is None and md:
+            _md_step_times(points, _dt_from_times(points), from_iteration=False)
+        else:
+            _md_step_times(points, dt_ps)
         steps = []
         for point in points:
             before = bisect.bisect_left(structure_lines, point["line"])

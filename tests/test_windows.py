@@ -341,6 +341,13 @@ class TestScfMagnetization(unittest.TestCase):
         self.assertTrue(SCF.has_magnetization(parsed("fe_scf.out").data["scf_traces"]))
         self.assertFalse(SCF.has_magnetization(parsed("si_scf.out").data["scf_traces"]))
 
+    def test_noncollinear_total_labelled_as_a_length(self):
+        """Issue #16 (G11): a noncollinear run's total magnetization is |m|, not a signed total."""
+        labels = dict(SCF.magnetization_quantities(parsed("fe_noncolin_scf.out").data["scf_traces"]))
+        self.assertEqual(labels["magnetization"], "|Total magnetization| (Bohr mag/cell)")
+        labels = dict(SCF.magnetization_quantities(parsed("fe_scf.out").data["scf_traces"]))
+        self.assertEqual(labels["magnetization"], "Total magnetization (Bohr mag/cell)")
+
 
 ENERGY = gui_harness.load_isolated("energy_analysis")
 
@@ -356,6 +363,14 @@ class TestEnergyTermsTab(unittest.TestCase):
 
     def test_none_for_md(self):
         self.assertEqual(ENERGY.energy_rows(parsed("si_md.out").data), [])
+
+    def test_hybrid_corrections_not_shown_as_terms_of_the_total(self):
+        rows = ENERGY.energy_rows(parsed("si_pbe0_scf.out").data)
+        self.assertEqual(rows[0][0], "- averaged Fock potential")
+        self.assertTrue(rows[-1][0].startswith("Total energy (not their sum"))
+        self.assertEqual(rows[-1][1], "-15.65248801")
+        au = ENERGY.energy_rows(parsed("au_scf.out").data)
+        self.assertEqual(au[-1][0], "Total energy")
 
 
 try:

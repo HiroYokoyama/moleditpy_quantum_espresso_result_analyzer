@@ -304,6 +304,56 @@ class TestTrajectoryCloseRestoresFinal(unittest.TestCase):
         self.assertEqual(
             fake.call_args.kwargs["restore_structure"], hub.redraw_structure
         )
+        # Issue #16 (G5): parented to the hub, which carries the light theme.
+        self.assertIs(fake.call_args.kwargs["parent"], hub)
+
+    def test_cancelled_load_keeps_the_windows(self):
+        """Issue #16 (G7): the windows of the open file close only once a new one loaded."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with patch.object(G, "__file__", os.path.join(tmp.name, "gui.py")):
+            hub = G.QEResultAnalyzerDialog(
+                MagicMock(),
+                parsed("h2o_relax.out"),
+                os.path.join(SAMPLES, "h2o_relax.out"),
+                MagicMock(),
+            )
+        parser = hub.parser
+        hub.close_all_sub_dialogs = MagicMock(return_value=True)
+        other = os.path.join(SAMPLES, "si_scf.out")
+        with patch.object(G, "is_pw_output", return_value=True), \
+                patch.object(G, "load_qe_parser", return_value=None):
+            hub.load_file(other)
+        hub.close_all_sub_dialogs.assert_not_called()
+        self.assertIs(hub.parser, parser)
+        with patch.object(G, "is_pw_output", return_value=True), \
+                patch.object(G, "load_qe_parser", side_effect=RuntimeError("broken")), \
+                patch.object(G.QMessageBox, "critical"):
+            hub.load_file(other)
+        hub.close_all_sub_dialogs.assert_not_called()
+
+    def test_window_that_refuses_to_close_is_kept(self):
+        """Issue #16 (G6): a window busy writing a GIF refuses close(); it stays tracked."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with patch.object(G, "__file__", os.path.join(tmp.name, "gui.py")):
+            hub = G.QEResultAnalyzerDialog(
+                MagicMock(),
+                parsed("h2o_relax.out"),
+                os.path.join(SAMPLES, "h2o_relax.out"),
+                MagicMock(),
+            )
+        old = MagicMock()
+        old.close.return_value = False
+        hub.traj_dlg = old
+        factory = MagicMock()
+        hub._show("traj_dlg", factory, "Optimization / MD")
+        factory.assert_not_called()
+        self.assertIs(hub.traj_dlg, old)
+        old.raise_.assert_called_once_with()
+        old.close.return_value = True
+        hub._show("traj_dlg", factory, "Optimization / MD")
+        self.assertIs(hub.traj_dlg, factory.return_value)
 
 
 class TestTrajectoryStepsFromOne(unittest.TestCase):

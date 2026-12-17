@@ -133,6 +133,12 @@ def gap_text(gap):
         return "Band gap: occupations not known"
     if gap.get("metal"):
         return "Band gap: none, bands cross the Fermi energy (metal)"
+    if gap.get("inverted"):
+        return "Band gap: none across spins (fixed magnetization); " + ", ".join(
+            f"spin {channel} {part['gap']:.4f} eV"
+            for channel, part in gap["channels"].items()
+            if part.get("gap") is not None
+        )
     if gap.get("gap") is None:
         return "Band gap: no empty band computed"
     text = f"Band gap: {gap['gap']:.4f} eV ({bandgap.gap_kind(gap)})"

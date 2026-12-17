@@ -21,8 +21,9 @@ _ALAT = re.compile(rf"lattice parameter \(alat\)\s*=\s*({_NUMBER})\s*a\.u\.")
 #: celldm(1) is alat with six decimals; the "lattice parameter" line has four.
 _CELLDM1 = re.compile(rf"celldm\(1\)=\s*({_NUMBER})")
 _AXIS = re.compile(rf"a\(([123])\) = \(\s*({_NUMBER})\s*({_NUMBER})\s*({_NUMBER})\s*\)")
+#: The site number is I4 too: from 10000 atoms on both fields are asterisks.
 _TAU = re.compile(
-    rf"^\s*\d+\s+(\S+)\s+tau\(\s*(?:\d+|\*+)\)\s*=\s*\(\s*({_NUMBER})\s*({_NUMBER})\s*({_NUMBER})"
+    rf"^\s*(?:\d+|\*+)\s+(\S+)\s+tau\(\s*(?:\d+|\*+)\)\s*=\s*\(\s*({_NUMBER})\s*({_NUMBER})\s*({_NUMBER})"
 )
 _NAT = re.compile(r"number of atoms/cell\s*=\s*(\d+)")
 _SPECIES = re.compile(r"^\s*(\S+)\s+[\d.]+\s+[\d.]+\s+(\S+)")
@@ -245,12 +246,16 @@ class _StructureParsingMixin:
         return None
 
     def _final_structure(self, alat_bohr, lattice, species):
-        """The structure between Begin and End final coordinates, or None."""
+        """The structure in the last Begin/End final coordinates block, or None.
+
+        An lsda relax that reaches zero magnetization prints a final block,
+        checks it with a new SCF, and may go on to a second one.
+        """
         begin = next(
             (
                 i
-                for i, l in enumerate(self.lines)
-                if l.startswith("Begin final coordinates")
+                for i in range(len(self.lines) - 1, -1, -1)
+                if self.lines[i].startswith("Begin final coordinates")
             ),
             None,
         )
@@ -282,7 +287,8 @@ class _StructureParsingMixin:
             scale = 1.0
         vectors = []
         for row in rows:
-            parts = row.split()
+            # 3F14.9: a value of -100 or less touches the one before it.
+            parts = re.findall(_NUMBER, row)
             if len(parts) < 3:
                 return None
             try:

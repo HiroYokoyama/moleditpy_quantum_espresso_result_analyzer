@@ -93,9 +93,11 @@ class TestMdStepTime(unittest.TestCase):
             self.assertAlmostEqual(step["time_ps"], 0.05 + n * DT_PS, delta=1e-4)
 
     def test_without_the_time_step_line(self):
+        # A restarted MD prints no "Time step"; the printed times give it.
         text = re.sub(r"(?m)^\s*Time step\s+=.*\n", "", read("si_md.out"))
         steps = parse_text(text)["scan_steps"]
-        self.assertAlmostEqual(steps[0]["time_ps"], 0.0010)
+        for n, step in enumerate(steps):
+            self.assertAlmostEqual(step["time_ps"], n * DT_PS, delta=1e-4)
 
 
 class TestSettingsOfTheLastSummary(unittest.TestCase):

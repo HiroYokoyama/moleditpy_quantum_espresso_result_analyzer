@@ -116,6 +116,18 @@ class TestTrajectoryFrameFailureIsReported(_TrajCase):
         self.assertIn("bad element", told.call_args[0][1])
         dlg.context.draw_molecule_3d.assert_not_called()
 
+    def test_drawing_error_does_not_escape_the_slider(self):
+        """Issue #16 (G9): a 3D error reached from the slider is reported, not raised into Qt."""
+        dlg = TR.TrajectoryResultDialog(MagicMock(), self.steps, context=MagicMock())
+        dlg.context.draw_molecule_3d.side_effect = RuntimeError("VTK gave up")
+        with patch.object(TR, "Chem", MagicMock()), patch.object(
+            TR, "Point3D", MagicMock()
+        ), patch.object(TR, "determine_bonds_without_dummies", MagicMock()), patch.object(
+            TR, "attach_cell_to", MagicMock()
+        ), patch.object(TR, "notify") as told, self.assertLogs(level="ERROR"):
+            dlg.on_step_changed(1)
+        self.assertIn("VTK gave up", told.call_args[0][1])
+
 
 class TestTrajectoryCloseOnDocumentReset(_TrajCase):
     """File > New: closing the window must not draw the old structure again."""
@@ -156,6 +168,37 @@ class _HubCase(unittest.TestCase):
 
     def hub(self, parser=None, path=""):
         return G.QEResultAnalyzerDialog(MagicMock(), parser or P.QEParser(), path, MagicMock())
+
+
+class TestDragReadsTheFileOnce(_HubCase):
+    """Issue #16 (G9): dragging over the window read the file on every mouse move."""
+
+    def event(self, path):
+        url = MagicMock()
+        url.toLocalFile.return_value = path
+        event = MagicMock()
+        event.mimeData.return_value.hasUrls.return_value = True
+        event.mimeData.return_value.urls.return_value = [url]
+        return event
+
+    def test_one_read_per_drag(self):
+        hub = self.hub()
+        path = os.path.join(SAMPLES, "postproc", "si.dos")
+        with patch.object(G, "detect_kind", return_value="dos") as kind:
+            hub.dragEnterEvent(self.event(path))
+            for _ in range(5):
+                hub.dragMoveEvent(self.event(path))
+            hub.dragEnterEvent(self.event(path))
+        self.assertEqual(kind.call_count, 2)
+
+    def test_unreadable_file_refused_not_raised(self):
+        hub = self.hub()
+        path = os.path.join(SAMPLES, "postproc", "si.dos")
+        event = self.event(path)
+        with patch.object(G, "detect_kind", side_effect=PermissionError("locked")), \
+                self.assertLogs(level="WARNING"):
+            hub.dragEnterEvent(event)
+        event.ignore.assert_called_once_with()
 
 
 class TestStructureSettingsKeepBoth(_HubCase):
@@ -260,6 +303,31 @@ class TestDrawingFailureIsReported(_HubCase):
             hub.load_file(path)
         box.warning.assert_not_called()
         self.assertTrue(any("Successfully" in c[0][1] for c in told.call_args_list))
+
+    def test_no_rdkit_warns(self):
+        """Issue #16 (G8): atoms that build_molecule cannot turn into a molecule are not a success."""
+        hub = self.hub()
+        path = os.path.join(SAMPLES, "si_scf.out")
+        with patch.object(G, "is_pw_output", return_value=True), patch.object(
+            G, "load_qe_parser", lambda p, parent: parsed("si_scf.out")
+        ), patch.object(G, "Chem", None), patch.object(
+            G, "QMessageBox"
+        ) as box, patch.object(G, "notify"):
+            hub.load_file(path)
+        box.warning.assert_called_once()
+        self.assertIn("RDKit is not installed", box.warning.call_args[0][2])
+
+    def test_mismatched_positions_reported(self):
+        hub = self.hub(parsed("si_scf.out"), os.path.join(SAMPLES, "si_scf.out"))
+        hub.parser.data["coords"] = hub.parser.data["coords"][:-1]
+        with patch.object(G, "Chem", _Chem):
+            self.assertFalse(hub.load_structure_3d())
+        self.assertIn("positions", hub._draw_error)
+
+    def test_no_structure_is_not_an_error(self):
+        hub = self.hub(parsed("si_scf.out"), os.path.join(SAMPLES, "si_scf.out"))
+        hub.parser.data["atoms"] = []
+        self.assertTrue(hub.load_structure_3d())
 
 
 class TestForceReloadRefreshesTheHub(unittest.TestCase):

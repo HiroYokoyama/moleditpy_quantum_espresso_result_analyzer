@@ -40,7 +40,13 @@ _ALWAYS_SET = ("termination_status",)
 
 
 def _found_anything(data):
-    """Whether parsing recognised any part of the file; flags do not count."""
+    """Whether the file is pw.x output the parser recognised; flags do not count.
+
+    ph.x, dos.x and the other programs print no PWSCF banner, yet ph.x
+    repeats pw.x's summary, which the parser would read as an scf.
+    """
+    if not data.get("version"):
+        return False
     return any(
         not _empty(value) and not isinstance(value, bool)
         for key, value in data.items()
@@ -143,6 +149,13 @@ def _append_electronic_lines(lines, data):
     if gap is not None:
         if gap.get("metal"):
             lines.append("Band gap:    none (metal)")
+        elif gap.get("inverted"):
+            per_spin = ", ".join(
+                f"spin {channel} {part['gap']:.4f} eV"
+                for channel, part in gap["channels"].items()
+                if part.get("gap") is not None
+            )
+            lines.append(f"Band gap:    none across spins (fixed magnetization); {per_spin}")
         elif gap.get("gap") is not None:
             kind = gap_kind(gap)
             lines.append(f"Band gap:    {gap['gap']:.4f} eV ({kind})")

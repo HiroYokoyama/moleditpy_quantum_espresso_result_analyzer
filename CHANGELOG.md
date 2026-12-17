@@ -34,6 +34,26 @@ Each affected 1.1.1 and earlier; recheck these runs.
 - **A k point whose coordinate line was damaged** was dropped from one spin
   channel, which shifted that channel's bands against the other's. It now
   keeps its place with NaN coordinates.
+- **Found by auditing this plugin (#16):** a restarted Verlet MD run was
+  read as an SCF, with step times off by one and the next geometry shown; a
+  restarted relax that stopped again was read as an SCF; the per-spin gap
+  of a fixed-`tot_magnetization` run; the structure of an lsda relax that
+  re-checked its final coordinates (taken from the first block, the energy
+  from the last); `nat` of 10000 or more lost the starting structure; a
+  CELL_PARAMETERS row with a glued minus sign kept the previous cell; energies
+  of 1e6 Ry or more glued to "=" were not read; a GC-SCF total-charge line
+  was counted as an SCF cycle.
+- **Post-processing (#16):** dos.x with two Fermi energies shifted both spins
+  by the spin-up one; the Fermi level was taken from any input with the same
+  prefix, whatever its outdir; dynmat.x rows were matched to ph.x's modes by
+  index, before dynmat.x's acoustic sum rule and LO-TO term, so the 3D modes
+  could belong to another frequency; a weight-0 jump in a crystal_b or
+  matdyn q path dropped every path label; bands.x's lsigma files
+  (filband.1-4) were plotted as band energies; representation names shifted
+  after a "-->" line for a representation that occurs more than once.
+- **Energy Terms of a hybrid run (#16)** shows that its rows are the
+  exact-exchange corrections, not the parts of the total; a noncollinear
+  run's SCF magnetization is labelled as the vector's length.
 
 ### Errors
 
@@ -59,6 +79,16 @@ Each affected 1.1.1 and earlier; recheck these runs.
 - Closed analysis and post-processing windows are freed with their data.
 - Save GIF samples runs of more than 500 steps (every Nth step, shown in
   the dialog), so a long MD run no longer holds every frame in memory.
+- From #16: the pre-6.2 version banner is read; `parse` reports ph.x and
+  dos.x output as not pw.x output; dynmat.x's filout and an XML dyn file
+  named by dynmat.x open with their table; matdyn q paths with letter labels
+  are read; a window that refuses to close is kept and raised; a cancelled or
+  failed load leaves the open windows; a molecule that cannot be built
+  (no RDKit, positions missing) is reported; a 3D error while moving the
+  trajectory slider, or an unreadable dragged file, no longer escapes the Qt
+  handler; a corrupt settings.json is kept as settings.json.bad and an
+  unreadable one is not overwritten; the trajectory window is owned by the
+  main window.
 
 ### Other
 

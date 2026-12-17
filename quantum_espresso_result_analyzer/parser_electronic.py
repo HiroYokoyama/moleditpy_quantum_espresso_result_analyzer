@@ -9,8 +9,9 @@ from .klabels import input_candidates
 
 _NUM = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
 _ITERATION = re.compile(r"^\s*iteration #\s*(\d+)")
-_TOTAL = re.compile(rf"^\s*total energy\s+=\s+({_NUM})\s+Ry")
-_FINAL = re.compile(rf"^!+\s+total energy\s+=\s+({_NUM})\s+Ry")
+#: The energies are F17.8: from 1e6 Ry on, they touch the "=".
+_TOTAL = re.compile(rf"^\s*total energy\s+=\s*({_NUM})\s+Ry")
+_FINAL = re.compile(rf"^!+\s+total energy\s+=\s*({_NUM})\s+Ry")
 _ACCURACY = re.compile(rf"^\s*estimated scf accuracy\s+<\s+({_NUM})\s+Ry")
 _MAGNET = re.compile(
     rf"^\s*(total|absolute) magnetization\s+=\s+({_NUM})\s+Bohr mag/cell"
@@ -44,6 +45,13 @@ _RELAX_SECTIONS = (
     "Minimization using the FIRE algorithm",
     "Begin final coordinates",
 )
+#: Verlet's step line, which a restarted MD prints without the section above
+#: (verlet skips md_init when the md restart file exists).
+_VERLET_STEP = re.compile(
+    r"Entering Dynamics:\s+iteration\s*=\s*\d+\s*\n\s*time\s*=\s*\S+\s+pico-seconds"
+)
+#: Step lines of FIRE and BFGS, which a restarted relax prints without its section.
+_RELAX_STEPS = ("Entering FIRE :", "number of bfgs steps")
 #: The step line of vcsmd (variable-cell MD and damped cell dynamics):
 #: "Entering Dynamics;  it =     1   time =  0.00000 pico-seconds".
 _VCSMD_STEP = "Entering Dynamics;"
@@ -137,6 +145,7 @@ class _ElectronicParsingMixin:
                 last["magnetization"] = math.sqrt(
                     sum(_f(match.group(k)) ** 2 for k in (1, 2, 3))
                 )
+                last["magnetization_is_length"] = True
         for trace in traces:
             # The last iteration's energy is printed only once, as the "!" line.
             trace["iterations"] = [
@@ -229,15 +238,16 @@ class _ElectronicParsingMixin:
 
         Verlet, thermostat and Langevin MD print their own section; BFGS,
         damped dynamics and FIRE print theirs and end with "Begin final
-        coordinates" once converged.
+        coordinates" once converged. A restarted run skips its section, so
+        the step lines of Verlet, FIRE and BFGS count too.
         Variable-cell MD and damped cell dynamics (vcsmd) print only
         "Entering Dynamics;", and the thresholds say which it is: MD zeroes
         them. None for a run that is not ionic.
         """
         text = self.raw_content
-        if any(section in text for section in _MD_SECTIONS):
+        if any(section in text for section in _MD_SECTIONS) or _VERLET_STEP.search(text):
             kind = "md"
-        elif any(section in text for section in _RELAX_SECTIONS):
+        elif any(marker in text for marker in _RELAX_SECTIONS + _RELAX_STEPS):
             kind = "relax"
         elif _VCSMD_STEP in text:
             kind = "relax" if self._force_threshold() else "md"

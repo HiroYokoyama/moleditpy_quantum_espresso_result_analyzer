@@ -103,15 +103,22 @@ def hub_data(hub):
 def fermi_level(hub, path):
     """(energy eV, source text) for "zero at E_F" of *path*'s run, or (None, "").
 
-    Found by the run's prefix (dos.x, then pw.x outputs beside it). With no
+    Found by the run's prefix and outdir (dos.x, then pw.x outputs beside
+    it), by the prefix alone when no run wrote that outdir. With no
     prefix to go by, the hub's pw.x output is used when it is in the same
     folder; a file of another run never borrows its level.
     """
     directory = os.path.dirname(path)
-    prefix = postproc.prefix_for(path)
-    level, source = postproc.fermi_for(directory, prefix)
+    prefix, outdir = postproc.run_for(path)
+    level, source = postproc.fermi_for(directory, prefix, outdir)
     if level is not None:
-        return level, f"from {os.path.basename(source)}"
+        text = f"from {os.path.basename(source)}"
+        both = postproc.spin_fermi_levels(source)
+        if both:
+            text += (
+                f", the higher of spin up {both['up']:.3f} / down {both['down']:.3f} eV"
+            )
+        return level, text
     hub_path = getattr(hub, "file_path", "") or ""
     if prefix is None and os.path.dirname(hub_path) == directory:
         level, name = reference_level(hub_data(hub))
@@ -424,7 +431,14 @@ class DosxDialog(PlotDialog):
 
     def update_plot(self, *_args):
         fermi = self.data["fermi"]
-        shift = fermi if fermi is not None and self.chk_shift.isChecked() else 0.0
+        per_spin = self.data.get("fermi_spin")
+        shifting = fermi is not None and self.chk_shift.isChecked()
+        shift = fermi if shifting else 0.0
+        # Two Fermi energies: each spin is drawn against its own.
+        shifts = {
+            channel: (per_spin.get(channel, shift) if per_spin and shifting else shift)
+            for channel in ("none", "up", "down")
+        }
         xs = [e - shift for e in self.data["energies"]]
         if self.ax2 is not None:
             self.ax2.remove()
@@ -435,14 +449,15 @@ class DosxDialog(PlotDialog):
         headers, columns = ["Energy (eV)"], [self.data["energies"]]
         for channel, ys in self.data["dos"].items():
             signed = [-v for v in ys] if channel == "down" else ys
+            channel_xs = [e - shifts[channel] for e in self.data["energies"]]
             ax.plot(
-                xs,
+                channel_xs,
                 signed,
                 color=colours[channel],
                 linewidth=1.2,
                 label="DOS" if channel == "none" else f"spin {channel}",
             )
-            ax.fill_between(xs, signed, color=colours[channel], alpha=0.15)
+            ax.fill_between(channel_xs, signed, color=colours[channel], alpha=0.15)
             headers.append("DOS" if channel == "none" else f"DOS {channel}")
             columns.append(ys)
         headers.append("Integrated DOS")
@@ -458,7 +473,20 @@ class DosxDialog(PlotDialog):
                 label="integrated",
             )
             self.ax2.set_ylabel("Integrated DOS (states)", color="#2ca02c")
-        if fermi is not None:
+        if per_spin and shifting:
+            ax.axvline(0.0, color="#888888", linestyle=":")
+            self.lbl_info.setText(
+                f"E_F spin up {per_spin['up']:.3f} eV, down {per_spin['down']:.3f} eV "
+                "(from the file header); each spin is shifted by its own"
+            )
+        elif per_spin:
+            for channel in ("up", "down"):
+                ax.axvline(per_spin[channel], color=colours[channel], linestyle=":")
+            self.lbl_info.setText(
+                f"E_F spin up {per_spin['up']:.3f} eV, down {per_spin['down']:.3f} eV "
+                "(from the file header)"
+            )
+        elif fermi is not None:
             ax.axvline(fermi - shift, color="#888888", linestyle=":")
             self.lbl_info.setText(f"E_F = {fermi:.3f} eV (from the file header)")
         if len(self.data["dos"]) > 1:
@@ -982,25 +1010,57 @@ class ModesDialog(PlotDialog):
             elif data["eigenvectors"]:
                 info.append("eigenvectors (fleig) divided by √mass into displacements")
         else:
+            info = []
             dyn_path, dynmat_path = postproc.dyn_companion(path)
-            dyn = postproc.read_dyn(dyn_path) if dyn_path else None
             self.ir_raman = (
                 postproc.read_dynmat_out(dynmat_path)["modes"] if dynmat_path else []
             )
-            if dyn is None and not self.ir_raman:
+            dyn = None
+            if dyn_path:
+                try:
+                    dyn = postproc.read_dyn(dyn_path)
+                except (OSError, ValueError, IndexError, KeyError) as e:
+                    if not self.ir_raman:
+                        raise
+                    logging.warning(
+                        "Phonon modes: reading the dyn file %s failed: %s", dyn_path, e
+                    )
+                    info.append(
+                        f"{os.path.basename(dyn_path)} could not be read "
+                        "(only text dyn files are), so no 3D"
+                    )
+            if dynmat_path:
+                own, own_path = postproc.dynmat_modes(dynmat_path, self.ir_raman)
+            elif postproc.dynmat_writer(path):
+                own, own_path = postproc.read_filout(path), path
+            else:
+                own, own_path = None, None
+            if dyn is None and not self.ir_raman and not own:
                 raise ValueError(
                     "No ph.x dynamical-matrix file or dynmat.x output found"
                 )
             self.structure = dyn
+            source = own or dyn
             self.qpoints = [
                 {
-                    "q": dyn["q"] if dyn else [0.0, 0.0, 0.0],
-                    "modes": dyn["modes"] if dyn else [],
+                    "q": source["q"] if source else [0.0, 0.0, 0.0],
+                    "modes": source["modes"] if source else [],
                 }
             ]
-            info = []
-            if dyn_path:
-                info.append(f"modes from {os.path.basename(dyn_path)}")
+            if own:
+                info.append(
+                    f"modes from {os.path.basename(own_path)} "
+                    "(dynmat.x: acoustic sum rule and LO-TO term applied)"
+                )
+            elif dyn:
+                info.append(
+                    f"modes from {os.path.basename(dyn_path)}"
+                    + (
+                        " (ph.x: before dynmat.x's acoustic sum rule and LO-TO term)"
+                        if self.ir_raman
+                        else ""
+                    )
+                )
             if dynmat_path:
                 info.append(
                     f"frequencies, IR and Raman from {os.path.basename(dynmat_path)} "

@@ -6,7 +6,8 @@ Which bands are occupied comes from, in order:
    eigenvalues on both sides of it makes the run metallic;
 2. the number of electrons (fixed occupations, or a ``bands`` run, which
    prints no Fermi energy): the lowest N/2 bands, or N bands in a
-   noncollinear run;
+   noncollinear run, or in each spin channel the count pw.x prints for it
+   when tot_magnetization fixes the split;
 3. the highest occupied level pw.x printed.
 
 The gap is only as good as the k points: a ``bands`` path or an SCF grid may
@@ -14,6 +15,7 @@ miss the true band edges, which is why the k point of each edge is given.
 """
 
 import math
+import re
 
 #: Eigenvalues within this of the reference level count as at it (eV).
 _TOLERANCE = 1e-4
@@ -28,14 +30,33 @@ def _channels(data):
     }
 
 
+#: summary.f90 FORMAT 101: "12.00 (up:   7.00, down:   5.00)".
+_SPLIT = re.compile(r"^\s*(\S+)\s*\(up:\s*(\S+),\s*down:\s*(\S+)\)")
+
+
 def _electrons(data):
+    """(total, {"up": n, "down": n} or None) from the summary, else (None, None)."""
     for label, value in data.get("settings") or []:
-        if label == "Electrons":
-            try:
-                return float(value)
-            except (TypeError, ValueError):
-                return None
-    return None
+        if label != "Electrons":
+            continue
+        try:
+            match = _SPLIT.match(str(value))
+            if match:
+                return float(match.group(1)), {
+                    "up": float(match.group(2)),
+                    "down": float(match.group(3)),
+                }
+            return float(value), None
+        except (TypeError, ValueError):
+            return None, None
+    return None, None
+
+
+def _whole(count):
+    """*count* as an int, or None for a half-filled band."""
+    if abs(count - round(count)) > 1e-6:
+        return None  # half-filled band: a metal pw.x would have smeared
+    return int(round(count))
 
 
 def _references(data, channels):
@@ -50,17 +71,19 @@ def _references(data, channels):
 
 
 def _occupied_count(data, channels):
-    """Occupied bands per k point from the electron count, or None."""
+    """{channel: occupied bands per k point} from the electron count, or None."""
+    electrons, split = _electrons(data)
     if set(channels) != {"none"}:
-        return None  # spin-polarized: the split between spins is not printed
-    electrons = _electrons(data)
+        # Spin-polarized: pw.x prints the split only when it is fixed.
+        if split is None or not set(channels) <= set(split):
+            return None
+        counts = {channel: _whole(split[channel]) for channel in channels}
+        return None if None in counts.values() else counts
     if electrons is None:
         return None
     per_band = 1 if data.get("noncollinear") else 2
-    count = electrons / per_band
-    if abs(count - round(count)) > 1e-6:
-        return None  # half-filled band: a metal pw.x would have smeared
-    return int(round(count))
+    count = _whole(electrons / per_band)
+    return None if count is None else {"none": count}
 
 
 def _highest(edges):
@@ -163,13 +186,13 @@ def band_gap(data):
     result = {"method": method, "channels": {}}
     for channel, per_k in channels.items():
         if occupied is not None:
-            vbm, cbm, crossing = _edges_by_count(per_k, occupied)
+            vbm, cbm, crossing = _edges_by_count(per_k, occupied[channel])
         else:
             vbm, cbm, crossing = _edges_by_level(per_k, references[channel])
         result["channels"][channel] = _summary(
             channel, per_k, vbm, cbm, crossing, references.get(channel)
         )
-    _overall(result)
+    _overall(result, fixed_spins=occupied is not None and "none" not in occupied)
     return result
 
 
@@ -200,8 +223,13 @@ def _summary(channel, per_k, vbm, cbm, crossing, level):
     return out
 
 
-def _overall(result):
-    """The run's edges: the highest VBM and lowest CBM over every channel."""
+def _overall(result, fixed_spins=False):
+    """The run's edges: the highest VBM and lowest CBM over every channel.
+
+    With the electrons per spin fixed (tot_magnetization), a CBM in one
+    channel below the VBM in the other is no metal: pw.x keeps each
+    channel's count, and only the gaps within a channel are told.
+    """
     parts = list(result["channels"].values())
     result["metal"] = any(p["metal"] for p in parts)
     vbms = [p["vbm"] for p in parts if p["vbm"]]
@@ -212,10 +240,14 @@ def _overall(result):
     result["direct"] = False
     result["spin_flip"] = False
     result["direct_gap"] = None
+    result["inverted"] = False
     if result["metal"] or not result["vbm"] or not result["cbm"]:
         return
     if result["cbm"]["energy"] < result["vbm"]["energy"] - _TOLERANCE:
-        result["metal"] = True
+        if fixed_spins and result["cbm"]["channel"] != result["vbm"]["channel"]:
+            result["inverted"] = True
+        else:
+            result["metal"] = True
         return
     result["gap"] = max(0.0, result["cbm"]["energy"] - result["vbm"]["energy"])
     # Edges in different spin channels are no vertical transition, even at one k.
@@ -252,6 +284,13 @@ def gap_rows(data):
     if result["metal"]:
         return [["Band gap", "none: bands cross the Fermi energy (metal)"]]
     rows = []
+    if result.get("inverted"):
+        rows.append(
+            ["Band gap", "none across spins: the fixed magnetization puts the CBM below the VBM"]
+        )
+        rows.extend(_channel_rows(result))
+        rows.append(["Band gap from", f"the {result['method']}, over the k points computed"])
+        return rows
     if result["gap"] is None:
         if result["vbm"] and not result["cbm"]:
             rows.append(["Band gap", "no empty band computed (raise nbnd)"])
@@ -276,13 +315,20 @@ def gap_rows(data):
             text += f", spin {direct['channel']}"
         rows.append(["Smallest direct gap", text])
     if len(result["channels"]) > 1:
-        for channel, part in result["channels"].items():
-            if part["metal"]:
-                value = "none (metallic)"
-            elif part["gap"] is None:
-                continue
-            else:
-                value = f"{part['gap']:.4f} eV ({'direct' if part['direct'] else 'indirect'})"
-            rows.append([f"Band gap (spin {channel})", value])
+        rows.extend(_channel_rows(result))
     rows.append(["Band gap from", f"the {result['method']}, over the k points computed"])
+    return rows
+
+
+def _channel_rows(result):
+    """A "Band gap (spin ...)" row for each channel with a gap or a metal."""
+    rows = []
+    for channel, part in result["channels"].items():
+        if part["metal"]:
+            value = "none (metallic)"
+        elif part["gap"] is None:
+            continue
+        else:
+            value = f"{part['gap']:.4f} eV ({'direct' if part['direct'] else 'indirect'})"
+        rows.append([f"Band gap (spin {channel})", value])
     return rows

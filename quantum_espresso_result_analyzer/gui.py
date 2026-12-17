@@ -266,8 +266,25 @@ class QEResultAnalyzerDialog(QDialog):
 
     # Drag and drop: a folder opens the picker, an output file loads directly.
 
+    def _drop_kind(self, path):
+        """detect_kind of a dragged file, read once per drag rather than on every mouse move."""
+        kinds = getattr(self, "_drag_kinds", None)
+        if kinds is None:
+            kinds = self._drag_kinds = {}
+        if path not in kinds:
+            try:
+                kinds[path] = detect_kind(path) if os.path.isfile(path) else None
+            except OSError as e:
+                logging.warning("Drag and drop: reading %s failed: %s", path, e)
+                kinds[path] = None
+        return kinds[path]
+
     def dragEnterEvent(self, event):
         """Accept a dragged folder or output file, reject anything else."""
+        self._drag_kinds = {}
+        self._judge_drag(event)
+
+    def _judge_drag(self, event):
         mime = event.mimeData()
         if mime.hasUrls():
             for url in mime.urls():
@@ -275,13 +292,13 @@ class QEResultAnalyzerDialog(QDialog):
                 if os.path.isdir(local) or local.lower().endswith(OUTPUT_EXTENSIONS):
                     accept_drop_as_copy(event)
                     return
-                if os.path.isfile(local) and detect_kind(local):
+                if self._drop_kind(local):
                     accept_drop_as_copy(event)
                     return
         event.ignore()
 
     def dragMoveEvent(self, event):
-        self.dragEnterEvent(event)
+        self._judge_drag(event)
 
     def dropEvent(self, event):
         """Open a dropped folder via the file picker, or load a dropped file."""
@@ -289,7 +306,7 @@ class QEResultAnalyzerDialog(QDialog):
             local = url.toLocalFile()
             if os.path.isdir(local):
                 open_it = self._open_directory_path
-            elif os.path.isfile(local) and detect_kind(local):
+            elif self._drop_kind(local):
                 open_it = self._open_postproc_path
             elif local.lower().endswith(OUTPUT_EXTENSIONS) and os.path.isfile(local):
                 open_it = self.load_file
@@ -699,12 +716,13 @@ class QEResultAnalyzerDialog(QDialog):
                 "again when it has finished.",
             )
             return
-        if not self.close_all_sub_dialogs():
-            return
         try:
             new_parser = load_qe_parser(path, self)
             if new_parser is None:  # cancelled by the user
                 notify(self, "Loading cancelled", 3000)
+                return
+            # Only now: a cancelled or failed load keeps the open file's windows.
+            if not self.close_all_sub_dialogs():
                 return
             self.parser = new_parser
             self.file_path = path
@@ -987,6 +1005,15 @@ class QEResultAnalyzerDialog(QDialog):
                 # Not for the empty window, which must not blank out the host.
                 if self.file_path and Chem is not None:
                     self.clear_structure_3d()
+                data = self.parser.data
+                atoms, coords = (structure or (data.get("atoms"), data.get("coords")))[:2]
+                if atoms:
+                    self._draw_error = (
+                        "RDKit is not installed"
+                        if Chem is None
+                        else f"{len(atoms)} atoms but {len(coords or [])} positions"
+                    )
+                    return False
                 return True
             if hasattr(self.mw, "current_mol"):
                 self.mw.current_mol = final_mol
@@ -1061,8 +1088,11 @@ class QEResultAnalyzerDialog(QDialog):
         """Close the window stored in *attr*, open a new one from *factory*."""
         try:
             old = getattr(self, attr, None)
-            if old is not None:
-                old.close()
+            if old is not None and old.close() is False:
+                # It refused to close (a GIF being written): keep it, do not orphan it.
+                old.raise_()
+                old.activateWindow()
+                return
             dlg = factory()
             setattr(self, attr, dlg)
             self._free_on_close(attr, dlg)
@@ -1098,6 +1128,8 @@ class QEResultAnalyzerDialog(QDialog):
                 # Closing it puts the final structure back, not the slider's step.
                 restore_structure=self.redraw_structure,
                 free_axes=self.parser.data.get("free_axes"),
+                # Parented to this window, like the others, for its theme and lifetime.
+                parent=self,
             )
 
         self._show("traj_dlg", factory, "Optimization / MD")

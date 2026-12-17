@@ -121,14 +121,22 @@ def detect_kind(path):
     if stripped.startswith("Dynamical matrix file"):
         return "dyn"
     if stripped.startswith("diagonalizing the dynamical matrix"):
-        return "modes"
+        return "dyn" if dynmat_writer(path) else "modes"
     if stripped.startswith("#") and "Int dos" in head.splitlines()[0]:
         return "dos"
     if stripped.startswith("#") and "Frequency" in head.splitlines()[0]:
         return "phdos"
     if stripped.startswith("&plot") and not stripped.startswith("&plot_rap"):
+        if _is_sigma_file(path):
+            return None
         return "freq" if _is_phonon_plot(path, head) else "filband"
     return None
+
+
+def _is_sigma_file(path):
+    """A bands.x ``lsigma`` file: ``<filband>.1``-``.4`` beside its filband, spin values, not energies."""
+    match = re.match(r"(.+)\.[1-4]$", path)
+    return bool(match) and _head(match.group(1)).lstrip().startswith("&plot")
 
 
 def _is_matdyn_input(text):
@@ -393,14 +401,23 @@ def group_pdos(pdos, by):
 
 
 def read_dosx(path):
-    """{"energies", "dos": {channel: [..]}, "integrated": [..], "fermi"} of dos.x."""
+    """{"energies", "dos": {channel: [..]}, "integrated": [..], "fermi", "fermi_spin"} of dos.x.
+
+    With tot_magnetization fixed, dos.x writes the spin up and down Fermi
+    energies (dos.f90: " EFermi = ",2f8.3): "fermi" is then the higher of
+    the two and "fermi_spin" holds both; otherwise "fermi_spin" is None.
+    """
     header, rows = read_columns(path)
     if not rows:
         raise ValueError(f"{os.path.basename(path)} holds no data")
-    match = re.search(r"EFermi\s*=\s*(" + _FLOAT + ")", header)
+    match = re.search(
+        r"EFermi\s*=\s*(" + _FLOAT + r")(?:\s+(" + _FLOAT + r"))?\s*eV", header
+    ) or re.search(r"EFermi\s*=\s*(" + _FLOAT + ")()", header)
+    levels = [float(v) for v in match.groups() if v] if match else []
     out = {
         "energies": _column(rows, 0),
-        "fermi": float(match.group(1)) if match else None,
+        "fermi": max(levels) if levels else None,
+        "fermi_spin": {"up": levels[0], "down": levels[1]} if len(levels) == 2 else None,
     }
     if _is_spin_header(_header_tokens(header)):
         out["dos"] = {"up": _column(rows, 1), "down": _column(rows, 2)}
@@ -483,7 +500,8 @@ def read_bands_symmetry(path):
     """[{"k": [x,y,z], "group": str, "levels": [(first, last, E, names)]}] of bands.x.
 
     One entry per k point bands.x printed, in order; *names* are the
-    notations bands.x gives for the representation (``A_1g G_1 G_1+``).
+    notations bands.x gives for the representation (``A_1g G_1 G_1+``),
+    each written ``2×A_1g`` when the representation occurs twice in the level.
     """
     out = []
     current = None
@@ -507,9 +525,12 @@ def read_bands_symmetry(path):
         match = _SYM.search(line)
         if match:
             first, last, energy, _dim, names = match.groups()
-            current["levels"].append(
-                (int(first), int(last), float(energy), names.split())
-            )
+            names = names.split()
+            if names and names[0].isdigit():
+                # sym_band.f90: "--> ",i3," ",a15 when the representation occurs more than once.
+                count = names.pop(0)
+                names = [f"{count}×{name}" for name in names]
+            current["levels"].append((int(first), int(last), float(energy), names))
     return out
 
 
@@ -1283,13 +1304,25 @@ def read_dynmat_out(path):
 
 
 def dyn_companion(path):
-    """(dyn file, dynmat.x output) for a Gamma-point run, from either one."""
+    """(dyn file, dynmat.x output) for a Gamma-point run, from either one or dynmat.x's filout."""
     directory = os.path.dirname(path)
     if _program(_head(path)) == "DYNMAT":
         out = read_dynmat_out(path)
         fildyn = os.path.join(directory, out["fildyn"]) if out["fildyn"] else None
         return (fildyn if fildyn and os.path.isfile(fildyn) else None), path
     target = os.path.basename(path)
+    named = dynmat_writer(path)
+    if named:
+        fildyn = os.path.join(directory, named)
+        fildyn = fildyn if os.path.isfile(fildyn) else None
+        for kind, candidate in find_files(directory):
+            if kind == "dyn" and _program(_head(candidate)) == "DYNMAT":
+                try:
+                    if read_dynmat_out(candidate)["fildyn"] == named:
+                        return fildyn, candidate
+                except ValueError:
+                    continue
+        return fildyn, None
     for kind, candidate in find_files(directory):
         if kind == "dyn" and _program(_head(candidate)) == "DYNMAT":
             try:
@@ -1298,6 +1331,67 @@ def dyn_companion(path):
             except ValueError:
                 continue
     return path, None
+
+
+def _is_dynmat_input(text):
+    """A dynmat.x ``&input``: it reads a ``fildyn`` and, unlike q2r.x, writes no ``flfrc``."""
+    return (
+        "&input" in text.lower()
+        and bool(_namelist_value(text, "fildyn"))
+        and not _namelist_value(text, "flfrc")
+    )
+
+
+def dynmat_writer(filout_path):
+    """The fildyn of the dynmat.x input here whose ``filout`` is *filout_path*, or None."""
+    directory, name = os.path.split(filout_path)
+    for text in _inputs(directory).values():
+        if _is_dynmat_input(text) and _file_value(text, "filout", "dynmat.out") == name:
+            return _file_value(text, "fildyn")
+    return None
+
+
+def read_filout(path):
+    """{"q", "modes"} that dynmat.x wrote to its ``filout``, or None without them."""
+    lines = _read(path).splitlines()
+    start = next(
+        (n for n, l in enumerate(lines) if "diagonalizing the dynamical matrix" in l),
+        None,
+    )
+    blocks = _mode_blocks(lines[start:]) if start is not None else []
+    return blocks[0] if blocks else None
+
+
+def dynmat_modes(dynmat_path, rows):
+    """(dynmat.x's own modes after ASR and LO-TO, the file they came from) or (None, None).
+
+    They are in its output when ``filout`` was blank, otherwise in ``filout``
+    (default ``dynmat.out``). A file counts only when its frequencies are the
+    ones of the table *rows*, so a stale or unrelated file is never used.
+    """
+    directory = os.path.dirname(dynmat_path)
+    fildyn = read_dynmat_out(dynmat_path)["fildyn"]
+    names = [
+        _file_value(text, "filout", "dynmat.out")
+        for text in _inputs(directory).values()
+        if _is_dynmat_input(text) and _file_value(text, "fildyn") == fildyn
+    ]
+    candidates = [dynmat_path] + [
+        os.path.join(directory, name) for name in names + ["dynmat.out"] if name
+    ]
+    for candidate in dict.fromkeys(candidates):
+        if not os.path.isfile(candidate):
+            continue
+        try:
+            block = read_filout(candidate)
+        except (OSError, ValueError) as e:
+            logging.warning("Phonon modes: reading dynmat.x modes from %s failed: %s", candidate, e)
+            continue
+        if block and len(block["modes"]) == len(rows) and all(
+            abs(m["cm1"] - r["cm1"]) < 0.011 for m, r in zip(block["modes"], rows)
+        ):
+            return block, candidate
+    return None, None
 
 
 def _inputs(directory):
@@ -1316,20 +1410,34 @@ def prefix_for(path):
     whose filpdos / fildos / filband / flfrq names the file. projwfc.x names
     its PDOS files after the prefix when filpdos is not given.
     """
+    return run_for(path)[0]
+
+
+def run_for(path):
+    """(prefix, outdir) of the pw.x run a post-processing file belongs to.
+
+    Either may be None; outdir is None when no input of the file names it.
+    """
     directory, name = os.path.split(path)
     inputs = _inputs(directory)
     stem_input = os.path.normpath(os.path.splitext(path)[0] + ".in")
     if stem_input in inputs:
         found = _prefix_of(inputs[stem_input])
         if found:
-            return found
+            return found, _outdir_of(inputs[stem_input], directory)
     pdos = pdos_prefix(path)
     target = os.path.basename(pdos) if pdos else name
     for text in inputs.values():
         for key in ("filpdos", "fildos", "filband"):
             if _file_value(text, key) == target:
-                return _prefix_of(text)
-    return os.path.basename(pdos) if pdos else None
+                return _prefix_of(text), _outdir_of(text, directory)
+    return (os.path.basename(pdos) if pdos else None), None
+
+
+def _outdir_of(text, directory):
+    """The ``outdir`` an input names, as a normalized path, else *directory* ("./")."""
+    value = _namelist_value(text, "outdir")
+    return os.path.normcase(os.path.normpath(os.path.join(directory, value or ".")))
 
 
 _PREFIX_NAMELISTS = ("&control", "&projwfc", "&dos", "&bands")
@@ -1348,22 +1456,44 @@ def _prefix_of(text):
     return "pwscf" if any(n in lower for n in _PREFIX_NAMELISTS) else None
 
 
+#: pw.x with tot_magnetization fixed prints a Fermi energy for each spin.
+_SPIN_FERMI = re.compile(
+    r"the spin up/dw Fermi energies are\s+(" + _FLOAT + r")\s+(" + _FLOAT + r")\s*ev",
+    re.IGNORECASE,
+)
 _FERMI = (
+    _SPIN_FERMI,
     re.compile(r"the Fermi energy is\s+(" + _FLOAT + r")\s*ev", re.IGNORECASE),
     re.compile(r"highest occupied, lowest unoccupied level \(ev\):\s+(" + _FLOAT + ")"),
     re.compile(r"highest occupied level \(ev\):\s+(" + _FLOAT + ")"),
 )
 
 
-def fermi_for(directory, prefix):
+def fermi_for(directory, prefix, outdir=None):
     """(E_F or highest occupied level in eV, source file) for *prefix*, or (None, None).
 
     dos.x files of that prefix first (their header has E_F), then the pw.x
     outputs whose input has that prefix, an nscf run before an scf one.
+    With *outdir*, runs written there come first: one folder may hold
+    several systems run with the default prefix into different outdirs.
     """
     if not prefix:
         return None, None
     inputs = _inputs(directory)
+    if outdir is not None:
+        same = {
+            path: text
+            for path, text in inputs.items()
+            if _outdir_of(text, directory) == outdir
+        }
+        found = _fermi_of_inputs(directory, prefix, same)
+        if found[0] is not None:
+            return found
+    return _fermi_of_inputs(directory, prefix, inputs)
+
+
+def _fermi_of_inputs(directory, prefix, inputs):
+    """fermi_for over the given {input path: text} only."""
     for path, text in inputs.items():
         fildos = _namelist_value(text, "fildos")
         if "&dos" in text.lower() and _prefix_of(text) == prefix:
@@ -1391,8 +1521,27 @@ def fermi_for(directory, prefix):
         for pattern in _FERMI:
             found = pattern.findall(text)
             if found:
-                return float(found[-1]), out
+                last = found[-1]
+                if isinstance(last, tuple):
+                    return max(float(v) for v in last), out
+                return float(last), out
     return None, None
+
+
+def spin_fermi_levels(source):
+    """{"up", "down"} Fermi energies in eV that *source* (dos.x or pw.x) gives, or None."""
+    try:
+        if not source.endswith(".out"):
+            return read_dosx(source)["fermi_spin"]
+        found = _SPIN_FERMI.findall(_read(source))
+    except (OSError, ValueError) as exc:
+        logging.warning(
+            "Post-processing: reading the spin Fermi energies of %s failed: %s",
+            source,
+            exc,
+        )
+        return None
+    return {"up": float(found[-1][0]), "down": float(found[-1][1])} if found else None
 
 
 def lorentzian_spectrum(xs, centres, heights, width):
