@@ -31,6 +31,9 @@ Each affected 1.1.1 and earlier; recheck these runs.
 - **An overflowed field (`*****`)** in a projwfc.x, dos.x or epsilon.x table
   dropped its row, which emptied the projections or shifted Im ε against
   Re ε by one energy, also in the CSV. Such fields now read as NaN.
+- **A k point whose coordinate line was damaged** was dropped from one spin
+  channel, which shifted that channel's bands against the other's. It now
+  keeps its place with NaN coordinates.
 
 ### Errors
 
@@ -46,6 +49,14 @@ Each affected 1.1.1 and earlier; recheck these runs.
 - `parse --json` writes null for non-finite numbers; ordinary command-line
   failures print a message, not a traceback.
 - Grouping fat-band weights is one pass (64 atoms: 5 s to 0.08 s).
+- pw.x output is read on a worker thread, so the window stays responsive
+  and Cancel stops the load. A file opened during a load gets a
+  "still loading" message.
+- The modes window closes again on Esc, Close and the window's close box
+  (the earlier Esc fix left it open).
+- Closed analysis and post-processing windows are freed with their data.
+- Save GIF samples runs of more than 500 steps (every Nth step, shown in
+  the dialog), so a long MD run no longer holds every frame in memory.
 
 ### Other
 
@@ -54,6 +65,7 @@ Each affected 1.1.1 and earlier; recheck these runs.
   names; the release workflow passes its version input through the
   environment; the test harness no longer leaves a PySide6 stub in
   `sys.modules`.
+- CI installs RDKit, and the molecule handed to MoleditPy has tests.
 
 ## 1.1.1 — 2026-12-16
 
