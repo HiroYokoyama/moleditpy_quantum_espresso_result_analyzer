@@ -492,7 +492,8 @@ def read_bands_symmetry(path):
     """[{"k": [x,y,z], "group": str, "levels": [(first, last, E, names)]}] of bands.x.
 
     One entry per k point bands.x printed, in order; *names* are the
-    notations bands.x gives for the representation (``A_1g G_1 G_1+``).
+    notations bands.x gives for the representation (``A_1g G_1 G_1+``),
+    each written ``2×A_1g`` when the representation occurs twice in the level.
     """
     out = []
     current = None
@@ -516,9 +517,12 @@ def read_bands_symmetry(path):
         match = _SYM.search(line)
         if match:
             first, last, energy, _dim, names = match.groups()
-            current["levels"].append(
-                (int(first), int(last), float(energy), names.split())
-            )
+            names = names.split()
+            if names and names[0].isdigit():
+                # sym_band.f90: "--> ",i3," ",a15 when the representation occurs more than once.
+                count = names.pop(0)
+                names = [f"{count}×{name}" for name in names]
+            current["levels"].append((int(first), int(last), float(energy), names))
     return out
 
 

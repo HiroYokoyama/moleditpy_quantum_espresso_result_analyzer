@@ -232,3 +232,20 @@ class TestLetterLabelledPath(unittest.TestCase):
         path = K._path_from_block(block, 20 + 10 + 1 + 1)
         self.assertEqual(path["labels"], {0: "Γ", 20: "X", 30: "K", 31: "L"})
         self.assertEqual(path["jumps"], {30})
+
+
+class TestRepeatedRepresentation(_Folder):
+    """sym_band.f90:283-291: "--> ",i3," ",a15 when a representation occurs more than once."""
+
+    def test_count_not_read_as_a_notation(self):
+        old = "     e(  2 -  4) =      6.17756  eV     3   --> T_2g G_25' G_5+"
+        text = _sample("si_bandsx.out")
+        self.assertIn(old, text)
+        new = (
+            "     e(  2 -  5) =      6.17756  eV     4   -->   2 E_g  G_12  G_3+\n"
+            "     e(  2 -  5) =      6.17756  eV     4   --> A_1g G_1   G_1+"
+        )
+        path = self.write("si_bandsx.out", text.replace(old, new))
+        levels = P.read_bands_symmetry(path)[0]["levels"]
+        self.assertEqual(levels[1][3], ["2×E_g", "2×G_12", "2×G_3+"])
+        self.assertEqual(levels[2][3], ["A_1g", "G_1", "G_1+"])
