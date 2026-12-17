@@ -17,6 +17,7 @@ _VERSION = re.compile(
     r"^\s*Program PWSCF v\.(\S+)(?:\s+\(svn rev\.\s*\d+\))?\s+starts", re.MULTILINE
 )
 #: pw.x names its input but does not echo it; "standard input" means stdin.
+_SCF_DONE = re.compile(r"^!\s+total energy")
 _INPUT_FILE = re.compile(r"^\s*Reading input from (.+?)\s*$", re.MULTILINE)
 _ERROR_BAR = "%%%%%%%%%%"
 #: The banner each pw.x run starts with; a file may hold several runs.
@@ -276,7 +277,8 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
             if match:
                 threshold = match.group(1)
                 continue
-            if not line.startswith("!") or line.startswith("!!"):
+            # GC-SCF also prints "!    total charge of GC-SCF" after each SCF.
+            if not _SCF_DONE.match(line):
                 continue
             count += 1
             if threshold is None:

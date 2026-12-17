@@ -110,3 +110,22 @@ class TestGluedCellRow(unittest.TestCase):
         self.assertEqual(
             [round(v, 6) for v in lattice[1]], [2.749208, -100.002251, 2.749071]
         )
+
+
+class TestGrandCanonicalScf(unittest.TestCase):
+    """electrons.f90 prints "!    total charge of GC-SCF" after each GC-SCF."""
+
+    def test_charge_line_not_counted_as_an_scf(self):
+        text = read("si_relax_unconverged.out")
+        out, after_bang = [], False
+        for line in text.splitlines(keepends=True):
+            out.append(line)
+            if line.startswith("!    total energy"):
+                after_bang = True
+            elif after_bang and "estimated scf accuracy" in line:
+                out.append("\n!    total charge of GC-SCF    =       8.00000000 e\n")
+                after_bang = False
+        plain, gcscf = parse(text), parse("".join(out))
+        self.assertIn("GC-SCF", "".join(out))
+        self.assertEqual(gcscf["unconverged_scf"], plain["unconverged_scf"])
+        self.assertEqual(gcscf["termination_status"], plain["termination_status"])
