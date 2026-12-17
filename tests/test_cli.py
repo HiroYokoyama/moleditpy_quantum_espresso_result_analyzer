@@ -165,3 +165,19 @@ class TestErrors(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOtherProgramsDeclined(unittest.TestCase):
+    """ph.x and dos.x print no PWSCF banner; ph.x repeats pw.x's summary."""
+
+    def test_ph_and_dos_outputs_rejected(self):
+        for name in ("postproc/sic_ph.out", "postproc/si_ph.out", "postproc/si_dos.out"):
+            with self.subTest(name=name):
+                code, out, err = _run("parse", _sample(name))
+                self.assertEqual(code, 1)
+                self.assertEqual(out, "")
+                self.assertIn("does not look like", err)
+
+    def test_pw_output_still_read(self):
+        code, _out, _err = _run("parse", _sample("postproc/sic_scf.out"))
+        self.assertEqual(code, 0)

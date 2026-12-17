@@ -40,7 +40,13 @@ _ALWAYS_SET = ("termination_status",)
 
 
 def _found_anything(data):
-    """Whether parsing recognised any part of the file; flags do not count."""
+    """Whether the file is pw.x output the parser recognised; flags do not count.
+
+    ph.x, dos.x and the other programs print no PWSCF banner, yet ph.x
+    repeats pw.x's summary, which the parser would read as an scf.
+    """
+    if not data.get("version"):
+        return False
     return any(
         not _empty(value) and not isinstance(value, bool)
         for key, value in data.items()
