@@ -261,6 +261,31 @@ class TestDrawingFailureIsReported(_HubCase):
         box.warning.assert_not_called()
         self.assertTrue(any("Successfully" in c[0][1] for c in told.call_args_list))
 
+    def test_no_rdkit_warns(self):
+        """Issue #16 (G8): atoms that build_molecule cannot turn into a molecule are not a success."""
+        hub = self.hub()
+        path = os.path.join(SAMPLES, "si_scf.out")
+        with patch.object(G, "is_pw_output", return_value=True), patch.object(
+            G, "load_qe_parser", lambda p, parent: parsed("si_scf.out")
+        ), patch.object(G, "Chem", None), patch.object(
+            G, "QMessageBox"
+        ) as box, patch.object(G, "notify"):
+            hub.load_file(path)
+        box.warning.assert_called_once()
+        self.assertIn("RDKit is not installed", box.warning.call_args[0][2])
+
+    def test_mismatched_positions_reported(self):
+        hub = self.hub(parsed("si_scf.out"), os.path.join(SAMPLES, "si_scf.out"))
+        hub.parser.data["coords"] = hub.parser.data["coords"][:-1]
+        with patch.object(G, "Chem", _Chem):
+            self.assertFalse(hub.load_structure_3d())
+        self.assertIn("positions", hub._draw_error)
+
+    def test_no_structure_is_not_an_error(self):
+        hub = self.hub(parsed("si_scf.out"), os.path.join(SAMPLES, "si_scf.out"))
+        hub.parser.data["atoms"] = []
+        self.assertTrue(hub.load_structure_3d())
+
 
 class TestForceReloadRefreshesTheHub(unittest.TestCase):
     """Reload from File in Forces left the main window's status and buttons stale."""

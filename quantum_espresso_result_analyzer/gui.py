@@ -988,6 +988,15 @@ class QEResultAnalyzerDialog(QDialog):
                 # Not for the empty window, which must not blank out the host.
                 if self.file_path and Chem is not None:
                     self.clear_structure_3d()
+                data = self.parser.data
+                atoms, coords = (structure or (data.get("atoms"), data.get("coords")))[:2]
+                if atoms:
+                    self._draw_error = (
+                        "RDKit is not installed"
+                        if Chem is None
+                        else f"{len(atoms)} atoms but {len(coords or [])} positions"
+                    )
+                    return False
                 return True
             if hasattr(self.mw, "current_mol"):
                 self.mw.current_mol = final_mol
