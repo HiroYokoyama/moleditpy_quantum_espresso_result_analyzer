@@ -6,8 +6,12 @@ command line: what the 2026-12 audit of the VASP analyzer (a copy of this
 one) found in the files the two plugins share.
 """
 
+import contextlib
 import importlib.util
+import io
+import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -72,6 +76,81 @@ class TestGifFrameDelay(unittest.TestCase):
         for fps, centiseconds in ((10, 10), (15, 7), (25, 4), (50, 2), (51, 2), (60, 2)):
             with self.subTest(fps=fps):
                 self.assertEqual(self.delays(fps), {centiseconds})
+
+
+CLI = gui_harness.load_isolated("cli")
+SAMPLES = os.path.join(_ROOT, "tests", "sample_outputs")
+
+
+def _cli(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = CLI.main(list(argv))
+    return code, out.getvalue(), err.getvalue()
+
+
+def _no_constants(name):
+    raise ValueError(f"{name} is not JSON")
+
+
+class TestCliJsonIsStrict(unittest.TestCase):
+    """An overflowed eigenvalue (pw.x prints *********) must not become a bare NaN."""
+
+    def test_overflowed_eigenvalue(self):
+        with open(os.path.join(SAMPLES, "si_bands.out"), encoding="utf-8") as f:
+            text = f.read()
+        start = text.index("\n\n", text.index("bands (ev):")) + 2
+        end = text.index("\n", start)
+        # pw.x writes (2x,8f9.4): the first field becomes nine asterisks.
+        text = text[:start] + "  " + "*" * 9 + text[start + 11 : end] + text[end:]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "overflow.out")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            code, out, err = _cli("parse", "--json", path)
+        self.assertEqual(code, 0, err)
+        data = json.loads(out, parse_constant=_no_constants)
+        self.assertIsNone(data["bands"]["eigenvalues"]["none"][0][0])
+        self.assertEqual(data["bands"]["eigenvalues"]["none"][0][1], -0.8744)
+
+
+class TestCliReportsInsteadOfTraceback(unittest.TestCase):
+    def test_unwritable_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, _out, err = _cli("parse", os.path.join(SAMPLES, "si_scf.out"), "-o", tmp)
+        self.assertEqual(code, 1)
+        self.assertIn("cannot write", err)
+
+    def test_reader_went_away(self):
+        code = (
+            "import sys; sys.path.insert(0, 'tests'); import gui_harness; "
+            "M = gui_harness.load_isolated('cli'); "
+            "sys.exit(M.main(['parse', '--json', 'tests/sample_outputs/si_scf.out']))"
+        )
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        try:
+            result = subprocess.run(
+                [sys.executable, "-c", code],
+                stdout=write_end,
+                stderr=subprocess.PIPE,
+                cwd=_ROOT,
+                check=False,
+                timeout=120,
+            )
+        finally:
+            os.close(write_end)
+        self.assertNotIn(b"Traceback", result.stderr)
+        self.assertEqual(result.returncode, 1)
+
+
+class TestCliStatusOnce(unittest.TestCase):
+    def test_error_message_is_not_repeated(self):
+        code, out, err = _cli("parse", os.path.join(SAMPLES, "si_error.out"))
+        self.assertEqual(code, 0, err)
+        status = next(line for line in out.splitlines() if line.startswith("Status:"))
+        # si_error.out: "Error in routine readpp (1): file ./Si_missing.UPF not found"
+        self.assertEqual(status.count("Si_missing.UPF"), 1, status)
 
 
 if __name__ == "__main__":
