@@ -889,9 +889,7 @@ class QEResultAnalyzerDialog(QDialog):
     def _toggle_attach_cell(self, checked):
         """Persist the unit-cell option and redraw the structure with it applied."""
         self.attach_cell = bool(checked)
-        save_section(
-            self.settings_file, "structure_settings", {"attach_cell": self.attach_cell}
-        )
+        self._save_structure_settings()
         self.redraw_structure()
 
     @staticmethod
@@ -903,12 +901,16 @@ class QEResultAnalyzerDialog(QDialog):
         """Persist the supercell box option and redraw with it applied."""
         self.supercell_box = bool(checked)
         self.supercell_box_button.setText(self._box_label(self.supercell_box))
+        self._save_structure_settings()
+        self.redraw_structure()
+
+    def _save_structure_settings(self):
+        """Persist both structure options: the section is replaced as a whole."""
         save_section(
             self.settings_file,
             "structure_settings",
-            {"supercell_box": self.supercell_box},
+            {"attach_cell": self.attach_cell, "supercell_box": self.supercell_box},
         )
-        self.redraw_structure()
 
     def build_molecule(self, structure=None):
         """The final structure as an RDKit molecule, with its cell attached, or None.

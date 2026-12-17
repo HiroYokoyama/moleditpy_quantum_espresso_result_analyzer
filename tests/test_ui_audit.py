@@ -28,6 +28,7 @@ def _load_traj_analysis():
 
 
 TR = _load_traj_analysis()
+G = gui_harness.load_isolated("gui")
 P = load_standalone_parser("qe_ui_audit_parser")
 SAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sample_outputs")
 
@@ -139,6 +140,32 @@ class TestTrajectoryCloseOnDocumentReset(_TrajCase):
         dlg.parent = lambda: None
         dlg.closeEvent(MagicMock())
         self.assertEqual(hub.restored, 1)
+
+
+class _HubCase(unittest.TestCase):
+    """A hub whose settings.json goes to a temporary directory."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = patch.object(G, "__file__", os.path.join(self.tmp.name, "gui.py"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def hub(self, parser=None, path=""):
+        return G.QEResultAnalyzerDialog(MagicMock(), parser or P.QEParser(), path, MagicMock())
+
+
+class TestStructureSettingsKeepBoth(_HubCase):
+    """Toggling one structure option must not forget the other."""
+
+    def test_both_survive_a_new_session(self):
+        hub = self.hub()
+        hub._supercell_box_toggled(True)
+        hub._toggle_attach_cell(False)
+        again = self.hub()
+        self.assertFalse(again.attach_cell)
+        self.assertTrue(again.supercell_box)
 
 
 if __name__ == "__main__":

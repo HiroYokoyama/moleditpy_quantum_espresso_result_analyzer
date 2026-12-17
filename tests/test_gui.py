@@ -148,7 +148,7 @@ class TestWindow(_Case):
         with patch.object(dlg, "load_structure_3d"):
             dlg._toggle_attach_cell(False)
         with open(dlg.settings_file, encoding="utf-8") as f:
-            self.assertEqual(json.load(f)["structure_settings"], {"attach_cell": False})
+            self.assertFalse(json.load(f)["structure_settings"]["attach_cell"])
         self.assertFalse(self.dialog("si_scf.out").attach_cell)
 
     def test_directory_picker_opens_a_single_file_directly(self):
