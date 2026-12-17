@@ -46,7 +46,7 @@ from PySide6.QtWidgets import (
 from . import klabels, postproc
 from .arrow_style import ArrowStyle
 from .gif_export import HAS_PIL, Image, encode_frames_to_gif
-from .bands_analysis import path_distances, reference_level
+from .bands_analysis import path_distances, reference_level, split_at_jumps
 from .utils import get_default_export_path, notify
 
 COLOURS = (
@@ -99,18 +99,39 @@ def fermi_level(hub, path):
     return None, ""
 
 
-def path_ticks(kpoints, xs, mode="names", input_labels=None, ibrav=None, axes=None):
-    """[(x, label)] at the corners of a k (or q) path."""
+def _is_grid(kpoints, vertices):
+    """Whether the points are a grid (corners everywhere), not a path."""
+    return len(vertices) > max(12, len(kpoints) // 2)
+
+
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
+def path_ticks(
+    kpoints, xs, mode="names", input_labels=None, ibrav=None, axes=None, jumps=()
+):
+    """[(x, label)] at the corners of a k (or q) path; both ends of a jump are corners."""
     n = min(len(kpoints), len(xs))
     if n < 2:
         return []
     vertices = klabels.path_vertices(kpoints[:n])
-    if len(vertices) > max(12, n // 2):
+    if _is_grid(kpoints[:n], vertices):
         return []  # a grid, not a path
+    ends = {i for i in jumps if i + 1 < n} | {i + 1 for i in jumps if i + 1 < n}
+    vertices = sorted(set(vertices) | ends)
     if mode == "none":
         return [(xs[i], "") for i in vertices]
     labels = klabels.vertex_labels(kpoints, vertices, mode, input_labels, ibrav, axes)
     return klabels.merged_ticks(xs, labels)
+
+
+def path_axis(kpoints, input_jumps=None):
+    """(path length of each point, jumps) along a k or q path; a grid has no jumps.
+
+    *input_jumps* are the weight-1 rows of the input's path, None without one.
+    """
+    if len(kpoints) < 3 or _is_grid(kpoints, klabels.path_vertices(kpoints)):
+        return path_distances(kpoints), set()
+    jumps = klabels.path_jumps(kpoints, input_jumps)
+    return path_distances(kpoints, jumps), jumps
 
 
 def hub_lattice(hub):
@@ -472,7 +493,35 @@ class FatBandsDialog(PlotDialog):
         tabs.addTab(self._lowdin_table(), "Löwdin charges")
         self.layout_main.insertWidget(3, tabs, 1)
         self.ax = self.figure.add_subplot(111)
+        self.input_labels, self.input_jumps = self._input_path()
         self.regroup()
+
+    def _input_path(self):
+        """({k index: label}, jumps or None) of the hub's pw.x input, when its path is this one.
+
+        projwfc.x prints the k points of the pw.x run it read; that run's
+        input names the path's points and says where the path jumps.
+        """
+        n = len(self.proj["kpoints"]) // (2 if self.proj["spin"] else 1)
+        data = hub_data(self.hub)
+        hub_bands = (data.get("bands") or {}).get("kpoints") or []
+        hub_path = getattr(self.hub, "file_path", None)
+        if len(hub_bands) != n or not hub_path:
+            return {}, None
+        jumps = None
+        for candidate in klabels.input_candidates(hub_path, data.get("input_file")):
+            path = (
+                klabels.read_input_path(candidate, n)
+                if os.path.isfile(candidate)
+                else None
+            )
+            if not path:
+                continue
+            if jumps is None:
+                jumps = path["jumps"]
+            if path["labels"]:
+                return path["labels"], path["jumps"]
+        return {}, jumps
 
     def _lowdin_table(self):
         rows = self.proj["lowdin"]
@@ -526,7 +575,7 @@ class FatBandsDialog(PlotDialog):
         lo, hi = self._channel_slice()
         kpoints = self.proj["kpoints"][lo:hi]
         energies = self.proj["energies"][lo:hi]
-        xs = path_distances(kpoints)
+        xs, jumps = path_axis(kpoints, self.input_jumps)
         shift = (
             self.fermi if self.fermi is not None and self.chk_shift.isChecked() else 0.0
         )
@@ -537,7 +586,9 @@ class FatBandsDialog(PlotDialog):
         columns = [xs]
         for b in range(n_bands):
             ys = [energies[k][b] - shift for k in range(len(xs))]
-            ax.plot(xs, ys, color="#bbbbbb", linewidth=0.8, zorder=1)
+            # No line across a jump of the path.
+            for piece_x, piece_y in split_at_jumps(xs, ys, jumps):
+                ax.plot(piece_x, piece_y, color="#bbbbbb", linewidth=0.8, zorder=1)
             headers.append(f"Band {b + 1} (eV)")
             columns.append([energies[k][b] for k in range(len(xs))])
         shown = set(checked_labels(self.list))
@@ -567,23 +618,14 @@ class FatBandsDialog(PlotDialog):
                 label=label,
                 zorder=2,
             )
-        hub_bands = (hub_data(self.hub).get("bands") or {}).get("kpoints") or []
-        input_labels = {}
-        if len(hub_bands) == len(kpoints) and getattr(self.hub, "file_path", None):
-            for candidate in klabels.input_candidates(
-                self.hub.file_path, hub_data(self.hub).get("input_file")
-            ):
-                if os.path.isfile(candidate):
-                    input_labels = klabels.read_input_labels(candidate, len(kpoints))
-                    if input_labels:
-                        break
         ticks = path_ticks(
             kpoints,
             xs,
             self.combo_labels.currentData(),
-            input_labels,
+            self.input_labels,
             self.ibrav,
             self.axes,
+            jumps,
         )
         draw_ticks(ax, ticks)
         if self.fermi is not None:
@@ -667,7 +709,7 @@ class BandSymmetryDialog(PlotDialog):
 
     def update_plot(self, *_args):
         kpoints = self.bands["kpoints"]
-        xs = path_distances(kpoints)
+        xs, jumps = path_axis(kpoints)
         shift = (
             self.fermi if self.fermi is not None and self.chk_shift.isChecked() else 0.0
         )
@@ -677,7 +719,8 @@ class BandSymmetryDialog(PlotDialog):
         nbnd = self.bands["nbnd"]
         for b in range(nbnd):
             ys = [row[b] for row in self.bands["values"]]
-            ax.plot(xs, [y - shift for y in ys], color="#1f4e9c", linewidth=1.0)
+            for piece_x, piece_y in split_at_jumps(xs, [y - shift for y in ys], jumps):
+                ax.plot(piece_x, piece_y, color="#1f4e9c", linewidth=1.0)
             headers.append(f"Band {b + 1} (eV)")
             columns.append(ys)
         notation = self.combo_notation.currentData()
@@ -703,7 +746,13 @@ class BandSymmetryDialog(PlotDialog):
                             color="#b03030",
                         )
         ticks = path_ticks(
-            kpoints, xs, self.combo_labels.currentData(), None, self.ibrav, self.axes
+            kpoints,
+            xs,
+            self.combo_labels.currentData(),
+            None,
+            self.ibrav,
+            self.axes,
+            jumps,
         )
         draw_ticks(ax, ticks)
         if self.fermi is not None:
@@ -735,9 +784,11 @@ class PhononDialog(PlotDialog):
         dos_path = path if kind == "phdos" else postproc.phdos_beside(path)
         self.phdos = postproc.read_phdos(dos_path) if dos_path else None
         self.labels = {}
+        self.input_jumps = None
         self.ibrav = self.axes = None
         if self.freq:
             self.labels = postproc.matdyn_labels(path, len(self.freq["qpoints"]))
+            self.input_jumps = postproc.matdyn_jumps(path, len(self.freq["qpoints"]))
             self.ibrav, self.axes = postproc.matdyn_lattice(path)
             if self.axes is None:
                 self.ibrav, self.axes = hub_lattice(parent)
@@ -805,13 +856,14 @@ class PhononDialog(PlotDialog):
             ax, ax_dos = None, None
         if ax is not None:
             q = self.freq["qpoints"]
-            xs = path_distances(q)
+            xs, jumps = path_axis(q, self.input_jumps)
             headers.append("Path length (2pi/alat)")
             columns.append(xs)
             n_branch = len(self.freq["frequencies"][0])
             for b in range(n_branch):
                 ys = [conv(row[b]) for row in self.freq["frequencies"]]
-                ax.plot(xs, ys, color="#1f4e9c", linewidth=1.1)
+                for piece_x, piece_y in split_at_jumps(xs, ys, jumps):
+                    ax.plot(piece_x, piece_y, color="#1f4e9c", linewidth=1.1)
                 headers.append(f"Branch {b + 1} ({unit})")
                 columns.append(ys)
             ticks = path_ticks(
@@ -821,6 +873,7 @@ class PhononDialog(PlotDialog):
                 self.labels if self.chk_input.isChecked() else None,
                 self.ibrav,
                 self.axes,
+                jumps,
             )
             draw_ticks(ax, ticks, lines=self.chk_corners.isChecked())
             ax.axhline(0, color="#444444", linewidth=0.8)
@@ -886,11 +939,13 @@ class ModesDialog(PlotDialog):
         self.kind = postproc.detect_kind(path)
         self.ir_raman = []
         self.freq_labels = {}
+        input_jumps = None
         if self.kind == "modes":
             data = postproc.read_modes_file(path)
             self.qpoints = data["qpoints"]
             self.structure = data["structure"]
             self.freq_labels = postproc.modes_labels(path, len(self.qpoints))
+            input_jumps = postproc.modes_jumps(path, len(self.qpoints))
             info = [f"{len(self.qpoints)} q points from {os.path.basename(path)}"]
             if self.structure is None:
                 info.append("no force-constant file of its matdyn input here, so no 3D")
@@ -925,7 +980,9 @@ class ModesDialog(PlotDialog):
                 eps = dyn["epsilon"]
                 info.append("ε∞ = " + ", ".join(f"{eps[i][i]:.3f}" for i in range(3)))
         self.lbl_info.setText("; ".join(info))
-        self.dispersion_xs = path_distances([b["q"] for b in self.qpoints])
+        self.dispersion_xs, self.dispersion_jumps = path_axis(
+            [b["q"] for b in self.qpoints], input_jumps
+        )
 
         # Top: q point (matdyn) or IR / Raman (Gamma).
         self.combo_q = QComboBox()
@@ -1132,7 +1189,8 @@ class ModesDialog(PlotDialog):
         headers, columns = ["Path length (2pi/alat)"], [xs]
         for b in range(n_branch):
             ys = [block["modes"][b]["cm1"] for block in self.qpoints]
-            ax.plot(xs, ys, color="#1f4e9c", linewidth=1.0)
+            for piece_x, piece_y in split_at_jumps(xs, ys, self.dispersion_jumps):
+                ax.plot(piece_x, piece_y, color="#1f4e9c", linewidth=1.0)
             headers.append(f"Mode {b + 1} (cm-1)")
             columns.append(ys)
         n = self.combo_q.currentData() or 0
@@ -1141,7 +1199,11 @@ class ModesDialog(PlotDialog):
         if mode is not None:
             ax.plot([xs[n]], [mode["cm1"]], "o", color="#d62728", markersize=8)
         ticks = path_ticks(
-            [b["q"] for b in self.qpoints], xs, "names", self.freq_labels
+            [b["q"] for b in self.qpoints],
+            xs,
+            "names",
+            self.freq_labels,
+            jumps=self.dispersion_jumps,
         )
         draw_ticks(ax, ticks)
         ax.axhline(0, color="#444444", linewidth=0.8)

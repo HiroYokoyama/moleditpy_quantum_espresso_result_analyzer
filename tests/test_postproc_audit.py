@@ -102,5 +102,76 @@ class TestFatWeights(unittest.TestCase):
         self.assertEqual(out["Si1 p"][0][0], 0.0)
 
 
+class TestPathJumps(Folder):
+    """postproc 8: fat bands, bands.x and matdyn paths keep their jumps."""
+
+    def test_path_axis_detects_the_jump(self):
+        xs, jumps = W.path_axis(jump_path())
+        self.assertEqual(jumps, {10})
+        self.assertAlmostEqual(xs[10], 0.5, places=9)
+        self.assertAlmostEqual(xs[11], 0.5, places=9)
+        self.assertAlmostEqual(xs[-1], 0.5 + 0.75 * math.sqrt(2), places=9)
+
+    def test_input_jumps_are_kept_when_long(self):
+        self.assertEqual(K.path_jumps(jump_path(), {10}), {10})
+        self.assertEqual(K.path_jumps(jump_path(), set()), set())
+
+    def test_grid_gets_no_jumps(self):
+        grid = [[0.25 * i, 0.25 * j, 0.0] for i in range(4) for j in range(4)]
+        xs, jumps = W.path_axis(grid)
+        self.assertEqual(jumps, set())
+        self.assertEqual(xs, W.path_distances(grid))
+
+    def _fat_dialog(self, path):
+        proj = P.read_projwfc(path)
+        dialog = object.__new__(W.FatBandsDialog)
+        dialog.proj = proj
+        dialog.hub = MagicMock(parser=None, file_path=None)
+        dialog.fermi = None
+        dialog.input_labels, dialog.input_jumps = dialog._input_path()
+        dialog.weights = P.fat_weights(proj, "element")
+        dialog.combo_spin = MagicMock(currentData=MagicMock(return_value=0))
+        dialog.chk_shift = MagicMock(isChecked=MagicMock(return_value=False))
+        dialog.spin_scale = MagicMock(value=MagicMock(return_value=60))
+        dialog.combo_labels = MagicMock(currentData=MagicMock(return_value="names"))
+        dialog.list = MagicMock()
+        dialog.ibrav = dialog.axes = None
+        dialog.ax = MagicMock()
+        dialog.figure = MagicMock()
+        dialog.canvas = MagicMock()
+        dialog.lbl_info = MagicMock()
+        return dialog
+
+    def test_fat_bands_window(self):
+        path = self.write("x_projwfc.out", projwfc_text(jump_path()))
+        dialog = self._fat_dialog(path)
+        with patch.object(W, "checked_labels", lambda _w: ["Si"]):
+            dialog.update_plot()
+        xs = dialog.table[1][0]
+        self.assertAlmostEqual(xs[10], xs[11], places=9)
+        self.assertAlmostEqual(xs[-1], 0.5 + 0.75 * math.sqrt(2), places=9)
+        # The one band is drawn as two lines, none across the jump.
+        drawn = [c.args for c in dialog.ax.plot.call_args_list]
+        self.assertEqual([len(x) for x, _y in drawn], [11, 21])
+
+    def test_matdyn_q_path_jumps(self):
+        self.write(
+            "x_matdyn.in",
+            "&input\n  flfrc = 'x.fc'\n  flfrq = 'x.freq'\n  q_in_band_form = .true.\n/\n"
+            " 4\n 0.0 0.0 0.0 10 ! G\n 1.0 0.0 0.0 1 ! X\n 0.75 0.75 0.0 10 ! K\n"
+            " 0.0 0.0 0.0 1 ! G\n",
+        )
+        freq = os.path.join(self.dir, "x.freq")
+        self.assertEqual(P.matdyn_jumps(freq, 22), {10})
+        self.assertIsNone(P.matdyn_jumps(freq, 21))
+        self.assertEqual(P.matdyn_labels(freq, 22), {0: "Γ", 10: "X", 11: "K", 21: "Γ"})
+
+    def test_ticks_mark_both_ends_of_the_jump(self):
+        kpoints = jump_path()
+        xs, jumps = W.path_axis(kpoints)
+        ticks = W.path_ticks(kpoints, xs, "coordinates", jumps=jumps)
+        self.assertIn((0.5, "(1, 0.5, 0)|(0.75, 0.75, 0)"), ticks)
+
+
 if __name__ == "__main__":
     unittest.main()

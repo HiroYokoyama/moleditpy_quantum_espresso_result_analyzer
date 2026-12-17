@@ -753,21 +753,34 @@ def _namelist_end(lines):
     return None
 
 
-def _qpath_labels(text, n_qpoints):
-    """{q index: label} from the q list after a matdyn namelist (``q_in_band_form``)."""
+def _qpath(text, n_qpoints):
+    """{"labels", "jumps"} of the q list after a matdyn namelist (``q_in_band_form``), or None."""
     if not text or not re.search(r"q_in_band_form\s*=\s*\.t", text, re.IGNORECASE):
-        return {}
+        return None
     lines = text.splitlines()
     end = _namelist_end(lines)
     if end is None:
-        return {}
-    return klabels._labels_from_block(lines[end + 1 :], n_qpoints)  # pylint: disable=protected-access
+        return None
+    return klabels._path_from_block(lines[end + 1 :], n_qpoints)  # pylint: disable=protected-access
+
+
+def _qpath_labels(text, n_qpoints):
+    """{q index: label} from the q list after a matdyn namelist (``q_in_band_form``)."""
+    path = _qpath(text, n_qpoints)
+    return path["labels"] if path else {}
 
 
 def matdyn_labels(freq_path, n_qpoints):
     """{q index: label} from the comments of matdyn's q path (``q_in_band_form``)."""
     _path, text = matdyn_input_for(freq_path)
     return _qpath_labels(text, n_qpoints)
+
+
+def matdyn_jumps(freq_path, n_qpoints):
+    """{q index before a jump} of matdyn's q path, or None without its input."""
+    _path, text = matdyn_input_for(freq_path)
+    path = _qpath(text, n_qpoints)
+    return path["jumps"] if path else None
 
 
 def _matdyn_writer(modes_path):
@@ -788,6 +801,13 @@ def modes_labels(modes_path, n_qpoints):
     """{q index: label} from the q path of the matdyn input that wrote *modes_path*."""
     text, _key = _matdyn_writer(modes_path)
     return _qpath_labels(text, n_qpoints) if text else {}
+
+
+def modes_jumps(modes_path, n_qpoints):
+    """{q index before a jump} of the matdyn q path that wrote *modes_path*, or None."""
+    text, _key = _matdyn_writer(modes_path)
+    path = _qpath(text, n_qpoints) if text else None
+    return path["jumps"] if path else None
 
 
 def read_fc_header(path):
