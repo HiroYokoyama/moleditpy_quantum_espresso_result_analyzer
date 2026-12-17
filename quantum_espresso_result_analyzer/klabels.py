@@ -177,7 +177,20 @@ def long_jumps(kpoints, candidates, factor=4.0):
     only a step much longer than the path's others leaves the line.
     """
     typical = _typical_step(kpoints)
-    return {i for i in candidates if _is_long_step(kpoints, i, typical, factor)}
+    certain = getattr(candidates, "certain", ())
+    return {
+        i
+        for i in candidates
+        if i in certain or _is_long_step(kpoints, i, typical, factor)
+    }
+
+
+class InputJumps(set):
+    """Rows of weight 1 (jump candidates) and of weight 0, whose jumps are *certain*."""
+
+    def __init__(self, items=(), certain=()):
+        super().__init__(items)
+        self.certain = frozenset(certain)
 
 
 def path_jumps(kpoints, input_jumps=None, precision=LISTING_PRECISION):
@@ -349,6 +362,7 @@ def _path_from_block(lines, n_kpoints):
         return None
     labels = {}
     jumps = set()
+    certain = set()
     index = 0
     for n in range(count):
         try:
@@ -359,22 +373,31 @@ def _path_from_block(lines, n_kpoints):
         if not sep:
             body, sep, comment = line.partition("#")
         fields = body.split()
-        if len(fields) < 4:
+        # A point may be a letter of QE's label tables with its weight ("X 20").
+        named = len(fields) >= 2 and fields[0][:1].isalpha()
+        if len(fields) < 4 and not named:
             return None
         label = clean_label(comment) if sep else ""
+        if named and not label:
+            label = GAMMA if fields[0].lower() == "gg" else clean_label(fields[0])
         if label:
             labels[index] = label
         if n < count - 1:
             try:
-                weight = int(float(fields[3]))
+                weight = int(float(fields[1] if named else fields[3]))
             except ValueError:
                 return None
             if weight == 1:
                 jumps.add(index)
+            if weight == 0:
+                # generate_k_along_lines: the next point follows at once, off the line.
+                jumps.add(index)
+                certain.add(index)
+                weight = 1
             index += weight
     if index + 1 != n_kpoints:
         return None
-    return {"labels": labels, "jumps": jumps}
+    return {"labels": labels, "jumps": InputJumps(jumps, certain)}
 
 
 def vertex_labels(kpoints, vertices, mode, input_labels=None, ibrav=None, axes=None):

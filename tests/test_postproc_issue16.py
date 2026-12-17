@@ -195,3 +195,40 @@ class TestDynmatDisplacements(_Folder):
         os.remove(os.path.join(self.dir, "sic_dynmat.in"))
         filout = self.write("dynmat.out", _writemodes(self.modes))
         self.assertEqual(P.detect_kind(filout), "modes")
+
+
+K = sys.modules["qe_pp_issue16_pkg.klabels"]
+
+
+class TestPathJumpOfWeightZero(unittest.TestCase):
+    """generate_k_along_lines.f90:39-46: a point of weight 0 is followed at once by the next."""
+
+    BLOCK = [
+        "5",
+        "0.0 0.0 0.0 20 ! G",
+        "0.5 0.0 0.5 10 ! X",
+        "0.375 0.375 0.75 0 ! K",
+        "0.625 0.25 0.625 20 ! U",
+        "0.0 0.0 0.0 1 ! G",
+    ]
+
+    def test_count_labels_and_jump(self):
+        path = K._path_from_block(self.BLOCK, 20 + 10 + 1 + 20 + 1)
+        self.assertEqual(path["labels"], {0: "Γ", 20: "X", 30: "K", 31: "U", 51: "Γ"})
+        self.assertEqual(path["jumps"], {30})
+
+    def test_jump_kept_however_short_the_step(self):
+        jumps = K._path_from_block(self.BLOCK, 52)["jumps"]
+        kpoints = [[i * 0.01, 0.0, 0.0] for i in range(52)]
+        self.assertEqual(K.long_jumps(kpoints, jumps), {30})
+        self.assertEqual(K.path_jumps(kpoints, jumps), {30})
+
+
+class TestLetterLabelledPath(unittest.TestCase):
+    """matdyn.f90:505-535 and read_cards.f90: a point may be a label letter and its weight."""
+
+    def test_letters_read(self):
+        block = ["4", " gG 20", " X 10", " K 0", " L 1"]
+        path = K._path_from_block(block, 20 + 10 + 1 + 1)
+        self.assertEqual(path["labels"], {0: "Γ", 20: "X", 30: "K", 31: "L"})
+        self.assertEqual(path["jumps"], {30})
