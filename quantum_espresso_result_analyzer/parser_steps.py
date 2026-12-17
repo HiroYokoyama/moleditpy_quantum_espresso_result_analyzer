@@ -12,6 +12,7 @@ in Ry/Bohr, and the convergence values are in Ry and Ry/Bohr.
 """
 
 import bisect
+import logging
 import math
 import re
 
@@ -805,7 +806,17 @@ class _StepsParsingMixin:
                     fields = _eigen_row(lines[j])
                     values.extend(fields if fields is not None else _regex_row(row))
                     j += 1
-                if len(coords) == 3 and values:
+                if values:
+                    if len(coords) != 3:
+                        # Kept in place: the other spin's points and the k-point list count on it.
+                        logging.warning(
+                            "QE: k point %d of the %s eigenvalue listing in %s has no three"
+                            " coordinates; kept with unknown ones",
+                            len(kpoints[channel]) + 1,
+                            channel,
+                            self.filename or "the output",
+                        )
+                        coords = [math.nan] * 3
                     kpoints[channel].append(coords)
                     channels[channel].append(values)
                 i = j
