@@ -1105,7 +1105,9 @@ class TrajectoryResultDialog(QDialog):
         if getattr(self, "timer", None) is not None and self.timer.isActive():
             self.timer.stop()
         self.is_playing = False  # ensure bond orders run in update_structure below
-        suppress = getattr(self.parent(), "_suppress_restore", False) is True
+        # The window has no Qt parent: the hub is the owner of restore_structure.
+        hub = getattr(self.restore_structure, "__self__", None)
+        suppress = getattr(hub, "_suppress_restore", False) is True
         if not suppress and self.restore_structure is not None:
             try:
                 self.restore_structure()

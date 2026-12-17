@@ -55,6 +55,17 @@ class _TrajCase(unittest.TestCase):
         self.steps = parsed("h2o_relax.out").data["scan_steps"]
 
 
+class _Hub:
+    """The part of the hub the trajectory window talks to on close."""
+
+    def __init__(self, suppress):
+        self._suppress_restore = suppress
+        self.restored = 0
+
+    def redraw_structure(self):
+        self.restored += 1
+
+
 class TestTrajectorySaveGif(_TrajCase):
     """Save GIF reached the plotter neither on MoleditPy 5 nor without a close."""
 
@@ -101,6 +112,33 @@ class TestTrajectoryFrameFailureIsReported(_TrajCase):
         self.assertIn("bad element", "\n".join(logs.output))
         self.assertIn("bad element", told.call_args[0][1])
         dlg.context.draw_molecule_3d.assert_not_called()
+
+
+class TestTrajectoryCloseOnDocumentReset(_TrajCase):
+    """File > New: closing the window must not draw the old structure again."""
+
+    def window(self, hub):
+        return TR.TrajectoryResultDialog(
+            MagicMock(),
+            self.steps,
+            context=MagicMock(),
+            restore_structure=hub.redraw_structure,
+        )
+
+    def test_reset_suppresses_the_restore(self):
+        hub = _Hub(suppress=True)
+        dlg = self.window(hub)
+        dlg.parent = lambda: None  # the window has no Qt parent
+        dlg.closeEvent(MagicMock())
+        self.assertEqual(hub.restored, 0)
+        dlg.context.draw_molecule_3d.assert_not_called()
+
+    def test_ordinary_close_restores(self):
+        hub = _Hub(suppress=False)
+        dlg = self.window(hub)
+        dlg.parent = lambda: None
+        dlg.closeEvent(MagicMock())
+        self.assertEqual(hub.restored, 1)
 
 
 if __name__ == "__main__":
