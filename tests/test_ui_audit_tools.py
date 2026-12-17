@@ -78,6 +78,36 @@ class TestGifFrameDelay(unittest.TestCase):
                 self.assertEqual(self.delays(fps), {centiseconds})
 
 
+def _load_run_tests():
+    spec = importlib.util.spec_from_file_location(
+        "qe_ui_audit_run_tests", os.path.join(_ROOT, "run_tests.py")
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class TestRunTestsKeepsToTests(unittest.TestCase):
+    """Any option used to drop tests/, so pytest collected the submodule's suite."""
+
+    def setUp(self):
+        self.args = _load_run_tests().pytest_args
+
+    def test_options_only(self):
+        self.assertEqual(self.args(["-k", "parser"]), ["-k", "parser", "tests/"])
+        self.assertEqual(self.args(["-q"]), ["-q", "tests/"])
+        self.assertEqual(self.args([]), ["tests/"])
+
+    def test_option_value_that_is_a_path(self):
+        argv = ["--ignore", "tests/test_windows.py", "-q"]
+        self.assertEqual(self.args(argv), [*argv, "tests/"])
+
+    def test_explicit_paths_are_kept(self):
+        for argv in (["tests/test_cli.py", "-v"], ["tests/test_cli.py::TestParseJson"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(self.args(argv), argv)
+
+
 CLI = gui_harness.load_isolated("cli")
 SAMPLES = os.path.join(_ROOT, "tests", "sample_outputs")
 
