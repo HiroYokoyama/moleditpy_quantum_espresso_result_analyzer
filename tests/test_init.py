@@ -12,7 +12,6 @@ import sys
 import tempfile
 import types
 import unittest
-import warnings
 from unittest.mock import MagicMock, patch
 
 _SRC_DIR = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
@@ -20,10 +19,15 @@ _SAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sample_outp
 
 
 def _install_qt_stubs():
-    """Minimal PySide6 stand-ins for importing __init__.py."""
+    """Minimal PySide6 stand-ins for importing __init__.py, only where PySide6 is absent."""
     widgets = sys.modules.get("PySide6.QtWidgets")
     if widgets is None:
-        pyside6 = sys.modules.get("PySide6") or types.ModuleType("PySide6")
+        pyside6 = sys.modules.get("PySide6")
+        if pyside6 is None and importlib.util.find_spec("PySide6") is not None:
+            return  # the real binding is installed: never shadow it
+        if pyside6 is None:
+            pyside6 = types.ModuleType("PySide6")
+            pyside6.__path__ = []
         widgets = types.ModuleType("PySide6.QtWidgets")
         pyside6.QtWidgets = widgets
         sys.modules.update({"PySide6": pyside6, "PySide6.QtWidgets": widgets})
@@ -33,12 +37,16 @@ def _install_qt_stubs():
 
 
 def _load_init_module():
-    """Load the package's __init__.py without its Qt windows."""
+    """Load the package's __init__.py without its Qt windows.
+
+    The file is loaded as the package ``qe_result_analyzer_init``, whose
+    submodules are the source directory's, so relative imports resolve
+    there without running the real package's __init__ a second time.
+    """
     _install_qt_stubs()
     src = os.path.join(_SRC_DIR, "quantum_espresso_result_analyzer", "__init__.py")
     spec = importlib.util.spec_from_file_location("qe_result_analyzer_init", src)
     mod = importlib.util.module_from_spec(spec)
-    mod.__package__ = "quantum_espresso_result_analyzer"
     sys.modules["qe_result_analyzer_init"] = mod
     spec.loader.exec_module(mod)
     return mod
@@ -190,10 +198,6 @@ class TestCanDecline(unittest.TestCase):
         self.assertFalse(M._can_decline(types.SimpleNamespace(moleditpy_version="dev")))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestDocumentReset(unittest.TestCase):
     """File->New closes the analyzer."""
 
@@ -203,3 +207,50 @@ class TestDocumentReset(unittest.TestCase):
         ctx.get_window.return_value = window
         M._on_document_reset(ctx)
         window.close.assert_called_once()
+
+
+class TestOpenerTellsTheHost(unittest.TestCase):
+    """Only an opened file is reported as handled, so the host titles only that one."""
+
+    def setUp(self):
+        self.ctx = StubContext()
+        M.initialize(self.ctx)
+        self.opener = self.ctx.openers[".out"][0]
+        self.path = os.path.join(_SAMPLES, "au_scf.out")
+        self.ctx.get_main_window = MagicMock()
+        self.ctx.get_window = MagicMock(return_value=None)
+        self.ctx.register_window = MagicMock()
+
+    def run_opener(self, load):
+        loading = types.SimpleNamespace(load_qe_parser=load)
+        gui = types.SimpleNamespace(QEResultAnalyzerDialog=MagicMock())
+        utils = types.SimpleNamespace(sync_main_window_file=MagicMock())
+        pkg = M.__package__
+        modules = {f"{pkg}.loading": loading, f"{pkg}.gui": gui, f"{pkg}.utils": utils}
+        with patch.dict(sys.modules, modules), patch.object(
+            M, "QMessageBox"
+        ) as box, patch.object(M, "QApplication"):
+            result = self.opener(self.path)
+        return result, box, gui
+
+    def test_cancelled_load(self):
+        result, _box, gui = self.run_opener(lambda path, parent: None)
+        self.assertIs(result, False)
+        gui.QEResultAnalyzerDialog.assert_not_called()
+
+    def test_unreadable_file(self):
+        def fail(path, parent):
+            raise OSError("permission denied")
+
+        result, box, _gui = self.run_opener(fail)
+        self.assertIs(result, False)
+        box.critical.assert_called_once()
+
+    def test_opened_file(self):
+        result, _box, gui = self.run_opener(lambda path, parent: MagicMock())
+        self.assertIs(result, True)
+        gui.QEResultAnalyzerDialog.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

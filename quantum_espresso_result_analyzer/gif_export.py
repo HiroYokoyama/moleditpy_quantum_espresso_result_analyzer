@@ -14,7 +14,8 @@ except ImportError:
 
 def encode_frames_to_gif(images, path, fps, transparent, use_hq):
     """Convert captured plotter screenshots into a GIF and write it to path."""
-    duration = int(1000 / fps)
+    # GIF stores whole centiseconds, and viewers play delays under 2 cs at 10 cs.
+    duration = max(20, round(100 / fps) * 10)
     processed_images = []
     for img in images:
         if use_hq:

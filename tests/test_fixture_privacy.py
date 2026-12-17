@@ -7,6 +7,7 @@ sanitizer that prepares them must remove what Quantum ESPRESSO and MPI print.
 
 import importlib.util
 import os
+import tempfile
 import unittest
 
 _ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
@@ -66,6 +67,57 @@ class TestSanitizer(unittest.TestCase):
                 f.write("Host:      node\n")
             self.assertEqual(S.main([src, dst]), 0)
             self.assertTrue(os.path.exists(dst))
+
+
+class TestSanitizerCoversClusters(unittest.TestCase):
+    """Cluster file systems and fully qualified host names were let through."""
+
+    def test_cluster_paths(self):
+        for line in (
+            "     Reading input from /lustre/projects/someone/si_scf.in\n",
+            "     pseudo_dir = /gpfs/fs1/u/someone/pseudo/\n",
+            "     outdir = /data/someone/qe/si\n",
+        ):
+            with self.subTest(line=line):
+                out = S.sanitize(line)
+                self.assertNotIn("someone", out)
+                self.assertIn("<path>", out)
+
+    def test_fully_qualified_host_is_reported(self):
+        self.assertIsNotNone(S.SUSPICIOUS.search("srun: node042.hpc.example-univ.ac.jp"))
+
+    def test_output_text_is_left_alone(self):
+        text = (
+            "     Writing config-only to output data dir ./tmp/si.save/ :\n"
+            "     Forces acting on atoms (cartesian axes, Ry/au):\n"
+            "     site n.     atom                  positions (alat units)\n"
+            "     k points (cart. coord. in units 2pi/alat)\n"
+            "     http://www.quantum-espresso.org/quote\n"
+            "     PseudoPot. # 1 for Si read from file:\n"
+            "     ./Si.pbe-n-rrkjus_psl.1.0.0.upf\n"
+        )
+        self.assertEqual(S.sanitize(text), text)
+        self.assertIsNone(S.SUSPICIOUS.search(text))
+
+
+class TestHostNamesAreWholeWords(unittest.TestCase):
+    """--host was a case-insensitive substring replace: --host si erased every Si."""
+
+    def test_whole_words_only(self):
+        out = S.sanitize("running on node1 beside node12\n", hosts=["node1"])
+        self.assertEqual(out, "running on localhost beside node12\n")
+
+    def test_a_word_of_the_output_is_refused(self):
+        sample = os.path.join(_SAMPLES, "si_scf.out")
+        with tempfile.TemporaryDirectory() as tmp:
+            dst = os.path.join(tmp, "out.out")
+            for host in ("si", "atom", "total"):
+                with self.subTest(host=host):
+                    self.assertEqual(S.main([sample, dst, "--host", host]), 1)
+                    self.assertFalse(os.path.exists(dst))
+            self.assertEqual(S.main([sample, dst, "--host", "lab-machine"]), 0)
+            with open(dst, encoding="utf-8") as f, open(sample, encoding="utf-8") as g:
+                self.assertEqual(f.read(), g.read())
 
 
 if __name__ == "__main__":
