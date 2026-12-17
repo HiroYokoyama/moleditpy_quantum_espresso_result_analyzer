@@ -4,6 +4,13 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 1.1.3 — 2026-12-18
+
+### Other
+
+- README: installation from the Plugin Explorer, a disclaimer, and an
+  up-to-date feature list. No code changes.
+
 ## 1.1.2 — 2026-12-17
 
 Fixes found by auditing the VASP Result Analyzer, which started as a copy of
