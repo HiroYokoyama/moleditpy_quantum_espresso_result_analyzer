@@ -14,7 +14,7 @@ import sys
 from collections import Counter
 
 from . import PLUGIN_VERSION
-from .bandgap import band_gap
+from .bandgap import band_gap, gap_kind
 from .loading import read_qe_text
 from .parser import QEParser
 from .results import cell_parameters
@@ -144,7 +144,7 @@ def _append_electronic_lines(lines, data):
         if gap.get("metal"):
             lines.append("Band gap:    none (metal)")
         elif gap.get("gap") is not None:
-            kind = "direct" if gap.get("direct") else "indirect"
+            kind = gap_kind(gap)
             lines.append(f"Band gap:    {gap['gap']:.4f} eV ({kind})")
 
     _append_magnetization_and_bands(lines, data)
