@@ -312,3 +312,61 @@ class TestSlotErrors(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+JUMP = os.path.join(HERE, "sample_outputs", "postproc_jump")
+
+
+class TestPathJumpsRealOutputs(Folder):
+    """pw.x 7.4.1 bands run G-X | W-L (tpiba_b, X has weight 1), then bands.x
+    and projwfc.x on it: the path jumps after k point 11 (index 10)."""
+
+    def hub(self):
+        from _parser_loader import load_standalone_parser
+
+        parser = load_standalone_parser("qe_jump_parser").QEParser()
+        path = os.path.join(self.dir, "si_jump_bands.out")
+        with open(path, encoding="utf-8") as f:
+            parser.load_from_memory(f.read(), "si_jump_bands.out")
+        return MagicMock(parser=parser, file_path=path)
+
+    _fat_dialog = TestPathJumps._fat_dialog
+
+    def setUp(self):
+        super().setUp()
+        for name in os.listdir(JUMP):
+            shutil.copy(os.path.join(JUMP, name), os.path.join(self.dir, name))
+
+    def test_bandsx_axis(self):
+        bands = P.read_plot_file(os.path.join(self.dir, "si_jump.bands"))
+        self.assertEqual(len(bands["kpoints"]), 22)
+        xs, jumps = W.path_axis(bands["kpoints"])
+        self.assertEqual(jumps, {10})
+        self.assertAlmostEqual(xs[10], 1.0, places=6)  # G-X, 2pi/alat
+        self.assertAlmostEqual(xs[10], xs[11], places=9)
+        # W(1, 0.5, 0) to L(0.5, 0.5, 0.5): sqrt(0.5).
+        self.assertAlmostEqual(xs[-1], 1.0 + math.sqrt(0.5), places=6)
+
+    def test_fat_bands_take_the_jump_from_the_pw_input(self):
+        dialog = self._fat_dialog(os.path.join(self.dir, "si_jump_fatbands.out"))
+        dialog.hub = self.hub()
+        dialog.input_labels, dialog.input_jumps = dialog._input_path()
+        self.assertEqual(dialog.input_jumps, {10})
+        self.assertEqual(
+            {i: dialog.input_labels[i] for i in (0, 10, 11, 21)},
+            {0: "Γ", 10: "X", 11: "W", 21: "L"},
+        )
+        with patch.object(W, "checked_labels", lambda _w: ["Si"]):
+            dialog.update_plot()
+        xs = dialog.table[1][0]
+        self.assertAlmostEqual(xs[10], xs[11], places=9)
+        self.assertAlmostEqual(xs[-1], 1.0 + math.sqrt(0.5), places=6)
+        # Every band is drawn as two lines, of 11 points each.
+        grey = [
+            c.args
+            for c in dialog.ax.plot.call_args_list
+            if c.kwargs.get("color") == "#bbbbbb"
+        ]
+        self.assertTrue(grey)
+        self.assertEqual({len(x) for x, _y in grey}, {11})
+        self.assertEqual(len(grey) % 2, 0)

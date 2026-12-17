@@ -262,3 +262,73 @@ class TestReadWhileWriting(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRealOutputs(unittest.TestCase):
+    """The same cases in outputs pw.x 7.4.1 really wrote (sample_outputs/si_*.out).
+
+    The classes above rewrite other samples; these files are the runs
+    themselves: FIRE and damped-cell-dynamics relaxations that converged or
+    reached nstep, and runs stopped by max_seconds and by the exit file.
+    """
+
+    def run_of(self, name):
+        return parse(read(name), name)
+
+    def test_fire_relax_converged(self):
+        data = self.run_of("si_fire_relax.out")
+        self.assertEqual(data["calculation"], "relax")
+        self.assertTrue(data["converged"])
+        self.assertEqual(data["termination_status"], "Terminated normally")
+        # "FIRE: convergence achieved in 14 steps": 15 SCF steps in all.
+        self.assertEqual(len(data["scan_steps"]), 15)
+        self.assertAlmostEqual(data["final_energy_ry"], -15.87229456, places=8)
+
+    def test_fire_relax_at_nstep(self):
+        data = self.run_of("si_fire_nstep.out")
+        self.assertIn(
+            "The maximum number of steps has been reached.", read("si_fire_nstep.out")
+        )
+        self.assertEqual(data["calculation"], "relax")
+        self.assertFalse(data["converged"])
+        self.assertEqual(
+            data["termination_status"], "Terminated (geometry not converged)"
+        )
+        self.assertEqual(len(data["scan_steps"]), 2)
+
+    def test_damped_cell_dynamics_converged(self):
+        data = self.run_of("si_vcrelax_damp.out")
+        self.assertEqual(data["calculation"], "vc-relax")
+        self.assertTrue(data["converged"])
+        self.assertEqual(data["termination_status"], "Terminated normally")
+        self.assertEqual(len(data["scan_steps"]), 67)
+        # vcsmd's "convergence achieved, Efinal=   -15.88608531".
+        self.assertAlmostEqual(data["final_energy_ry"], -15.88608531, places=8)
+
+    def test_damped_cell_dynamics_at_nstep(self):
+        text = read("si_vcrelax_damp_nstep.out")
+        self.assertIn("Maximum number of iterations reached, stopping", text)
+        data = self.run_of("si_vcrelax_damp_nstep.out")
+        self.assertEqual(data["calculation"], "vc-relax")
+        self.assertFalse(data["converged"])
+        self.assertEqual(
+            data["termination_status"], "Terminated (geometry not converged)"
+        )
+        self.assertEqual(len(data["scan_steps"]), 60)
+
+    def test_stopped_at_max_seconds(self):
+        data = self.run_of("si_max_seconds.out")
+        self.assertEqual(
+            data["termination_status"], "Terminated (stopped at max_seconds)"
+        )
+        self.assertFalse(data["converged"])
+        # Stopped before the first SCF ended: no energy to show.
+        self.assertIsNone(data["final_energy_ry"])
+
+    def test_stopped_by_the_exit_file(self):
+        data = self.run_of("si_exit_file.out")
+        self.assertEqual(
+            data["termination_status"], "Terminated (stopped by user request)"
+        )
+        self.assertFalse(data["converged"])
+        self.assertIsNone(data["final_energy_ry"])

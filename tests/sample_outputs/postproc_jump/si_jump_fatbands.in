@@ -1,0 +1,6 @@
+&projwfc
+  prefix = 'si_jump'
+  outdir = './tmp_jump'
+  filproj = 'si_jump_fat'
+  lsym = .false.
+/
