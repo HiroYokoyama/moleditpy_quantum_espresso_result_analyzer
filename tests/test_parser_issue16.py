@@ -164,3 +164,24 @@ class TestSecondFinalBlock(unittest.TestCase):
         data = parse(text)
         self.assertEqual(data["coords"][0][2], 0.02)
         self.assertEqual(data["final_energy_ry"], -34.405)
+
+
+class TestRestartedRelax(unittest.TestCase):
+    """bfgs_module.f90 skips "BFGS Geometry Optimization" when restarted."""
+
+    def test_restarted_bfgs_stopped_at_max_seconds_is_relax(self):
+        text = read("si_relax_bfgs_nstep.out")
+        cut = text.index("     The maximum number of steps has been reached.")
+        self.assertIn("     BFGS Geometry Optimization\n", text[:cut])
+        stopped = (
+            text[:cut].replace("     BFGS Geometry Optimization\n", "")
+            + "\n     Maximum CPU time exceeded\n\n"
+            "     max_seconds     =    3600.00\n"
+            "     elapsed seconds =    3601.20\n"
+            + text[text.index("     Writing", cut) :]
+        )
+        data = parse(stopped)
+        self.assertEqual(data["calculation"], "relax")
+        self.assertEqual(
+            data["termination_status"], "Terminated (stopped at max_seconds)"
+        )

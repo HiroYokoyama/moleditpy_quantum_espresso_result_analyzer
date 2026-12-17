@@ -45,6 +45,8 @@ _RELAX_SECTIONS = (
     "Minimization using the FIRE algorithm",
     "Begin final coordinates",
 )
+#: Step lines of FIRE and BFGS, which a restarted relax prints without its section.
+_RELAX_STEPS = ("Entering FIRE :", "number of bfgs steps")
 #: The step line of vcsmd (variable-cell MD and damped cell dynamics):
 #: "Entering Dynamics;  it =     1   time =  0.00000 pico-seconds".
 _VCSMD_STEP = "Entering Dynamics;"
@@ -230,7 +232,8 @@ class _ElectronicParsingMixin:
 
         Verlet, thermostat and Langevin MD print their own section; BFGS,
         damped dynamics and FIRE print theirs and end with "Begin final
-        coordinates" once converged.
+        coordinates" once converged. A restarted relax skips its section,
+        so the step lines of FIRE and BFGS count too.
         Variable-cell MD and damped cell dynamics (vcsmd) print only
         "Entering Dynamics;", and the thresholds say which it is: MD zeroes
         them. None for a run that is not ionic.
@@ -238,7 +241,7 @@ class _ElectronicParsingMixin:
         text = self.raw_content
         if any(section in text for section in _MD_SECTIONS):
             kind = "md"
-        elif any(section in text for section in _RELAX_SECTIONS):
+        elif any(marker in text for marker in _RELAX_SECTIONS + _RELAX_STEPS):
             kind = "relax"
         elif _VCSMD_STEP in text:
             kind = "relax" if self._force_threshold() else "md"
