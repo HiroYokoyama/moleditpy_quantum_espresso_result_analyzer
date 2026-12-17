@@ -4,7 +4,7 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
-## 1.1.2 — unreleased
+## 1.1.2 — 2026-12-17
 
 Fixes found by auditing the VASP Result Analyzer, which started as a copy of
 this plugin, and checking each finding and the VASP 0.2.1 fixes here.
