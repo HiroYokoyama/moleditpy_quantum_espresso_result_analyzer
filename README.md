@@ -170,9 +170,9 @@ python run_tests.py
 
 The sample outputs in `tests/sample_outputs/` (and `postproc/` and
 `postproc_jump/` for the post-processing programs) are textbook systems
-computed with Quantum ESPRESSO 7.4.1 (their inputs are beside them;
-`si_vcrelax_damp_nstep.out` is the `si_vcrelax_damp` run with a smaller
-`nstep`) and cleaned with
+computed with Quantum ESPRESSO 7.4.1 (their inputs are beside them, except
+for `si_vcrelax_damp_nstep.out`, a damped vc-relax from a = 10.30 bohr
+stopped at nstep) and cleaned with
 `tools/sanitize_qe_output.py`. The design is in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## License
