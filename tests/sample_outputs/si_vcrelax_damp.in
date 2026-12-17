@@ -1,0 +1,33 @@
+&control
+  calculation = 'vc-relax'
+  prefix = 'si_vcrelax_damp'
+  outdir = './tmp_vcrelax_damp'
+  pseudo_dir = '.'
+  nstep = 150
+  tprnfor = .true.
+  tstress = .true.
+  etot_conv_thr = 1.0d-3
+  forc_conv_thr = 1.0d-2
+/
+&system
+  ibrav = 2, celldm(1) = 10.16, nat = 2, ntyp = 1
+  ecutwfc = 18.0
+  nosym = .true.
+/
+&electrons
+  conv_thr = 1.0d-8
+/
+&ions
+  ion_dynamics = 'damp'
+/
+&cell
+  cell_dynamics = 'damp-pr'
+  press_conv_thr = 5.0
+/
+ATOMIC_SPECIES
+ Si 28.086 Si.bhs
+ATOMIC_POSITIONS alat
+ Si 0.00 0.00 0.00
+ Si 0.25 0.25 0.25
+K_POINTS automatic
+ 2 2 2 1 1 1

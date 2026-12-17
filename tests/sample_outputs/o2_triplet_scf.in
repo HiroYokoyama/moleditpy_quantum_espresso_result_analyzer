@@ -1,0 +1,23 @@
+&control
+  calculation = 'scf'
+  prefix = 'o2_triplet'
+  outdir = './tmp_o2'
+  pseudo_dir = '.'
+/
+&system
+  ibrav = 1, celldm(1) = 14.0, nat = 2, ntyp = 1
+  ecutwfc = 25.0
+  nspin = 2
+  occupations = 'fixed'
+  tot_magnetization = 2.0
+  nbnd = 10
+/
+&electrons
+  conv_thr = 1.0d-8
+/
+ATOMIC_SPECIES
+ O 15.999 O-q6.gth
+ATOMIC_POSITIONS angstrom
+ O 0.00 0.00 0.00
+ O 0.00 0.00 1.21
+K_POINTS gamma

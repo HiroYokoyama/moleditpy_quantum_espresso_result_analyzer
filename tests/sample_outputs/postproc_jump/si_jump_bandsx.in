@@ -1,0 +1,6 @@
+&bands
+  prefix = 'si_jump'
+  outdir = './tmp_jump'
+  filband = 'si_jump.bands'
+  lsym = .true.
+/
