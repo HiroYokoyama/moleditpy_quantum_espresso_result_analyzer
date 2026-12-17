@@ -993,7 +993,7 @@ class TrajectoryResultDialog(QDialog):
         form = QFormLayout(dialog)
 
         spin_fps = QSpinBox()
-        spin_fps.setRange(1, 60)
+        spin_fps.setRange(1, 50)  # a GIF cannot play faster than 2 cs a frame
         spin_fps.setValue(self.spin_fps.value())
         form.addRow("FPS:", spin_fps)
 
