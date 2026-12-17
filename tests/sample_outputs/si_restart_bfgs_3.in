@@ -1,0 +1,27 @@
+&control
+  calculation = 'relax'
+  restart_mode = 'restart'
+  prefix = 'si_rbfgs'
+  outdir = './tmp_rbfgs'
+  pseudo_dir = '.'
+  nstep = 60
+
+  tprnfor = .true.
+/
+&system
+  ibrav = 2, celldm(1) = 10.20, nat = 2, ntyp = 1
+  ecutwfc = 30.0
+/
+&electrons
+  conv_thr = 1.0d-8
+/
+&ions
+  ion_dynamics = 'bfgs'
+/
+ATOMIC_SPECIES
+ Si 28.086 Si.bhs
+ATOMIC_POSITIONS alat
+ Si 0.00 0.00 0.00
+ Si 0.29 0.25 0.22
+K_POINTS automatic
+ 6 6 6 1 1 1

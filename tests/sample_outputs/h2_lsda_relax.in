@@ -1,0 +1,24 @@
+&control
+  calculation = 'relax'
+  prefix = 'h2_lsda'
+  outdir = './tmp_h2'
+  pseudo_dir = '.'
+  tprnfor = .true.
+/
+&system
+  ibrav = 1, celldm(1) = 12.0, nat = 2, ntyp = 1
+  ecutwfc = 40.0
+  nspin = 2, starting_magnetization(1) = 0.5
+  occupations = 'smearing', smearing = 'gaussian', degauss = 0.01
+/
+&electrons
+  conv_thr = 1.0d-8
+/
+&ions
+/
+ATOMIC_SPECIES
+ H 1.008 H-q1.gth
+ATOMIC_POSITIONS angstrom
+ H 0.000 0.000 0.000
+ H 0.000 0.000 0.880
+K_POINTS gamma

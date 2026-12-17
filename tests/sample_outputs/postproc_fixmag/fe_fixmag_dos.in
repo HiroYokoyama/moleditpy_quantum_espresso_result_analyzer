@@ -1,0 +1,6 @@
+&dos
+  prefix = 'fe_fm'
+  outdir = './tmp_fefm'
+  fildos = 'fe_fm.dos'
+  DeltaE = 0.02
+/

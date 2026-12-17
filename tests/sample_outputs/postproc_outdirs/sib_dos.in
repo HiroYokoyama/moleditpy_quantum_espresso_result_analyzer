@@ -1,0 +1,5 @@
+&dos
+  outdir = './out_b'
+  fildos = 'sib.dos'
+  DeltaE = 0.02
+/

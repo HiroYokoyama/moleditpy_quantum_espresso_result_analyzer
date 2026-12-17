@@ -1,0 +1,31 @@
+&control
+  calculation = 'vc-relax'
+  prefix = 'hchain'
+  outdir = './tmp_hchain'
+  pseudo_dir = '.'
+  nstep = 10
+/
+&system
+  ibrav = 0, celldm(1) = 0.188972612, nat = 2, ntyp = 1
+  ecutwfc = 30.0
+  occupations = 'smearing', smearing = 'mv', degauss = 0.02
+/
+&electrons
+  conv_thr = 1.0d-8
+/
+&ions
+/
+&cell
+  cell_dofree = 'x'
+/
+ATOMIC_SPECIES
+ H 1.008 H-q1.gth
+CELL_PARAMETERS alat
+  30.0    0.0    0.0
+   0.0 -100.0    0.0
+   0.0    0.0 -80.0
+ATOMIC_POSITIONS crystal
+ H 0.00 0.00 0.00
+ H 0.27 0.00 0.00
+K_POINTS automatic
+ 8 1 1 0 0 0
