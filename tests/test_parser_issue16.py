@@ -206,3 +206,62 @@ class TestRestartedMd(unittest.TestCase):
         self.assertEqual(data["coords"], reference["coords"])
         for step, ref in zip(data["scan_steps"], reference["scan_steps"]):
             self.assertAlmostEqual(step["time_ps"], ref["time_ps"], delta=1e-4)
+
+
+def _load_bandgap():
+    """bandgap.py from the package mounted by the parser loader."""
+    import importlib
+
+    return importlib.import_module(P.__name__.rsplit(".", 1)[0] + ".bandgap")
+
+
+class TestFixedMagnetizationGap(unittest.TestCase):
+    """nspin=2, fixed occupations and tot_magnetization (summary.f90 FORMAT 101).
+
+    pw.x then fills each spin channel with its own count and prints one
+    HOMO/LUMO over both channels (print_ks_energies.f90), which can put the
+    LUMO below the HOMO.
+    """
+
+    DATA = {
+        "bands": {
+            "kpoints": [[0.0, 0.0, 0.0]],
+            "eigenvalues": {
+                "up": [[-20.0, -15.0, -12.0, -10.0, -9.0, -8.0, -6.0, -1.0]],
+                "down": [[-19.0, -14.0, -11.0, -9.5, -8.5, -7.0, -2.0, 0.0]],
+            },
+        },
+        "settings": [["Electrons", "12.00 (up:   7.00, down:   5.00)"]],
+        "homo_ev": -6.0,
+        "lumo_ev": -7.0,
+        "fermi_energy_ev": None,
+        "fermi_energies_ev": None,
+        "noncollinear": False,
+    }
+
+    def test_each_channel_filled_with_its_own_count(self):
+        result = _load_bandgap().band_gap(self.DATA)
+        self.assertEqual(result["method"], "electron count")
+        down = result["channels"]["down"]
+        self.assertEqual((down["vbm"]["energy"], down["cbm"]["energy"]), (-8.5, -7.0))
+        self.assertAlmostEqual(down["gap"], 1.5)
+        self.assertAlmostEqual(result["channels"]["up"]["gap"], 5.0)
+
+    def test_not_reported_as_a_metal(self):
+        bandgap = _load_bandgap()
+        result = bandgap.band_gap(self.DATA)
+        self.assertFalse(result["metal"])
+        self.assertTrue(result["inverted"])
+        rows = dict(bandgap.gap_rows(self.DATA))
+        self.assertNotIn("metal", rows["Band gap"])
+        self.assertEqual(rows["Band gap (spin down)"], "1.5000 eV (direct)")
+
+    def test_unpolarized_count_unchanged(self):
+        data = dict(self.DATA, settings=[["Electrons", "8.00"]])
+        data["bands"] = {
+            "kpoints": [[0.0, 0.0, 0.0]],
+            "eigenvalues": {"none": [[-5.0, -4.0, -3.0, -2.0, 1.0]]},
+        }
+        result = _load_bandgap().band_gap(data)
+        self.assertEqual(result["vbm"]["energy"], -2.0)
+        self.assertAlmostEqual(result["gap"], 3.0)

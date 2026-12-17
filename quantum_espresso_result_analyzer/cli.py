@@ -143,6 +143,13 @@ def _append_electronic_lines(lines, data):
     if gap is not None:
         if gap.get("metal"):
             lines.append("Band gap:    none (metal)")
+        elif gap.get("inverted"):
+            per_spin = ", ".join(
+                f"spin {channel} {part['gap']:.4f} eV"
+                for channel, part in gap["channels"].items()
+                if part.get("gap") is not None
+            )
+            lines.append(f"Band gap:    none across spins (fixed magnetization); {per_spin}")
         elif gap.get("gap") is not None:
             kind = gap_kind(gap)
             lines.append(f"Band gap:    {gap['gap']:.4f} eV ({kind})")
