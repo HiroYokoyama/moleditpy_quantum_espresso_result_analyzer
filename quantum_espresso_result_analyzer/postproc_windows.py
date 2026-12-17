@@ -73,6 +73,27 @@ GROUPINGS = (
 # Shared helpers
 
 
+def guarded(dialog, slot, what, on_error=None):
+    """*slot* for a Qt signal: an error is logged and reported, never raised into Qt."""
+
+    def run(*args):
+        try:
+            return slot(*args)
+        # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            logging.exception(
+                "Post-processing: %s failed in the window for %s",
+                what,
+                getattr(dialog, "path", "?"),
+            )
+            if on_error is not None:
+                on_error()
+            notify(getattr(dialog, "hub", None), f"{what} failed: {e}", 8000)
+            return None
+
+    return run
+
+
 def hub_data(hub):
     """The pw.x data of the hub that opened the window, or {}."""
     parser = getattr(hub, "parser", None)
@@ -179,7 +200,7 @@ class PlotDialog(QDialog):
         bottom = QHBoxLayout()
         bottom.addStretch()
         btn_csv = QPushButton("Export CSV...")
-        btn_csv.clicked.connect(self.export_csv)
+        btn_csv.clicked.connect(guarded(self, self.export_csv, "Exporting the CSV"))
         bottom.addWidget(btn_csv)
         btn_close = QPushButton("Close")
         btn_close.clicked.connect(self.close)
@@ -196,20 +217,21 @@ class PlotDialog(QDialog):
         box = QComboBox()
         for text, value in items:
             box.addItem(text, value)
-        box.currentIndexChanged.connect(slot)
+        box.currentIndexChanged.connect(guarded(self, slot, "Redrawing the plot"))
         return self.add_control(label, box)
 
     def check(self, text, checked, slot, enabled=True):
         box = QCheckBox(text)
         box.setChecked(checked and enabled)
         box.setEnabled(enabled)
-        box.toggled.connect(slot)
+        box.toggled.connect(guarded(self, slot, "Redrawing the plot"))
         return self.add_control(None, box)
 
     def export_csv(self):
         """Write the drawn curves, one column each."""
         headers, columns = self.table
         if not headers:
+            QMessageBox.information(self, "Export CSV", "Nothing is drawn to export.")
             return
         default_path = get_default_export_path(
             self.path, suffix=self.export_suffix, extension=".csv"
@@ -292,7 +314,7 @@ class PDOSDialog(PlotDialog):
         )
         self.controls.addStretch()
         self.groups = {}
-        self.list = checklist([], self.update_plot)
+        self.list = checklist([], guarded(self, self.update_plot, "Redrawing the plot"))
         with_side_list(self, self.list)
         self.ax = self.figure.add_subplot(111)
         self.regroup()
@@ -476,7 +498,9 @@ class FatBandsDialog(PlotDialog):
         self.spin_scale = QDoubleSpinBox()
         self.spin_scale.setRange(1, 400)
         self.spin_scale.setValue(60)
-        self.spin_scale.valueChanged.connect(self.update_plot)
+        self.spin_scale.valueChanged.connect(
+            guarded(self, self.update_plot, "Changing the marker size")
+        )
         self.add_control("Marker size:", self.spin_scale)
         self.chk_shift = self.check(
             "Zero at E_F", True, self.update_plot, enabled=self.fermi is not None
@@ -488,7 +512,7 @@ class FatBandsDialog(PlotDialog):
         )
         self.controls.addStretch()
         self.weights = {}
-        self.list = checklist([], self.update_plot)
+        self.list = checklist([], guarded(self, self.update_plot, "Redrawing the plot"))
         tabs = QTabWidget()
         plot_tab = QWidget()
         row = QHBoxLayout(plot_tab)
@@ -996,7 +1020,9 @@ class ModesDialog(PlotDialog):
             name = self.freq_labels.get(n)
             q = ", ".join(f"{v:.3f}" for v in block["q"])
             self.combo_q.addItem(f"{n + 1}: ({q})" + (f"  {name}" if name else ""), n)
-        self.combo_q.currentIndexChanged.connect(self.on_q_changed)
+        self.combo_q.currentIndexChanged.connect(
+            guarded(self, self.on_q_changed, "Choosing the q point")
+        )
         self.add_control("q point:" if len(self.qpoints) > 1 else "", self.combo_q)
         self.combo_q.setVisible(len(self.qpoints) > 1)
         has_ir = any("ir" in r for r in self.ir_raman)
@@ -1007,7 +1033,9 @@ class ModesDialog(PlotDialog):
         self.spin_width.setRange(0.5, 200)
         self.spin_width.setValue(10)
         self.spin_width.setSuffix(" cm⁻¹")
-        self.spin_width.valueChanged.connect(self.update_plot)
+        self.spin_width.valueChanged.connect(
+            guarded(self, self.update_plot, "Changing the line width")
+        )
         lbl_width = QLabel("Width:")
         self.controls.addWidget(lbl_width)
         self.controls.addWidget(self.spin_width)
@@ -1024,7 +1052,9 @@ class ModesDialog(PlotDialog):
         self.grid.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.ResizeToContents
         )
-        self.grid.itemSelectionChanged.connect(self.on_mode_changed)
+        self.grid.itemSelectionChanged.connect(
+            guarded(self, self.on_mode_changed, "Choosing the mode")
+        )
         self.layout_main.insertWidget(2, self.grid)
 
         # 3D: supercell, arrows, animation, GIF.
@@ -1039,13 +1069,13 @@ class ModesDialog(PlotDialog):
                 f"Copies of the cell along {axis}. A mode at q != 0 needs several "
                 "to show its wave (2 for a zone-boundary point)."
             )
-            spin.valueChanged.connect(self.show_static)
+            spin.valueChanged.connect(self._redraw_3d)
             row3d.addWidget(spin)
             self.cell_spins.append(spin)
         self.chk_arrows = QCheckBox("Arrows")
         self.chk_arrows.setChecked(True)
         self.chk_arrows.setToolTip("An arrow on each atom along its displacement")
-        self.chk_arrows.toggled.connect(self.show_static)
+        self.chk_arrows.toggled.connect(self._redraw_3d)
         row_arrows = QHBoxLayout()
         row_arrows.addWidget(self.chk_arrows)
         row_arrows.addWidget(QLabel("Length:"))
@@ -1056,7 +1086,7 @@ class ModesDialog(PlotDialog):
         self.spin_arrow.setToolTip(
             "Arrow length; the largest displacement gets 2 Å times this"
         )
-        self.spin_arrow.valueChanged.connect(self.show_static)
+        self.spin_arrow.valueChanged.connect(self._redraw_3d)
         row_arrows.addWidget(self.spin_arrow)
         self.arrow_style = ArrowStyle(
             os.path.join(os.path.dirname(__file__), "settings.json"),
@@ -1071,14 +1101,16 @@ class ModesDialog(PlotDialog):
         self.spin_amp.setRange(0.05, 2.0)
         self.spin_amp.setSingleStep(0.05)
         self.spin_amp.setValue(0.4)
-        self.spin_amp.valueChanged.connect(self.show_static)
+        self.spin_amp.valueChanged.connect(self._redraw_3d)
         row3d.addWidget(self.spin_amp)
         self.btn_play = QPushButton("Animate")
         self.btn_play.setCheckable(True)
-        self.btn_play.toggled.connect(self.toggle_animation)
+        self.btn_play.toggled.connect(
+            guarded(self, self.toggle_animation, "Starting or stopping the animation")
+        )
         row3d.addWidget(self.btn_play)
         self.btn_gif = QPushButton("Save GIF...")
-        self.btn_gif.clicked.connect(self.save_gif)
+        self.btn_gif.clicked.connect(guarded(self, self.save_gif, "Saving the GIF"))
         row3d.addWidget(self.btn_gif)
         row3d.addStretch()
         self.layout_main.insertLayout(3, row3d)
@@ -1106,11 +1138,20 @@ class ModesDialog(PlotDialog):
 
         self.arrow_names = []
         self.timer = QTimer(self)
-        self.timer.timeout.connect(self._frame)
+        self.timer.timeout.connect(
+            guarded(
+                self,
+                self._frame,
+                "Animating the mode",
+                on_error=lambda: self.btn_play.setChecked(False),
+            )
+        )
         self.phase = 0
         self._fitted = False
         self.ax = self.figure.add_subplot(111)
-        self.canvas.mpl_connect("button_press_event", self.on_plot_click)
+        self.canvas.mpl_connect(
+            "button_press_event", guarded(self, self.on_plot_click, "Picking a mode")
+        )
         start = 0
         if self.kind == "modes":
             # The first q away from Gamma: its acoustic modes are not all zero.
@@ -1383,6 +1424,10 @@ class ModesDialog(PlotDialog):
                     logging.debug("Removing mode arrow %s failed: %s", name, e)
         self.arrow_names = []
 
+    def _redraw_3d(self, *_args):
+        """show_static for a signal of the 3D controls."""
+        guarded(self, self.show_static, "Redrawing the 3D view")()
+
     def show_static(self, *_args):
         """The structure at rest, with the arrows when they are on."""
         if self.timer.isActive() or not self.can_3d:
@@ -1473,10 +1518,16 @@ class ModesDialog(PlotDialog):
                 notify(self.hub, f"GIF saved to: {os.path.basename(path)}", 5000)
         # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
         except Exception as e:  # pylint: disable=broad-exception-caught
+            logging.exception("Post-processing: saving the GIF %s failed", path)
             QMessageBox.critical(self, "Error", f"Failed to save GIF:\n{e}")
         finally:
             self.setCursor(Qt.CursorShape.ArrowCursor)
             self.show_static()
+
+    def reject(self):
+        """Route Esc through close() so closeEvent cleanup always runs."""
+        # Esc must run closeEvent cleanup (QDialog.reject only hides)
+        self.close()
 
     def closeEvent(self, event):  # pylint: disable=invalid-name
         self.timer.stop()
@@ -1607,7 +1658,8 @@ def open_postproc_file(hub, path):
         return False
     try:
         dialog = WINDOWS[kind](hub, path)
-    except (OSError, ValueError, KeyError, IndexError) as e:
+    # Called from slots; a reader or the first drawing can raise any error.
+    except Exception as e:  # pylint: disable=broad-exception-caught
         logging.error("Opening %s failed: %s", path, e, exc_info=True)
         QMessageBox.warning(
             hub, "Post-processing", f"Could not read {os.path.basename(path)}:\n{e}"

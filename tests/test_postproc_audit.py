@@ -258,5 +258,57 @@ class TestOverflowedRows(Folder):
         self.assertEqual(columns[2], [0.0, 2.0])
 
 
+class TestSlotErrors(unittest.TestCase):
+    """postproc 11: slots log and report their errors; the opener catches any."""
+
+    def test_guarded_slot_logs_and_notifies(self):
+        dialog = MagicMock(path="/x/si.pdos_tot")
+        failed = []
+
+        def slot(*_args):
+            raise TypeError("bad value")
+
+        with (
+            patch.object(W, "notify") as notify,
+            self.assertLogs(level="ERROR") as logs,
+        ):
+            result = W.guarded(
+                dialog, slot, "Redrawing the plot", lambda: failed.append(1)
+            )(3)
+        self.assertIsNone(result)
+        self.assertEqual(failed, [1])
+        self.assertIn("/x/si.pdos_tot", logs.output[0])
+        self.assertIn("Redrawing the plot failed: bad value", notify.call_args.args[1])
+
+    def test_opener_catches_a_type_error(self):
+        hub = MagicMock()
+        box = MagicMock()
+        windows = dict(W.WINDOWS, eps=MagicMock(side_effect=TypeError("boom")))
+        with (
+            patch.object(W, "WINDOWS", windows),
+            patch.object(W, "QMessageBox", box),
+            self.assertLogs(level="ERROR"),
+        ):
+            opened = W.open_postproc_file(hub, os.path.join(D, "epsr_si.dat"))
+        self.assertFalse(opened)
+        self.assertIn("boom", box.warning.call_args.args[2])
+
+    def test_export_with_nothing_drawn_says_so(self):
+        dialog = object.__new__(W.PlotDialog)
+        dialog.table = ([], [])
+        box = MagicMock()
+        with patch.object(W, "QMessageBox", box):
+            dialog.export_csv()
+        self.assertEqual(
+            box.information.call_args.args[2], "Nothing is drawn to export."
+        )
+
+    def test_modes_escape_runs_the_close_cleanup(self):
+        dialog = object.__new__(W.ModesDialog)
+        dialog.close = MagicMock()
+        dialog.reject()
+        dialog.close.assert_called_once_with()
+
+
 if __name__ == "__main__":
     unittest.main()
