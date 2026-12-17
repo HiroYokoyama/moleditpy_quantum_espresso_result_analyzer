@@ -307,6 +307,29 @@ class TestTrajectoryCloseRestoresFinal(unittest.TestCase):
         # Issue #16 (G5): parented to the hub, which carries the light theme.
         self.assertIs(fake.call_args.kwargs["parent"], hub)
 
+    def test_window_that_refuses_to_close_is_kept(self):
+        """Issue #16 (G6): a window busy writing a GIF refuses close(); it stays tracked."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with patch.object(G, "__file__", os.path.join(tmp.name, "gui.py")):
+            hub = G.QEResultAnalyzerDialog(
+                MagicMock(),
+                parsed("h2o_relax.out"),
+                os.path.join(SAMPLES, "h2o_relax.out"),
+                MagicMock(),
+            )
+        old = MagicMock()
+        old.close.return_value = False
+        hub.traj_dlg = old
+        factory = MagicMock()
+        hub._show("traj_dlg", factory, "Optimization / MD")
+        factory.assert_not_called()
+        self.assertIs(hub.traj_dlg, old)
+        old.raise_.assert_called_once_with()
+        old.close.return_value = True
+        hub._show("traj_dlg", factory, "Optimization / MD")
+        self.assertIs(hub.traj_dlg, factory.return_value)
+
 
 class TestTrajectoryStepsFromOne(unittest.TestCase):
     """Item 6: the plot and its tooltip number steps from 1, as the label does."""

@@ -1061,8 +1061,11 @@ class QEResultAnalyzerDialog(QDialog):
         """Close the window stored in *attr*, open a new one from *factory*."""
         try:
             old = getattr(self, attr, None)
-            if old is not None:
-                old.close()
+            if old is not None and old.close() is False:
+                # It refused to close (a GIF being written): keep it, do not orphan it.
+                old.raise_()
+                old.activateWindow()
+                return
             dlg = factory()
             setattr(self, attr, dlg)
             self._free_on_close(attr, dlg)
