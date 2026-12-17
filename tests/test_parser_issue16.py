@@ -62,3 +62,34 @@ class TestEnergyTouchingEquals(unittest.TestCase):
         energies = [s.get("energy_ry") for s in data["scan_steps"]]
         self.assertTrue(energies)
         self.assertTrue(all(e == -1234567.12345678 for e in energies), energies)
+
+
+class TestTenThousandAtoms(unittest.TestCase):
+    """summary.f90 prints the site number and tau index as I4."""
+
+    def test_sites_past_9999_read(self):
+        lines = [
+            "     Program PWSCF v.7.4.1 starts on 10Dec2026 at 16:58:21 ",
+            "",
+            "     bravais-lattice index     =            1",
+            "     lattice parameter (alat)  =     100.0000  a.u.",
+            "     number of atoms/cell      =        10001",
+            "",
+            "     crystal axes: (cart. coord. in units of alat)",
+            "               a(1) = (   1.000000   0.000000   0.000000 )  ",
+            "               a(2) = (   0.000000   1.000000   0.000000 )  ",
+            "               a(3) = (   0.000000   0.000000   1.000000 )  ",
+            "",
+            "     atomic species   valence    mass     pseudopotential",
+            "     H                 1.00     1.00800     H ( 1.00)",
+            "",
+            "     site n.     atom                  positions (alat units)",
+        ]
+        for na in range(1, 10002):
+            idx = "%4d" % na if na < 10000 else "****"
+            lines.append(
+                "      %s        H      tau(%s) = (%12.7f%12.7f%12.7f  )"
+                % (idx, idx, (na % 100) / 100, (na // 100) / 101, 0.5)
+            )
+        lines += ["", "     number of k points=     1", ""]
+        self.assertEqual(len(parse("\n".join(lines))["atoms"]), 10001)

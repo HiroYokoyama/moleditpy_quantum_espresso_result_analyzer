@@ -21,8 +21,9 @@ _ALAT = re.compile(rf"lattice parameter \(alat\)\s*=\s*({_NUMBER})\s*a\.u\.")
 #: celldm(1) is alat with six decimals; the "lattice parameter" line has four.
 _CELLDM1 = re.compile(rf"celldm\(1\)=\s*({_NUMBER})")
 _AXIS = re.compile(rf"a\(([123])\) = \(\s*({_NUMBER})\s*({_NUMBER})\s*({_NUMBER})\s*\)")
+#: The site number is I4 too: from 10000 atoms on both fields are asterisks.
 _TAU = re.compile(
-    rf"^\s*\d+\s+(\S+)\s+tau\(\s*(?:\d+|\*+)\)\s*=\s*\(\s*({_NUMBER})\s*({_NUMBER})\s*({_NUMBER})"
+    rf"^\s*(?:\d+|\*+)\s+(\S+)\s+tau\(\s*(?:\d+|\*+)\)\s*=\s*\(\s*({_NUMBER})\s*({_NUMBER})\s*({_NUMBER})"
 )
 _NAT = re.compile(r"number of atoms/cell\s*=\s*(\d+)")
 _SPECIES = re.compile(r"^\s*(\S+)\s+[\d.]+\s+[\d.]+\s+(\S+)")
