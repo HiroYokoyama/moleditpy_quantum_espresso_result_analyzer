@@ -68,6 +68,11 @@ Each affected 1.1.1 and earlier; recheck these runs.
   environment; the test harness no longer leaves a PySide6 stub in
   `sys.modules`.
 - CI installs RDKit, and the molecule handed to MoleditPy has tests.
+- The FIRE, damped-cell-dynamics, max_seconds, exit-file, spin-flip-gap and
+  path-jump fixes are tested on real pw.x 7.4.1 runs of those cases
+  (`tests/sample_outputs/si_fire_*`, `si_vcrelax_damp*`, `si_max_seconds`,
+  `si_exit_file`, `o2_triplet_scf` and `postproc_jump/`), not only on edited
+  or synthetic output.
 
 ## 1.1.1 — 2026-12-16
 
