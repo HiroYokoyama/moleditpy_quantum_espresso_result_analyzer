@@ -121,7 +121,7 @@ def detect_kind(path):
     if stripped.startswith("Dynamical matrix file"):
         return "dyn"
     if stripped.startswith("diagonalizing the dynamical matrix"):
-        return "modes"
+        return "dyn" if dynmat_writer(path) else "modes"
     if stripped.startswith("#") and "Int dos" in head.splitlines()[0]:
         return "dos"
     if stripped.startswith("#") and "Frequency" in head.splitlines()[0]:
@@ -1292,13 +1292,25 @@ def read_dynmat_out(path):
 
 
 def dyn_companion(path):
-    """(dyn file, dynmat.x output) for a Gamma-point run, from either one."""
+    """(dyn file, dynmat.x output) for a Gamma-point run, from either one or dynmat.x's filout."""
     directory = os.path.dirname(path)
     if _program(_head(path)) == "DYNMAT":
         out = read_dynmat_out(path)
         fildyn = os.path.join(directory, out["fildyn"]) if out["fildyn"] else None
         return (fildyn if fildyn and os.path.isfile(fildyn) else None), path
     target = os.path.basename(path)
+    named = dynmat_writer(path)
+    if named:
+        fildyn = os.path.join(directory, named)
+        fildyn = fildyn if os.path.isfile(fildyn) else None
+        for kind, candidate in find_files(directory):
+            if kind == "dyn" and _program(_head(candidate)) == "DYNMAT":
+                try:
+                    if read_dynmat_out(candidate)["fildyn"] == named:
+                        return fildyn, candidate
+                except ValueError:
+                    continue
+        return fildyn, None
     for kind, candidate in find_files(directory):
         if kind == "dyn" and _program(_head(candidate)) == "DYNMAT":
             try:
@@ -1307,6 +1319,67 @@ def dyn_companion(path):
             except ValueError:
                 continue
     return path, None
+
+
+def _is_dynmat_input(text):
+    """A dynmat.x ``&input``: it reads a ``fildyn`` and, unlike q2r.x, writes no ``flfrc``."""
+    return (
+        "&input" in text.lower()
+        and bool(_namelist_value(text, "fildyn"))
+        and not _namelist_value(text, "flfrc")
+    )
+
+
+def dynmat_writer(filout_path):
+    """The fildyn of the dynmat.x input here whose ``filout`` is *filout_path*, or None."""
+    directory, name = os.path.split(filout_path)
+    for text in _inputs(directory).values():
+        if _is_dynmat_input(text) and _file_value(text, "filout", "dynmat.out") == name:
+            return _file_value(text, "fildyn")
+    return None
+
+
+def read_filout(path):
+    """{"q", "modes"} that dynmat.x wrote to its ``filout``, or None without them."""
+    lines = _read(path).splitlines()
+    start = next(
+        (n for n, l in enumerate(lines) if "diagonalizing the dynamical matrix" in l),
+        None,
+    )
+    blocks = _mode_blocks(lines[start:]) if start is not None else []
+    return blocks[0] if blocks else None
+
+
+def dynmat_modes(dynmat_path, rows):
+    """(dynmat.x's own modes after ASR and LO-TO, the file they came from) or (None, None).
+
+    They are in its output when ``filout`` was blank, otherwise in ``filout``
+    (default ``dynmat.out``). A file counts only when its frequencies are the
+    ones of the table *rows*, so a stale or unrelated file is never used.
+    """
+    directory = os.path.dirname(dynmat_path)
+    fildyn = read_dynmat_out(dynmat_path)["fildyn"]
+    names = [
+        _file_value(text, "filout", "dynmat.out")
+        for text in _inputs(directory).values()
+        if _is_dynmat_input(text) and _file_value(text, "fildyn") == fildyn
+    ]
+    candidates = [dynmat_path] + [
+        os.path.join(directory, name) for name in names + ["dynmat.out"] if name
+    ]
+    for candidate in dict.fromkeys(candidates):
+        if not os.path.isfile(candidate):
+            continue
+        try:
+            block = read_filout(candidate)
+        except (OSError, ValueError) as e:
+            logging.warning("Phonon modes: reading dynmat.x modes from %s failed: %s", candidate, e)
+            continue
+        if block and len(block["modes"]) == len(rows) and all(
+            abs(m["cm1"] - r["cm1"]) < 0.011 for m, r in zip(block["modes"], rows)
+        ):
+            return block, candidate
+    return None, None
 
 
 def _inputs(directory):

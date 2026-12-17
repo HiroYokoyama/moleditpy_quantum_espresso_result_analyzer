@@ -1010,25 +1010,57 @@ class ModesDialog(PlotDialog):
             elif data["eigenvectors"]:
                 info.append("eigenvectors (fleig) divided by √mass into displacements")
         else:
+            info = []
             dyn_path, dynmat_path = postproc.dyn_companion(path)
-            dyn = postproc.read_dyn(dyn_path) if dyn_path else None
             self.ir_raman = (
                 postproc.read_dynmat_out(dynmat_path)["modes"] if dynmat_path else []
             )
-            if dyn is None and not self.ir_raman:
+            dyn = None
+            if dyn_path:
+                try:
+                    dyn = postproc.read_dyn(dyn_path)
+                except (OSError, ValueError, IndexError, KeyError) as e:
+                    if not self.ir_raman:
+                        raise
+                    logging.warning(
+                        "Phonon modes: reading the dyn file %s failed: %s", dyn_path, e
+                    )
+                    info.append(
+                        f"{os.path.basename(dyn_path)} could not be read "
+                        "(only text dyn files are), so no 3D"
+                    )
+            if dynmat_path:
+                own, own_path = postproc.dynmat_modes(dynmat_path, self.ir_raman)
+            elif postproc.dynmat_writer(path):
+                own, own_path = postproc.read_filout(path), path
+            else:
+                own, own_path = None, None
+            if dyn is None and not self.ir_raman and not own:
                 raise ValueError(
                     "No ph.x dynamical-matrix file or dynmat.x output found"
                 )
             self.structure = dyn
+            source = own or dyn
             self.qpoints = [
                 {
-                    "q": dyn["q"] if dyn else [0.0, 0.0, 0.0],
-                    "modes": dyn["modes"] if dyn else [],
+                    "q": source["q"] if source else [0.0, 0.0, 0.0],
+                    "modes": source["modes"] if source else [],
                 }
             ]
-            info = []
-            if dyn_path:
-                info.append(f"modes from {os.path.basename(dyn_path)}")
+            if own:
+                info.append(
+                    f"modes from {os.path.basename(own_path)} "
+                    "(dynmat.x: acoustic sum rule and LO-TO term applied)"
+                )
+            elif dyn:
+                info.append(
+                    f"modes from {os.path.basename(dyn_path)}"
+                    + (
+                        " (ph.x: before dynmat.x's acoustic sum rule and LO-TO term)"
+                        if self.ir_raman
+                        else ""
+                    )
+                )
             if dynmat_path:
                 info.append(
                     f"frequencies, IR and Raman from {os.path.basename(dynmat_path)} "

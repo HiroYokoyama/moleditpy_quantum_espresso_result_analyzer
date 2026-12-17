@@ -127,3 +127,71 @@ class TestFermiOfTheSameOutdir(_Folder):
 
     def test_prefix_alone_without_an_outdir(self):
         self.assertEqual(P.fermi_for(self.dir, "pwscf")[0], 6.57)
+
+
+def _writemodes(freqs_vectors):
+    """A dynmat.x ``filout`` in writemodes' format (write_eigenvectors.f90, FORMATs 9010 and 9020)."""
+    lines = ["     diagonalizing the dynamical matrix ...", ""]
+    lines.append(" q = " + "".join(f"{0.0:12.4f}" for _ in range(3)))
+    lines.append(" " + "*" * 74)
+    for i, (cm1, vector) in enumerate(freqs_vectors, 1):
+        lines.append(f"     freq ({i:5d}) ={cm1 / 33.35641:15.6f} [THz] ={cm1:15.6f} [cm-1]")
+        for atom in vector:
+            lines.append(" (" + "".join(f"{c:10.6f} {0.0:10.6f}   " for c in atom) + ")")
+    lines.append(" " + "*" * 74)
+    return "\n".join(lines) + "\n"
+
+
+SIC_ROWS = [0.0, 0.0, 0.0, 775.0, 775.0, 960.0]
+LO = [[0.0, 0.0, 0.53], [0.0, 0.0, -0.85]]
+
+
+class TestDynmatDisplacements(_Folder):
+    """dynmat.f90:186-207: dynmat.x diagonalizes after ASR and LO-TO and writes filout."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.copy(os.path.join(D, "sic.dynG"), self.dir)
+        shutil.copy(os.path.join(D, "sic_dynmat.in"), self.dir)
+        text = _sample("sic_dynmat.out")
+        text = text.replace(
+            "A direction for q was not specified:TO-LO splitting will be absent\n", ""
+        ).replace(
+            "    6    775.00   23.2339   20.5537        10.4375    0.7500",
+            "    6    960.00   28.7801   20.5537        10.4375    0.7500",
+        )
+        self.out = self.write("sic_dynmat.out", text)
+        other = [[1.0, 0.0, 0.0], [1.0, 0.0, 0.0]]
+        self.modes = [(cm1, other) for cm1 in SIC_ROWS[:5]] + [(960.0, LO)]
+
+    def rows(self):
+        return P.read_dynmat_out(self.out)["modes"]
+
+    def test_lo_mode_from_filout(self):
+        filout = self.write("dynmat.out", _writemodes(self.modes))
+        block, source = P.dynmat_modes(self.out, self.rows())
+        self.assertEqual(source, filout)
+        self.assertAlmostEqual(block["modes"][5]["cm1"], 960.0)
+        self.assertAlmostEqual(block["modes"][5]["vector"][1][2].real, -0.85)
+
+    def test_filout_named_in_the_input(self):
+        self.write("sic_dynmat.in", "&input\n fildyn='sic.dynG', asr='crystal', filout='sic.modes'\n/\n")
+        filout = self.write("sic.modes", _writemodes(self.modes))
+        self.assertEqual(P.dynmat_modes(self.out, self.rows())[1], filout)
+
+    def test_stale_filout_not_used(self):
+        stale = [(cm1, LO) for cm1 in SIC_ROWS[:5]] + [(775.0, LO)]
+        self.write("dynmat.out", _writemodes(stale))
+        self.assertEqual(P.dynmat_modes(self.out, self.rows()), (None, None))
+
+    def test_filout_opened_with_its_run(self):
+        filout = self.write("dynmat.out", _writemodes(self.modes))
+        self.assertEqual(P.detect_kind(filout), "dyn")
+        dyn, dynmat = P.dyn_companion(filout)
+        self.assertEqual(os.path.basename(dyn), "sic.dynG")
+        self.assertEqual(dynmat, self.out)
+
+    def test_without_a_dynmat_input_still_matdyn_modes(self):
+        os.remove(os.path.join(self.dir, "sic_dynmat.in"))
+        filout = self.write("dynmat.out", _writemodes(self.modes))
+        self.assertEqual(P.detect_kind(filout), "modes")
