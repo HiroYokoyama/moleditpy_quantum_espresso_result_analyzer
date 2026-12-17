@@ -1534,7 +1534,9 @@ class ModesDialog(PlotDialog):
         self.clear_arrows()
         if self.can_3d and self._fitted:
             self.hub.load_structure_3d(fit_camera=True)
-        super().closeEvent(event)
+        # accept() not super().closeEvent(): QDialog.closeEvent calls reject(),
+        # which is routed back through close() and would recurse.
+        event.accept()
 
 
 # --------------------------------------------------------------------------
