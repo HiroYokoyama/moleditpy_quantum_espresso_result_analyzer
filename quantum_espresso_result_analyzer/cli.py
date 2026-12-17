@@ -399,11 +399,13 @@ def main(argv=None):
     """Run the command line with *argv* (default sys.argv[1:]); return the status."""
     parser = _build_parser()
     args = parser.parse_args(argv)
+    commands = {"parse": _parse_command, "xyz": _xyz_command}
     try:
-        if args.command == "parse":
-            return _parse_command(args)
-        if args.command == "xyz":
-            return _xyz_command(args)
+        if args.command in commands:
+            status = commands[args.command](args)
+            # Flush here: a closed pipe found at interpreter exit gives status 120.
+            sys.stdout.flush()
+            return status
     except BrokenPipeError:
         # The reader went away (``| head``): stop quietly, as other tools do.
         try:
