@@ -1671,11 +1671,19 @@ def open_postproc_file(hub, path):
     if windows is None:
         windows = hub.postproc_windows = []
     windows.append(dialog)
-    dialog.finished.connect(
-        lambda *_a, d=dialog: windows.remove(d) if d in windows else None
-    )
+    # Freed once closed, with its figure and data, rather than kept by the hub.
+    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    dialog.finished.connect(lambda *_a, d=dialog: forget_postproc_window(hub, d))
+    dialog.destroyed.connect(lambda *_a, d=dialog: forget_postproc_window(hub, d))
     dialog.show()
     return True
+
+
+def forget_postproc_window(hub, dialog):
+    """Remove *dialog*, closed or deleted, from the hub's open post-processing windows."""
+    windows = getattr(hub, "postproc_windows", None)
+    if windows:
+        windows[:] = [w for w in windows if w is not dialog]
 
 
 class PostProcessingDialog(QDialog):
