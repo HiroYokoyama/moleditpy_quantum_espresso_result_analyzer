@@ -173,5 +173,90 @@ class TestPathJumps(Folder):
         self.assertIn((0.5, "(1, 0.5, 0)|(0.75, 0.75, 0)"), ticks)
 
 
+class TestOverflowedRows(Folder):
+    """F12 / postproc 6: an overflowed field neither drops a row nor the projections."""
+
+    def test_row_keeps_its_place(self):
+        path = self.write("x.dat", "# E dos\n 1.0 2.0\n ******** 3.0\n 3.0 4.0\n")
+        _header, rows = P.read_columns(path)
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(math.isnan(rows[1][0]))
+        self.assertEqual(rows[1][1], 3.0)
+
+    def test_text_row_is_logged(self):
+        path = self.write("x.dat", "# E dos\n 1.0 2.0\n end of data\n")
+        with self.assertLogs(level="WARNING") as logs:
+            _header, rows = P.read_columns(path)
+        self.assertEqual(rows, [[1.0, 2.0]])
+        self.assertIn("line 3", logs.output[0])
+
+    def test_pdos_keeps_its_projections(self):
+        for name in os.listdir(D):
+            if name.startswith("si.pdos"):
+                self.copy(name)
+        tot = os.path.join(self.dir, "si.pdos_tot")
+        with open(tot, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        lines[5] = "********" + lines[5][8:]
+        with open(tot, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        pdos = P.read_pdos(tot)
+        self.assertEqual(len(pdos["projections"]), 6)
+        self.assertEqual(pdos["skipped"], [])
+
+    def test_pdos_mismatch_is_reported(self):
+        for name in os.listdir(D):
+            if name.startswith("si.pdos"):
+                self.copy(name)
+        atm = os.path.join(self.dir, "si.pdos_atm#2(Si)_wfc#3(d)")
+        with open(atm, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        with open(atm, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines[:-3]) + "\n")
+        with self.assertLogs(level="WARNING") as logs:
+            pdos = P.read_pdos(os.path.join(self.dir, "si.pdos_tot"))
+        self.assertEqual(len(pdos["projections"]), 5)
+        self.assertEqual(pdos["skipped"], ["si.pdos_atm#2(Si)_wfc#3(d)"])
+        self.assertTrue(any("left out" in line for line in logs.output))
+
+    def test_epsilon_parts_stay_aligned(self):
+        for name in ("epsr_si.dat", "epsi_si.dat", "eels_si.dat"):
+            self.copy(name)
+        original = P.read_epsilon(os.path.join(D, "epsr_si.dat"))
+        epsi = os.path.join(self.dir, "epsi_si.dat")
+        with open(epsi, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        row = next(n for n, line in enumerate(lines) if not line.startswith("#")) + 100
+        lines[row] = "   " + "*" * 12 + lines[row][15:]
+        with open(epsi, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        data = P.read_epsilon(epsi)
+        self.assertEqual(
+            data["epsi"]["energies"][101:], original["epsi"]["energies"][101:]
+        )
+        self.assertEqual(data["epsr"]["energies"], original["epsr"]["energies"])
+        self.assertTrue(math.isnan(data["epsi"]["energies"][100]))
+
+    def test_epsilon_csv_of_parts_of_different_lengths(self):
+        dialog = object.__new__(W.EpsilonDialog)
+        dialog.data = {
+            "epsr": {"energies": [0.0, 1.0, 2.0], "components": {"x": [1.0, 2.0, 3.0]}},
+            "epsi": {"energies": [0.0, 2.0], "components": {"x": [0.1, 0.3]}},
+        }
+        dialog.checks = {
+            k: MagicMock(isChecked=MagicMock(return_value=True)) for k in dialog.data
+        }
+        dialog.combo_comp = MagicMock(currentData=MagicMock(return_value="x"))
+        dialog.ax = MagicMock()
+        dialog.figure = MagicMock()
+        dialog.canvas = MagicMock()
+        dialog.update_plot()
+        headers, columns = dialog.table
+        self.assertEqual(
+            headers, ["Energy (eV)", "Re ε x", "Energy for Im ε (eV)", "Im ε x"]
+        )
+        self.assertEqual(columns[2], [0.0, 2.0])
+
+
 if __name__ == "__main__":
     unittest.main()

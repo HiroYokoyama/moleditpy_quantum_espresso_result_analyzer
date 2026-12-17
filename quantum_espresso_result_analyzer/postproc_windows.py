@@ -363,8 +363,14 @@ class PDOSDialog(PlotDialog):
         ax.set_title("Projected density of states (projwfc.x)")
         ax.grid(True, linestyle="--", alpha=0.4)
         ax.legend(loc="best", fontsize=8)
+        skipped = self.pdos.get("skipped") or []
         self.lbl_info.setText(
             f"{len(self.pdos['projections'])} projections, {len(xs)} energies"
+            + (
+                f"; left out (energies differ from the total): {', '.join(skipped)}"
+                if skipped
+                else ""
+            )
             + (
                 f"; E_F {self.fermi:.3f} eV {self.fermi_source}"
                 if self.fermi is not None
@@ -1533,6 +1539,10 @@ class EpsilonDialog(PlotDialog):
             comps = entry["components"]
             if not headers:
                 headers.append("Energy (eV)")
+                columns.append(xs)
+            elif xs != columns[0]:
+                # Files of different lengths: each keeps its own energies in the CSV.
+                headers.append(f"Energy for {title} (eV)")
                 columns.append(xs)
             if comp == "avg":
                 series = {"": [sum(v) / len(v) for v in zip(*comps.values())]}

@@ -21,6 +21,7 @@ Every function is pure: no Qt, no plotting, no numpy.
 """
 
 import glob
+import logging
 import math
 import os
 import re
@@ -209,11 +210,32 @@ def find_files(directory):
 # Columns
 
 
+def _row_floats(text):
+    """The numbers of a table row; a field Fortran filled with ``*`` (overflow) is NaN."""
+    values = _floats(text)
+    if values is not None:
+        return values
+    out = []
+    for token in text.split():
+        if token.strip("*"):
+            values = _floats(token)
+            if values is None:
+                return None
+            out += values
+        else:
+            out.append(math.nan)
+    return out
+
+
 def read_columns(path):
-    """(header line, [row of floats]) of a whitespace table with '#' comments."""
+    """(header line, [row of floats]) of a whitespace table with '#' comments.
+
+    An overflowed field reads as NaN, so every row keeps its place and the
+    columns of sibling files stay aligned.
+    """
     header = ""
     rows = []
-    for line in _read(path).splitlines():
+    for number, line in enumerate(_read(path).splitlines(), start=1):
         text = line.strip()
         if not text:
             continue
@@ -221,9 +243,15 @@ def read_columns(path):
             if not header:
                 header = text
             continue
-        values = _floats(text)
+        values = _row_floats(text)
         if values:
             rows.append(values)
+        else:
+            logging.warning(
+                "Post-processing: line %d of %s is not a row of numbers; left out",
+                number,
+                path,
+            )
     return header, rows
 
 
@@ -265,8 +293,10 @@ def read_pdos(path):
 
     Returns {"energies", "spin": bool, "total": {channel: [..]},
     "sum": {channel: [..]}, "projections": [{atom, element, wfc, l, j,
-    channel: [..]}]} with channels "none" or "up"/"down". "total" is the DOS,
-    "sum" the sum of the projections (it misses the spilling).
+    channel: [..]}], "skipped": [file names]} with channels "none" or
+    "up"/"down". "total" is the DOS, "sum" the sum of the projections (it
+    misses the spilling); "skipped" lists projection files whose energies do
+    not match the total's.
     """
     prefix = pdos_prefix(path)
     if prefix is None:
@@ -285,7 +315,7 @@ def read_pdos(path):
             "Run projwfc.x without kresolveddos for the projected DOS."
         )
     spin = _is_spin_header(tokens)
-    out = {"energies": _column(rows, 0), "spin": spin, "projections": []}
+    out = {"energies": _column(rows, 0), "spin": spin, "projections": [], "skipped": []}
     if spin:
         out["total"] = {"up": _column(rows, 1), "down": _column(rows, 2)}
         out["sum"] = {"up": _column(rows, 3), "down": _column(rows, 4)}
@@ -304,6 +334,14 @@ def read_pdos(path):
         atom, element, wfc, l_name, j = match.groups()
         ahdr, arows = read_columns(atm)
         if len(arows) != len(rows):
+            logging.warning(
+                "Projected DOS: %s has %d energies, %s has %d; projection left out",
+                atm,
+                len(arows),
+                tot,
+                len(rows),
+            )
+            out["skipped"].append(os.path.basename(atm))
             continue
         entry = {
             "atom": int(atom),
