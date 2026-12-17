@@ -246,12 +246,16 @@ class _StructureParsingMixin:
         return None
 
     def _final_structure(self, alat_bohr, lattice, species):
-        """The structure between Begin and End final coordinates, or None."""
+        """The structure in the last Begin/End final coordinates block, or None.
+
+        An lsda relax that reaches zero magnetization prints a final block,
+        checks it with a new SCF, and may go on to a second one.
+        """
         begin = next(
             (
                 i
-                for i, l in enumerate(self.lines)
-                if l.startswith("Begin final coordinates")
+                for i in range(len(self.lines) - 1, -1, -1)
+                if self.lines[i].startswith("Begin final coordinates")
             ),
             None,
         )

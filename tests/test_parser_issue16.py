@@ -129,3 +129,38 @@ class TestGrandCanonicalScf(unittest.TestCase):
         self.assertIn("GC-SCF", "".join(out))
         self.assertEqual(gcscf["unconverged_scf"], plain["unconverged_scf"])
         self.assertEqual(gcscf["termination_status"], plain["termination_status"])
+
+
+class TestSecondFinalBlock(unittest.TestCase):
+    """An lsda relax reaching zero magnetization prints final coordinates twice.
+
+    run_pwscf.f90 (lsda reset_magn) re-checks the first final structure with
+    a new SCF; the relax can then move on and print a second final block.
+    """
+
+    def test_last_final_block_shown(self):
+        lines = read("h2o_relax.out").splitlines(keepends=True)
+        last_scf = max(
+            i for i, l in enumerate(lines) if "Self-consistent Calculation" in l
+        )
+        end = max(
+            i for i, l in enumerate(lines) if l.startswith("End final coordinates")
+        )
+        again = "".join(lines[last_scf : end + 1])
+        self.assertIn("0.0110223211", again)
+        second = (
+            again.replace("-34.40431810", "-34.40500000")
+            .replace("-34.4043180952", "-34.4050000000")
+            .replace("0.0110223211", "0.0200000000")
+        )
+        notice = (
+            "\n     lsda relaxation :  a final configuration with zero\n"
+            "                        absolute magnetization has been found\n\n"
+            "     the program is checking if it is really the minimum energy"
+            " structure\n     by performing a new scf iteration without any"
+            ' "electronic" history\n\n'
+        )
+        text = "".join(lines[: end + 1]) + notice + second + "".join(lines[end + 1 :])
+        data = parse(text)
+        self.assertEqual(data["coords"][0][2], 0.02)
+        self.assertEqual(data["final_energy_ry"], -34.405)
