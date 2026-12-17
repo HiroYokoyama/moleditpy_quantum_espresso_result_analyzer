@@ -2,12 +2,13 @@
 tests/test_parser_audit.py
 
 Regressions for the parser findings of the 1.1.1 audit, which compared this
-analyzer with the VASP one: relaxations by FIRE and by damped cell dynamics
-(vcsmd), and outputs read while pw.x is still writing a line or a block.
+analyzer with the VASP one: runs that pw.x stops early on purpose
+(max_seconds, the exit file), relaxations by FIRE and by damped cell
+dynamics (vcsmd), and outputs read while pw.x is still writing a block.
 
 The synthetic outputs are real 7.4.1 samples with the lines that pw.x 7.4.1
-prints in those cases (dynamics_module.f90 ``fire``, vcsmd.f90) put in place
-of the original ones.
+prints in those cases (check_stop.f90, dynamics_module.f90 ``fire``,
+vcsmd.f90) put in place of the original ones.
 """
 
 import os
@@ -15,6 +16,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
+import gui_harness
 from _parser_loader import load_standalone_parser
 
 P = load_standalone_parser("qe_audit_parser")
@@ -30,6 +32,72 @@ def parse(text, name="run.out"):
     parser = P.QEParser()
     parser.load_from_memory(text, name)
     return parser.data
+
+
+def tail_from(text, marker="     Writing all"):
+    """The end of *text* from the restart-writing line on (timings, JOB DONE)."""
+    return text[text.index(marker) :]
+
+
+class TestStoppedOnPurpose(unittest.TestCase):
+    """pw.x prints why it stopped, saves a restart and still prints JOB DONE."""
+
+    MAX_SECONDS = (
+        "\n     Maximum CPU time exceeded\n\n"
+        "     max_seconds     =      60.00\n"
+        "     elapsed seconds =      61.32\n\n"
+    )
+    EXIT_FILE = "\n     Program stopped by user request\n\n"
+
+    def relax_stopped_after_two_steps(self, message):
+        text = read("h2o_relax.out")
+        lines = text.split("\n")
+        blocks = [
+            i for i, line in enumerate(lines) if line.startswith("ATOMIC_POSITIONS")
+        ]
+        end = blocks[1] + 1
+        while lines[end].strip():
+            end += 1
+        return "\n".join(lines[:end]) + "\n" + message + tail_from(text)
+
+    def test_relax_at_max_seconds_is_not_terminated_normally(self):
+        data = parse(self.relax_stopped_after_two_steps(self.MAX_SECONDS))
+        self.assertEqual(data["calculation"], "relax")
+        self.assertEqual(
+            data["termination_status"], "Terminated (stopped at max_seconds)"
+        )
+        self.assertFalse(data["converged"])
+        self.assertEqual(len(data["scan_steps"]), 2)
+
+    def test_relax_stopped_by_the_exit_file(self):
+        data = parse(self.relax_stopped_after_two_steps(self.EXIT_FILE))
+        self.assertEqual(
+            data["termination_status"], "Terminated (stopped by user request)"
+        )
+        self.assertFalse(data["converged"])
+
+    def test_scf_stopped_inside_the_scf(self):
+        text = read("si_scf.out")
+        cut = text.index("     iteration #  4")
+        data = parse(text[:cut] + self.MAX_SECONDS + tail_from(text))
+        self.assertEqual(
+            data["termination_status"], "Terminated (stopped at max_seconds)"
+        )
+        self.assertIsNone(data["final_energy_ry"])
+
+    def test_hub_colours_a_stop_as_a_warning(self):
+        gui = gui_harness.load_isolated("gui")
+        for status in (
+            "Terminated (stopped at max_seconds)",
+            "Terminated (stopped by user request)",
+        ):
+            self.assertEqual(gui.status_kind(status), "warn")
+
+    def test_an_error_still_comes_first(self):
+        text = read("si_error.out")
+        index = text.index(" %%%%")
+        data = parse(text[:index] + self.MAX_SECONDS + text[index:])
+        self.assertTrue(data["termination_status"].startswith("Error termination"))
 
 
 def as_fire(text):

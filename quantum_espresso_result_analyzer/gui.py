@@ -103,6 +103,7 @@ def status_kind(status):
             "SCF not converged",
             "Terminated (geometry not converged)",
             "Terminated (SCF not converged",
+            "Terminated (stopped",
         )
     ):
         return "warn"
