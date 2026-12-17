@@ -214,7 +214,7 @@ class _LoadBusy(RuntimeError):
 
 
 class TestOpenerTellsTheHost(unittest.TestCase):
-    """Only an opened file is reported as handled, so the host titles only that one."""
+    """A Quantum ESPRESSO file is never declined, so no other opener gets it."""
 
     def setUp(self):
         self.ctx = StubContext()
@@ -239,7 +239,7 @@ class TestOpenerTellsTheHost(unittest.TestCase):
 
     def test_cancelled_load(self):
         result, _box, gui = self.run_opener(lambda path, parent: None)
-        self.assertIs(result, False)
+        self.assertIsNone(result)
         gui.QEResultAnalyzerDialog.assert_not_called()
 
     def test_open_during_another_load_is_refused_politely(self):
@@ -248,7 +248,7 @@ class TestOpenerTellsTheHost(unittest.TestCase):
 
         with self.assertLogs(level="WARNING"):
             result, box, gui = self.run_opener(busy)
-        self.assertIs(result, False)
+        self.assertIsNone(result)
         box.critical.assert_not_called()
         self.assertIn("still loading", box.information.call_args[0][2])
         gui.QEResultAnalyzerDialog.assert_not_called()
@@ -258,7 +258,7 @@ class TestOpenerTellsTheHost(unittest.TestCase):
             raise OSError("permission denied")
 
         result, box, _gui = self.run_opener(fail)
-        self.assertIs(result, False)
+        self.assertIsNone(result)
         box.critical.assert_called_once()
 
     def test_opened_file(self):

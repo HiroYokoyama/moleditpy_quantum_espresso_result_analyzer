@@ -38,7 +38,7 @@ _UTF16_BOMS = (b"\xff\xfe", b"\xfe\xff")
 
 
 def _open_qe_file(path, context):
-    """Parse and display a Quantum ESPRESSO output file; False if it was not opened."""
+    """Parse and display a Quantum ESPRESSO output file; True once it is shown, else None."""
     QApplication.processEvents()
     mw = context.get_main_window()
 
@@ -49,18 +49,18 @@ def _open_qe_file(path, context):
     except LoadBusy as e:
         logging.warning("Opening %s refused: %s", path, e)
         QMessageBox.information(mw, "Still Loading", str(e))
-        return False
+        return None
     except (OSError, ValueError) as e:
         QMessageBox.critical(mw, "Error Reading File", f"Could not read file:\n{e}")
-        return False
+        return None
     if parser is None:  # cancelled by the user
-        return False
+        return None
 
     existing = context.get_window("analyzer")
     if existing is not None:
         try:
             if existing.close() is False:
-                return False
+                return None
         except (RuntimeError, AttributeError) as e:
             logging.warning("Could not close the previous analyzer window: %s", e)
 
@@ -167,7 +167,8 @@ def initialize(context):
             if _can_decline(context):
                 return False
             raise ValueError(f"{path} is not Quantum ESPRESSO output")
-        # False tells the host the file was not opened, so it is not titled with it.
+        # Never False for our own file: MoleditPy would hand it to the next
+        # opener, and the ORCA analyzer takes any .out without looking.
         return _open_qe_file(path, context)
 
     def handle_drop(path):

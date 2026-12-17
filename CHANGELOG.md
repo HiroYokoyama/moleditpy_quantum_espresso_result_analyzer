@@ -41,7 +41,9 @@ Each affected 1.1.1 and earlier; recheck these runs.
   least 20 ms.
 - File > New no longer brings the old structure back from the trajectory
   window; a drawing failure is no longer reported as a successful load.
-- The opener tells MoleditPy when it did not open a file.
+- The opener tells MoleditPy when it opened a file. A Quantum ESPRESSO file
+  that fails to load or is cancelled is not declined, so MoleditPy does not
+  hand it to another plugin (the ORCA analyzer takes any .out).
 - The two structure options no longer overwrite each other in settings.json.
 - Forces' Reload from File refreshes the main window and reports failures.
 - Errors in the post-processing windows' controls are logged and shown; Esc
