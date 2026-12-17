@@ -227,5 +227,39 @@ class TestSupercellRecord(_HubCase):
         self.assertEqual(structure[2], original)
 
 
+class TestDrawingFailureIsReported(_HubCase):
+    """A load whose structure cannot be drawn must not be reported as a success."""
+
+    def test_load_file_warns(self):
+        hub = self.hub()
+        hub.context.draw_molecule_3d.side_effect = RuntimeError("VTK gave up")
+        path = os.path.join(SAMPLES, "si_scf.out")
+        with patch.object(G, "is_pw_output", return_value=True), patch.object(
+            G, "load_qe_parser", lambda p, parent: parsed("si_scf.out")
+        ), patch.object(
+            hub, "build_molecule", return_value=MagicMock()
+        ), patch.object(G, "QMessageBox") as box, patch.object(
+            G, "notify"
+        ) as told, self.assertLogs(level="ERROR"):
+            hub.load_file(path)
+        box.warning.assert_called_once()
+        self.assertIn("VTK gave up", box.warning.call_args[0][2])
+        self.assertFalse(
+            any("Successfully" in c[0][1] for c in told.call_args_list), told.call_args_list
+        )
+
+    def test_success_still_says_so(self):
+        hub = self.hub()
+        path = os.path.join(SAMPLES, "si_scf.out")
+        with patch.object(G, "is_pw_output", return_value=True), patch.object(
+            G, "load_qe_parser", lambda p, parent: parsed("si_scf.out")
+        ), patch.object(
+            hub, "build_molecule", return_value=MagicMock()
+        ), patch.object(G, "QMessageBox") as box, patch.object(G, "notify") as told:
+            hub.load_file(path)
+        box.warning.assert_not_called()
+        self.assertTrue(any("Successfully" in c[0][1] for c in told.call_args_list))
+
+
 if __name__ == "__main__":
     unittest.main()
