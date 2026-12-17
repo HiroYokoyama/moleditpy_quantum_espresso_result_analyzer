@@ -393,14 +393,23 @@ def group_pdos(pdos, by):
 
 
 def read_dosx(path):
-    """{"energies", "dos": {channel: [..]}, "integrated": [..], "fermi"} of dos.x."""
+    """{"energies", "dos": {channel: [..]}, "integrated": [..], "fermi", "fermi_spin"} of dos.x.
+
+    With tot_magnetization fixed, dos.x writes the spin up and down Fermi
+    energies (dos.f90: " EFermi = ",2f8.3): "fermi" is then the higher of
+    the two and "fermi_spin" holds both; otherwise "fermi_spin" is None.
+    """
     header, rows = read_columns(path)
     if not rows:
         raise ValueError(f"{os.path.basename(path)} holds no data")
-    match = re.search(r"EFermi\s*=\s*(" + _FLOAT + ")", header)
+    match = re.search(
+        r"EFermi\s*=\s*(" + _FLOAT + r")(?:\s+(" + _FLOAT + r"))?\s*eV", header
+    ) or re.search(r"EFermi\s*=\s*(" + _FLOAT + ")()", header)
+    levels = [float(v) for v in match.groups() if v] if match else []
     out = {
         "energies": _column(rows, 0),
-        "fermi": float(match.group(1)) if match else None,
+        "fermi": max(levels) if levels else None,
+        "fermi_spin": {"up": levels[0], "down": levels[1]} if len(levels) == 2 else None,
     }
     if _is_spin_header(_header_tokens(header)):
         out["dos"] = {"up": _column(rows, 1), "down": _column(rows, 2)}
@@ -1348,7 +1357,13 @@ def _prefix_of(text):
     return "pwscf" if any(n in lower for n in _PREFIX_NAMELISTS) else None
 
 
+#: pw.x with tot_magnetization fixed prints a Fermi energy for each spin.
+_SPIN_FERMI = re.compile(
+    r"the spin up/dw Fermi energies are\s+(" + _FLOAT + r")\s+(" + _FLOAT + r")\s*ev",
+    re.IGNORECASE,
+)
 _FERMI = (
+    _SPIN_FERMI,
     re.compile(r"the Fermi energy is\s+(" + _FLOAT + r")\s*ev", re.IGNORECASE),
     re.compile(r"highest occupied, lowest unoccupied level \(ev\):\s+(" + _FLOAT + ")"),
     re.compile(r"highest occupied level \(ev\):\s+(" + _FLOAT + ")"),
@@ -1391,8 +1406,27 @@ def fermi_for(directory, prefix):
         for pattern in _FERMI:
             found = pattern.findall(text)
             if found:
-                return float(found[-1]), out
+                last = found[-1]
+                if isinstance(last, tuple):
+                    return max(float(v) for v in last), out
+                return float(last), out
     return None, None
+
+
+def spin_fermi_levels(source):
+    """{"up", "down"} Fermi energies in eV that *source* (dos.x or pw.x) gives, or None."""
+    try:
+        if not source.endswith(".out"):
+            return read_dosx(source)["fermi_spin"]
+        found = _SPIN_FERMI.findall(_read(source))
+    except (OSError, ValueError) as exc:
+        logging.warning(
+            "Post-processing: reading the spin Fermi energies of %s failed: %s",
+            source,
+            exc,
+        )
+        return None
+    return {"up": float(found[-1][0]), "down": float(found[-1][1])} if found else None
 
 
 def lorentzian_spectrum(xs, centres, heights, width):

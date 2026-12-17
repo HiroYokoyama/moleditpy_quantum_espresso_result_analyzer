@@ -111,7 +111,13 @@ def fermi_level(hub, path):
     prefix = postproc.prefix_for(path)
     level, source = postproc.fermi_for(directory, prefix)
     if level is not None:
-        return level, f"from {os.path.basename(source)}"
+        text = f"from {os.path.basename(source)}"
+        both = postproc.spin_fermi_levels(source)
+        if both:
+            text += (
+                f", the higher of spin up {both['up']:.3f} / down {both['down']:.3f} eV"
+            )
+        return level, text
     hub_path = getattr(hub, "file_path", "") or ""
     if prefix is None and os.path.dirname(hub_path) == directory:
         level, name = reference_level(hub_data(hub))
@@ -424,7 +430,14 @@ class DosxDialog(PlotDialog):
 
     def update_plot(self, *_args):
         fermi = self.data["fermi"]
-        shift = fermi if fermi is not None and self.chk_shift.isChecked() else 0.0
+        per_spin = self.data.get("fermi_spin")
+        shifting = fermi is not None and self.chk_shift.isChecked()
+        shift = fermi if shifting else 0.0
+        # Two Fermi energies: each spin is drawn against its own.
+        shifts = {
+            channel: (per_spin.get(channel, shift) if per_spin and shifting else shift)
+            for channel in ("none", "up", "down")
+        }
         xs = [e - shift for e in self.data["energies"]]
         if self.ax2 is not None:
             self.ax2.remove()
@@ -435,14 +448,15 @@ class DosxDialog(PlotDialog):
         headers, columns = ["Energy (eV)"], [self.data["energies"]]
         for channel, ys in self.data["dos"].items():
             signed = [-v for v in ys] if channel == "down" else ys
+            channel_xs = [e - shifts[channel] for e in self.data["energies"]]
             ax.plot(
-                xs,
+                channel_xs,
                 signed,
                 color=colours[channel],
                 linewidth=1.2,
                 label="DOS" if channel == "none" else f"spin {channel}",
             )
-            ax.fill_between(xs, signed, color=colours[channel], alpha=0.15)
+            ax.fill_between(channel_xs, signed, color=colours[channel], alpha=0.15)
             headers.append("DOS" if channel == "none" else f"DOS {channel}")
             columns.append(ys)
         headers.append("Integrated DOS")
@@ -458,7 +472,20 @@ class DosxDialog(PlotDialog):
                 label="integrated",
             )
             self.ax2.set_ylabel("Integrated DOS (states)", color="#2ca02c")
-        if fermi is not None:
+        if per_spin and shifting:
+            ax.axvline(0.0, color="#888888", linestyle=":")
+            self.lbl_info.setText(
+                f"E_F spin up {per_spin['up']:.3f} eV, down {per_spin['down']:.3f} eV "
+                "(from the file header); each spin is shifted by its own"
+            )
+        elif per_spin:
+            for channel in ("up", "down"):
+                ax.axvline(per_spin[channel], color=colours[channel], linestyle=":")
+            self.lbl_info.setText(
+                f"E_F spin up {per_spin['up']:.3f} eV, down {per_spin['down']:.3f} eV "
+                "(from the file header)"
+            )
+        elif fermi is not None:
             ax.axvline(fermi - shift, color="#888888", linestyle=":")
             self.lbl_info.setText(f"E_F = {fermi:.3f} eV (from the file header)")
         if len(self.data["dos"]) > 1:
