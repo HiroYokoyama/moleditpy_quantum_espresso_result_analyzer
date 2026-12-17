@@ -357,6 +357,14 @@ class TestEnergyTermsTab(unittest.TestCase):
     def test_none_for_md(self):
         self.assertEqual(ENERGY.energy_rows(parsed("si_md.out").data), [])
 
+    def test_hybrid_corrections_not_shown_as_terms_of_the_total(self):
+        rows = ENERGY.energy_rows(parsed("si_pbe0_scf.out").data)
+        self.assertEqual(rows[0][0], "- averaged Fock potential")
+        self.assertTrue(rows[-1][0].startswith("Total energy (not their sum"))
+        self.assertEqual(rows[-1][1], "-15.65248801")
+        au = ENERGY.energy_rows(parsed("au_scf.out").data)
+        self.assertEqual(au[-1][0], "Total energy")
+
 
 try:
     import matplotlib  # noqa: F401
