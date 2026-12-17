@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 from .loading import load_qe_parser
 from .arrow_style import ArrowStyle
 from .settings import load_section, save_section
-from .utils import attach_cell_to, draw_cell_box
+from .utils import attach_cell_to, draw_cell_box, notify
 
 try:
     from matplotlib.backends.backend_qtagg import (
@@ -164,6 +164,7 @@ class ConvergenceGraphDialog(QDialog):
                 writer.writerows(rows)
             QMessageBox.information(self, "Exported", f"Saved to:\n{path}")
         except (ImportError, OSError, IndexError, ValueError) as e:
+            logging.error("Force analysis: exporting the convergence CSV to %s failed: %s", path, e)
             QMessageBox.critical(self, "Export Error", str(e))
 
     def plot_data(self, traj_steps, current_idx, selection="All"):  # pylint: disable=unused-argument
@@ -557,6 +558,7 @@ class ForceViewerDialog(QDialog):
                 "Force analysis: could not auto-scale the gradient vector display: %s",
                 e,
             )
+            notify(self, f"Could not scale the force vectors: {e}", 5000)
 
     def _setup_trajectory_controls(self, layout):
         """Setup trajectory navigation controls"""
@@ -970,12 +972,27 @@ class ForceViewerDialog(QDialog):
             self.populate_force_table()
             if self.btn_visualize.isChecked():
                 self.update_vectors()
+            self._refresh_hub()
 
         # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
         except Exception as e:  # pylint: disable=broad-exception-caught
+            logging.error(
+                "Force analysis: reloading %s failed: %s",
+                self.parser.filename,
+                e,
+                exc_info=True,
+            )
             QMessageBox.critical(self, "Error", f"Failed to reload data: {e}")
         finally:
             self._reloading = False
+
+    def _refresh_hub(self):
+        """Show the reloaded parser's status and analyses in the main analyzer window."""
+        hub = self.parent_dlg
+        for name in ("update_file_info_labels", "update_button_states"):
+            method = getattr(hub, name, None)
+            if callable(method):
+                method()
 
     def update_structure(self, atoms, coords, lattice=None):
         """Update the 3D structure visualization using RDKit"""
@@ -984,7 +1001,8 @@ class ForceViewerDialog(QDialog):
             from rdkit.Geometry import Point3D
 
             from .utils import determine_bonds_without_dummies, normalize_atom_symbol
-        except ImportError:
+        except ImportError as e:
+            logging.warning("Force analysis: the structure cannot be drawn without RDKit: %s", e)
             return
 
         if not hasattr(self, "_pt"):
@@ -1002,7 +1020,13 @@ class ForceViewerDialog(QDialog):
                 conf.SetAtomPosition(
                     i, Point3D(coords[i][0], coords[i][1], coords[i][2])
                 )
-        except (RuntimeError, AttributeError, IndexError, ValueError):
+        except (RuntimeError, AttributeError, IndexError, ValueError) as e:
+            logging.warning(
+                "Force analysis: building the molecule of a step (%d atoms) failed: %s",
+                len(atoms),
+                e,
+            )
+            notify(self, f"Could not draw this step: {e}", 5000)
             return
 
         mol.AddConformer(conf)
@@ -1172,7 +1196,8 @@ class ForceViewerDialog(QDialog):
 
         # C++ library boundary: RDKit/VTK/pyvista exceptions do not map to Python types
         except Exception as e:  # pylint: disable=broad-exception-caught
-            logging.warning("Error drawing force vectors: %s", e)
+            logging.warning("Force analysis: drawing the force vectors failed: %s", e)
+            notify(self, f"Could not draw the force vectors: {e}", 5000)
 
     def clear_vectors(self):
         """Clear all force vector actors"""

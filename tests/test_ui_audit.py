@@ -30,6 +30,7 @@ def _load_traj_analysis():
 
 TR = _load_traj_analysis()
 G = gui_harness.load_isolated("gui")
+FA = gui_harness.load_isolated("force_analysis")
 P = load_standalone_parser("qe_ui_audit_parser")
 SAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sample_outputs")
 
@@ -259,6 +260,55 @@ class TestDrawingFailureIsReported(_HubCase):
             hub.load_file(path)
         box.warning.assert_not_called()
         self.assertTrue(any("Successfully" in c[0][1] for c in told.call_args_list))
+
+
+class TestForceReloadRefreshesTheHub(unittest.TestCase):
+    """Reload from File in Forces left the main window's status and buttons stale."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = patch.object(FA, "__file__", os.path.join(self.tmp.name, "force.py"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_reload(self):
+        with open(os.path.join(SAMPLES, "h2o_relax.out"), encoding="utf-8") as f:
+            full = f.read()
+        running = full[: full.index("End of BFGS Geometry Optimization")]
+        path = os.path.join(self.tmp.name, "h2o_relax.out")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(running)
+        parser = P.QEParser()
+        parser.load_from_memory(running, path)
+        before = parser.data.get("termination_status")
+        hub = MagicMock()
+        hub.attach_cell = True
+        fv = FA.ForceViewerDialog(hub, parser.data["gradients"], parser=parser)
+        fresh = P.QEParser()
+        fresh.load_from_memory(full, path)
+        with patch.object(FA, "load_qe_parser", return_value=fresh), patch.object(
+            FA, "QMessageBox"
+        ) as box:
+            fv.reload_data()
+        box.critical.assert_not_called()
+        self.assertNotEqual(before, fresh.data["termination_status"])
+        self.assertEqual(parser.data["termination_status"], fresh.data["termination_status"])
+        hub.update_file_info_labels.assert_called_once_with()
+        hub.update_button_states.assert_called_once_with()
+
+    def test_failed_reload_is_logged(self):
+        parser = parsed("h2o_relax.out")
+        parser.filename = os.path.join(SAMPLES, "h2o_relax.out")
+        hub = MagicMock()
+        hub.attach_cell = True
+        fv = FA.ForceViewerDialog(hub, parser.data["gradients"], parser=parser)
+        with patch.object(
+            FA, "load_qe_parser", side_effect=RuntimeError("disk gone")
+        ), patch.object(FA, "QMessageBox") as box, self.assertLogs(level="ERROR") as logs:
+            fv.reload_data()
+        box.critical.assert_called_once()
+        self.assertIn("disk gone", "\n".join(logs.output))
 
 
 if __name__ == "__main__":
