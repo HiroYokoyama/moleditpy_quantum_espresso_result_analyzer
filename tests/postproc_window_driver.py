@@ -8,6 +8,7 @@ are collected; the script exits 1 if there were any, 77 when PySide6,
 matplotlib or numpy is missing.
 """
 
+import logging
 import os
 import sys
 import tempfile
@@ -157,8 +158,16 @@ def drive(app, dlg):
     pump()
 
 
+class _ErrorLog(logging.Handler):
+    """Slots catch their errors and log them: a logged error is a failure too."""
+
+    def emit(self, record):
+        ERRORS.append(f"{CURRENT[0]}: logged {record.getMessage()}")
+
+
 def main():
     sys.excepthook = _hook
+    logging.getLogger().addHandler(_ErrorLog(level=logging.ERROR))
     app = QApplication.instance() or QApplication([])
     out = tempfile.mkdtemp()
     # Saved choices (arrow colour, resolution) go beside the module: keep them

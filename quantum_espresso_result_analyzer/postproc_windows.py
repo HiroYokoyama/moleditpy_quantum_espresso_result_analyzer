@@ -46,7 +46,7 @@ from PySide6.QtWidgets import (
 from . import klabels, postproc
 from .arrow_style import ArrowStyle
 from .gif_export import HAS_PIL, Image, encode_frames_to_gif
-from .bands_analysis import path_distances, reference_level
+from .bands_analysis import path_distances, reference_level, split_at_jumps
 from .utils import get_default_export_path, notify
 
 COLOURS = (
@@ -71,6 +71,27 @@ GROUPINGS = (
 
 # --------------------------------------------------------------------------
 # Shared helpers
+
+
+def guarded(dialog, slot, what, on_error=None):
+    """*slot* for a Qt signal: an error is logged and reported, never raised into Qt."""
+
+    def run(*args):
+        try:
+            return slot(*args)
+        # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            logging.exception(
+                "Post-processing: %s failed in the window for %s",
+                what,
+                getattr(dialog, "path", "?"),
+            )
+            if on_error is not None:
+                on_error()
+            notify(getattr(dialog, "hub", None), f"{what} failed: {e}", 8000)
+            return None
+
+    return run
 
 
 def hub_data(hub):
@@ -99,18 +120,39 @@ def fermi_level(hub, path):
     return None, ""
 
 
-def path_ticks(kpoints, xs, mode="names", input_labels=None, ibrav=None, axes=None):
-    """[(x, label)] at the corners of a k (or q) path."""
+def _is_grid(kpoints, vertices):
+    """Whether the points are a grid (corners everywhere), not a path."""
+    return len(vertices) > max(12, len(kpoints) // 2)
+
+
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
+def path_ticks(
+    kpoints, xs, mode="names", input_labels=None, ibrav=None, axes=None, jumps=()
+):
+    """[(x, label)] at the corners of a k (or q) path; both ends of a jump are corners."""
     n = min(len(kpoints), len(xs))
     if n < 2:
         return []
     vertices = klabels.path_vertices(kpoints[:n])
-    if len(vertices) > max(12, n // 2):
+    if _is_grid(kpoints[:n], vertices):
         return []  # a grid, not a path
+    ends = {i for i in jumps if i + 1 < n} | {i + 1 for i in jumps if i + 1 < n}
+    vertices = sorted(set(vertices) | ends)
     if mode == "none":
         return [(xs[i], "") for i in vertices]
     labels = klabels.vertex_labels(kpoints, vertices, mode, input_labels, ibrav, axes)
     return klabels.merged_ticks(xs, labels)
+
+
+def path_axis(kpoints, input_jumps=None):
+    """(path length of each point, jumps) along a k or q path; a grid has no jumps.
+
+    *input_jumps* are the weight-1 rows of the input's path, None without one.
+    """
+    if len(kpoints) < 3 or _is_grid(kpoints, klabels.path_vertices(kpoints)):
+        return path_distances(kpoints), set()
+    jumps = klabels.path_jumps(kpoints, input_jumps)
+    return path_distances(kpoints, jumps), jumps
 
 
 def hub_lattice(hub):
@@ -158,7 +200,7 @@ class PlotDialog(QDialog):
         bottom = QHBoxLayout()
         bottom.addStretch()
         btn_csv = QPushButton("Export CSV...")
-        btn_csv.clicked.connect(self.export_csv)
+        btn_csv.clicked.connect(guarded(self, self.export_csv, "Exporting the CSV"))
         bottom.addWidget(btn_csv)
         btn_close = QPushButton("Close")
         btn_close.clicked.connect(self.close)
@@ -175,20 +217,21 @@ class PlotDialog(QDialog):
         box = QComboBox()
         for text, value in items:
             box.addItem(text, value)
-        box.currentIndexChanged.connect(slot)
+        box.currentIndexChanged.connect(guarded(self, slot, "Redrawing the plot"))
         return self.add_control(label, box)
 
     def check(self, text, checked, slot, enabled=True):
         box = QCheckBox(text)
         box.setChecked(checked and enabled)
         box.setEnabled(enabled)
-        box.toggled.connect(slot)
+        box.toggled.connect(guarded(self, slot, "Redrawing the plot"))
         return self.add_control(None, box)
 
     def export_csv(self):
         """Write the drawn curves, one column each."""
         headers, columns = self.table
         if not headers:
+            QMessageBox.information(self, "Export CSV", "Nothing is drawn to export.")
             return
         default_path = get_default_export_path(
             self.path, suffix=self.export_suffix, extension=".csv"
@@ -271,7 +314,7 @@ class PDOSDialog(PlotDialog):
         )
         self.controls.addStretch()
         self.groups = {}
-        self.list = checklist([], self.update_plot)
+        self.list = checklist([], guarded(self, self.update_plot, "Redrawing the plot"))
         with_side_list(self, self.list)
         self.ax = self.figure.add_subplot(111)
         self.regroup()
@@ -342,8 +385,14 @@ class PDOSDialog(PlotDialog):
         ax.set_title("Projected density of states (projwfc.x)")
         ax.grid(True, linestyle="--", alpha=0.4)
         ax.legend(loc="best", fontsize=8)
+        skipped = self.pdos.get("skipped") or []
         self.lbl_info.setText(
             f"{len(self.pdos['projections'])} projections, {len(xs)} energies"
+            + (
+                f"; left out (energies differ from the total): {', '.join(skipped)}"
+                if skipped
+                else ""
+            )
             + (
                 f"; E_F {self.fermi:.3f} eV {self.fermi_source}"
                 if self.fermi is not None
@@ -449,7 +498,9 @@ class FatBandsDialog(PlotDialog):
         self.spin_scale = QDoubleSpinBox()
         self.spin_scale.setRange(1, 400)
         self.spin_scale.setValue(60)
-        self.spin_scale.valueChanged.connect(self.update_plot)
+        self.spin_scale.valueChanged.connect(
+            guarded(self, self.update_plot, "Changing the marker size")
+        )
         self.add_control("Marker size:", self.spin_scale)
         self.chk_shift = self.check(
             "Zero at E_F", True, self.update_plot, enabled=self.fermi is not None
@@ -461,7 +512,7 @@ class FatBandsDialog(PlotDialog):
         )
         self.controls.addStretch()
         self.weights = {}
-        self.list = checklist([], self.update_plot)
+        self.list = checklist([], guarded(self, self.update_plot, "Redrawing the plot"))
         tabs = QTabWidget()
         plot_tab = QWidget()
         row = QHBoxLayout(plot_tab)
@@ -472,7 +523,35 @@ class FatBandsDialog(PlotDialog):
         tabs.addTab(self._lowdin_table(), "Löwdin charges")
         self.layout_main.insertWidget(3, tabs, 1)
         self.ax = self.figure.add_subplot(111)
+        self.input_labels, self.input_jumps = self._input_path()
         self.regroup()
+
+    def _input_path(self):
+        """({k index: label}, jumps or None) of the hub's pw.x input, when its path is this one.
+
+        projwfc.x prints the k points of the pw.x run it read; that run's
+        input names the path's points and says where the path jumps.
+        """
+        n = len(self.proj["kpoints"]) // (2 if self.proj["spin"] else 1)
+        data = hub_data(self.hub)
+        hub_bands = (data.get("bands") or {}).get("kpoints") or []
+        hub_path = getattr(self.hub, "file_path", None)
+        if len(hub_bands) != n or not hub_path:
+            return {}, None
+        jumps = None
+        for candidate in klabels.input_candidates(hub_path, data.get("input_file")):
+            path = (
+                klabels.read_input_path(candidate, n)
+                if os.path.isfile(candidate)
+                else None
+            )
+            if not path:
+                continue
+            if jumps is None:
+                jumps = path["jumps"]
+            if path["labels"]:
+                return path["labels"], path["jumps"]
+        return {}, jumps
 
     def _lowdin_table(self):
         rows = self.proj["lowdin"]
@@ -526,7 +605,7 @@ class FatBandsDialog(PlotDialog):
         lo, hi = self._channel_slice()
         kpoints = self.proj["kpoints"][lo:hi]
         energies = self.proj["energies"][lo:hi]
-        xs = path_distances(kpoints)
+        xs, jumps = path_axis(kpoints, self.input_jumps)
         shift = (
             self.fermi if self.fermi is not None and self.chk_shift.isChecked() else 0.0
         )
@@ -537,7 +616,9 @@ class FatBandsDialog(PlotDialog):
         columns = [xs]
         for b in range(n_bands):
             ys = [energies[k][b] - shift for k in range(len(xs))]
-            ax.plot(xs, ys, color="#bbbbbb", linewidth=0.8, zorder=1)
+            # No line across a jump of the path.
+            for piece_x, piece_y in split_at_jumps(xs, ys, jumps):
+                ax.plot(piece_x, piece_y, color="#bbbbbb", linewidth=0.8, zorder=1)
             headers.append(f"Band {b + 1} (eV)")
             columns.append([energies[k][b] for k in range(len(xs))])
         shown = set(checked_labels(self.list))
@@ -567,23 +648,14 @@ class FatBandsDialog(PlotDialog):
                 label=label,
                 zorder=2,
             )
-        hub_bands = (hub_data(self.hub).get("bands") or {}).get("kpoints") or []
-        input_labels = {}
-        if len(hub_bands) == len(kpoints) and getattr(self.hub, "file_path", None):
-            for candidate in klabels.input_candidates(
-                self.hub.file_path, hub_data(self.hub).get("input_file")
-            ):
-                if os.path.isfile(candidate):
-                    input_labels = klabels.read_input_labels(candidate, len(kpoints))
-                    if input_labels:
-                        break
         ticks = path_ticks(
             kpoints,
             xs,
             self.combo_labels.currentData(),
-            input_labels,
+            self.input_labels,
             self.ibrav,
             self.axes,
+            jumps,
         )
         draw_ticks(ax, ticks)
         if self.fermi is not None:
@@ -667,7 +739,7 @@ class BandSymmetryDialog(PlotDialog):
 
     def update_plot(self, *_args):
         kpoints = self.bands["kpoints"]
-        xs = path_distances(kpoints)
+        xs, jumps = path_axis(kpoints)
         shift = (
             self.fermi if self.fermi is not None and self.chk_shift.isChecked() else 0.0
         )
@@ -677,7 +749,8 @@ class BandSymmetryDialog(PlotDialog):
         nbnd = self.bands["nbnd"]
         for b in range(nbnd):
             ys = [row[b] for row in self.bands["values"]]
-            ax.plot(xs, [y - shift for y in ys], color="#1f4e9c", linewidth=1.0)
+            for piece_x, piece_y in split_at_jumps(xs, [y - shift for y in ys], jumps):
+                ax.plot(piece_x, piece_y, color="#1f4e9c", linewidth=1.0)
             headers.append(f"Band {b + 1} (eV)")
             columns.append(ys)
         notation = self.combo_notation.currentData()
@@ -703,7 +776,13 @@ class BandSymmetryDialog(PlotDialog):
                             color="#b03030",
                         )
         ticks = path_ticks(
-            kpoints, xs, self.combo_labels.currentData(), None, self.ibrav, self.axes
+            kpoints,
+            xs,
+            self.combo_labels.currentData(),
+            None,
+            self.ibrav,
+            self.axes,
+            jumps,
         )
         draw_ticks(ax, ticks)
         if self.fermi is not None:
@@ -735,9 +814,11 @@ class PhononDialog(PlotDialog):
         dos_path = path if kind == "phdos" else postproc.phdos_beside(path)
         self.phdos = postproc.read_phdos(dos_path) if dos_path else None
         self.labels = {}
+        self.input_jumps = None
         self.ibrav = self.axes = None
         if self.freq:
             self.labels = postproc.matdyn_labels(path, len(self.freq["qpoints"]))
+            self.input_jumps = postproc.matdyn_jumps(path, len(self.freq["qpoints"]))
             self.ibrav, self.axes = postproc.matdyn_lattice(path)
             if self.axes is None:
                 self.ibrav, self.axes = hub_lattice(parent)
@@ -805,13 +886,14 @@ class PhononDialog(PlotDialog):
             ax, ax_dos = None, None
         if ax is not None:
             q = self.freq["qpoints"]
-            xs = path_distances(q)
+            xs, jumps = path_axis(q, self.input_jumps)
             headers.append("Path length (2pi/alat)")
             columns.append(xs)
             n_branch = len(self.freq["frequencies"][0])
             for b in range(n_branch):
                 ys = [conv(row[b]) for row in self.freq["frequencies"]]
-                ax.plot(xs, ys, color="#1f4e9c", linewidth=1.1)
+                for piece_x, piece_y in split_at_jumps(xs, ys, jumps):
+                    ax.plot(piece_x, piece_y, color="#1f4e9c", linewidth=1.1)
                 headers.append(f"Branch {b + 1} ({unit})")
                 columns.append(ys)
             ticks = path_ticks(
@@ -821,6 +903,7 @@ class PhononDialog(PlotDialog):
                 self.labels if self.chk_input.isChecked() else None,
                 self.ibrav,
                 self.axes,
+                jumps,
             )
             draw_ticks(ax, ticks, lines=self.chk_corners.isChecked())
             ax.axhline(0, color="#444444", linewidth=0.8)
@@ -886,11 +969,13 @@ class ModesDialog(PlotDialog):
         self.kind = postproc.detect_kind(path)
         self.ir_raman = []
         self.freq_labels = {}
+        input_jumps = None
         if self.kind == "modes":
             data = postproc.read_modes_file(path)
             self.qpoints = data["qpoints"]
             self.structure = data["structure"]
             self.freq_labels = postproc.modes_labels(path, len(self.qpoints))
+            input_jumps = postproc.modes_jumps(path, len(self.qpoints))
             info = [f"{len(self.qpoints)} q points from {os.path.basename(path)}"]
             if self.structure is None:
                 info.append("no force-constant file of its matdyn input here, so no 3D")
@@ -925,7 +1010,9 @@ class ModesDialog(PlotDialog):
                 eps = dyn["epsilon"]
                 info.append("ε∞ = " + ", ".join(f"{eps[i][i]:.3f}" for i in range(3)))
         self.lbl_info.setText("; ".join(info))
-        self.dispersion_xs = path_distances([b["q"] for b in self.qpoints])
+        self.dispersion_xs, self.dispersion_jumps = path_axis(
+            [b["q"] for b in self.qpoints], input_jumps
+        )
 
         # Top: q point (matdyn) or IR / Raman (Gamma).
         self.combo_q = QComboBox()
@@ -933,7 +1020,9 @@ class ModesDialog(PlotDialog):
             name = self.freq_labels.get(n)
             q = ", ".join(f"{v:.3f}" for v in block["q"])
             self.combo_q.addItem(f"{n + 1}: ({q})" + (f"  {name}" if name else ""), n)
-        self.combo_q.currentIndexChanged.connect(self.on_q_changed)
+        self.combo_q.currentIndexChanged.connect(
+            guarded(self, self.on_q_changed, "Choosing the q point")
+        )
         self.add_control("q point:" if len(self.qpoints) > 1 else "", self.combo_q)
         self.combo_q.setVisible(len(self.qpoints) > 1)
         has_ir = any("ir" in r for r in self.ir_raman)
@@ -944,7 +1033,9 @@ class ModesDialog(PlotDialog):
         self.spin_width.setRange(0.5, 200)
         self.spin_width.setValue(10)
         self.spin_width.setSuffix(" cm⁻¹")
-        self.spin_width.valueChanged.connect(self.update_plot)
+        self.spin_width.valueChanged.connect(
+            guarded(self, self.update_plot, "Changing the line width")
+        )
         lbl_width = QLabel("Width:")
         self.controls.addWidget(lbl_width)
         self.controls.addWidget(self.spin_width)
@@ -961,7 +1052,9 @@ class ModesDialog(PlotDialog):
         self.grid.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.ResizeToContents
         )
-        self.grid.itemSelectionChanged.connect(self.on_mode_changed)
+        self.grid.itemSelectionChanged.connect(
+            guarded(self, self.on_mode_changed, "Choosing the mode")
+        )
         self.layout_main.insertWidget(2, self.grid)
 
         # 3D: supercell, arrows, animation, GIF.
@@ -976,13 +1069,13 @@ class ModesDialog(PlotDialog):
                 f"Copies of the cell along {axis}. A mode at q != 0 needs several "
                 "to show its wave (2 for a zone-boundary point)."
             )
-            spin.valueChanged.connect(self.show_static)
+            spin.valueChanged.connect(self._redraw_3d)
             row3d.addWidget(spin)
             self.cell_spins.append(spin)
         self.chk_arrows = QCheckBox("Arrows")
         self.chk_arrows.setChecked(True)
         self.chk_arrows.setToolTip("An arrow on each atom along its displacement")
-        self.chk_arrows.toggled.connect(self.show_static)
+        self.chk_arrows.toggled.connect(self._redraw_3d)
         row_arrows = QHBoxLayout()
         row_arrows.addWidget(self.chk_arrows)
         row_arrows.addWidget(QLabel("Length:"))
@@ -993,7 +1086,7 @@ class ModesDialog(PlotDialog):
         self.spin_arrow.setToolTip(
             "Arrow length; the largest displacement gets 2 Å times this"
         )
-        self.spin_arrow.valueChanged.connect(self.show_static)
+        self.spin_arrow.valueChanged.connect(self._redraw_3d)
         row_arrows.addWidget(self.spin_arrow)
         self.arrow_style = ArrowStyle(
             os.path.join(os.path.dirname(__file__), "settings.json"),
@@ -1008,14 +1101,16 @@ class ModesDialog(PlotDialog):
         self.spin_amp.setRange(0.05, 2.0)
         self.spin_amp.setSingleStep(0.05)
         self.spin_amp.setValue(0.4)
-        self.spin_amp.valueChanged.connect(self.show_static)
+        self.spin_amp.valueChanged.connect(self._redraw_3d)
         row3d.addWidget(self.spin_amp)
         self.btn_play = QPushButton("Animate")
         self.btn_play.setCheckable(True)
-        self.btn_play.toggled.connect(self.toggle_animation)
+        self.btn_play.toggled.connect(
+            guarded(self, self.toggle_animation, "Starting or stopping the animation")
+        )
         row3d.addWidget(self.btn_play)
         self.btn_gif = QPushButton("Save GIF...")
-        self.btn_gif.clicked.connect(self.save_gif)
+        self.btn_gif.clicked.connect(guarded(self, self.save_gif, "Saving the GIF"))
         row3d.addWidget(self.btn_gif)
         row3d.addStretch()
         self.layout_main.insertLayout(3, row3d)
@@ -1043,11 +1138,20 @@ class ModesDialog(PlotDialog):
 
         self.arrow_names = []
         self.timer = QTimer(self)
-        self.timer.timeout.connect(self._frame)
+        self.timer.timeout.connect(
+            guarded(
+                self,
+                self._frame,
+                "Animating the mode",
+                on_error=lambda: self.btn_play.setChecked(False),
+            )
+        )
         self.phase = 0
         self._fitted = False
         self.ax = self.figure.add_subplot(111)
-        self.canvas.mpl_connect("button_press_event", self.on_plot_click)
+        self.canvas.mpl_connect(
+            "button_press_event", guarded(self, self.on_plot_click, "Picking a mode")
+        )
         start = 0
         if self.kind == "modes":
             # The first q away from Gamma: its acoustic modes are not all zero.
@@ -1132,7 +1236,8 @@ class ModesDialog(PlotDialog):
         headers, columns = ["Path length (2pi/alat)"], [xs]
         for b in range(n_branch):
             ys = [block["modes"][b]["cm1"] for block in self.qpoints]
-            ax.plot(xs, ys, color="#1f4e9c", linewidth=1.0)
+            for piece_x, piece_y in split_at_jumps(xs, ys, self.dispersion_jumps):
+                ax.plot(piece_x, piece_y, color="#1f4e9c", linewidth=1.0)
             headers.append(f"Mode {b + 1} (cm-1)")
             columns.append(ys)
         n = self.combo_q.currentData() or 0
@@ -1141,7 +1246,11 @@ class ModesDialog(PlotDialog):
         if mode is not None:
             ax.plot([xs[n]], [mode["cm1"]], "o", color="#d62728", markersize=8)
         ticks = path_ticks(
-            [b["q"] for b in self.qpoints], xs, "names", self.freq_labels
+            [b["q"] for b in self.qpoints],
+            xs,
+            "names",
+            self.freq_labels,
+            jumps=self.dispersion_jumps,
         )
         draw_ticks(ax, ticks)
         ax.axhline(0, color="#444444", linewidth=0.8)
@@ -1315,6 +1424,10 @@ class ModesDialog(PlotDialog):
                     logging.debug("Removing mode arrow %s failed: %s", name, e)
         self.arrow_names = []
 
+    def _redraw_3d(self, *_args):
+        """show_static for a signal of the 3D controls."""
+        guarded(self, self.show_static, "Redrawing the 3D view")()
+
     def show_static(self, *_args):
         """The structure at rest, with the arrows when they are on."""
         if self.timer.isActive() or not self.can_3d:
@@ -1405,10 +1518,16 @@ class ModesDialog(PlotDialog):
                 notify(self.hub, f"GIF saved to: {os.path.basename(path)}", 5000)
         # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
         except Exception as e:  # pylint: disable=broad-exception-caught
+            logging.exception("Post-processing: saving the GIF %s failed", path)
             QMessageBox.critical(self, "Error", f"Failed to save GIF:\n{e}")
         finally:
             self.setCursor(Qt.CursorShape.ArrowCursor)
             self.show_static()
+
+    def reject(self):
+        """Route Esc through close() so closeEvent cleanup always runs."""
+        # Esc must run closeEvent cleanup (QDialog.reject only hides)
+        self.close()
 
     def closeEvent(self, event):  # pylint: disable=invalid-name
         self.timer.stop()
@@ -1471,6 +1590,10 @@ class EpsilonDialog(PlotDialog):
             comps = entry["components"]
             if not headers:
                 headers.append("Energy (eV)")
+                columns.append(xs)
+            elif xs != columns[0]:
+                # Files of different lengths: each keeps its own energies in the CSV.
+                headers.append(f"Energy for {title} (eV)")
                 columns.append(xs)
             if comp == "avg":
                 series = {"": [sum(v) / len(v) for v in zip(*comps.values())]}
@@ -1535,7 +1658,8 @@ def open_postproc_file(hub, path):
         return False
     try:
         dialog = WINDOWS[kind](hub, path)
-    except (OSError, ValueError, KeyError, IndexError) as e:
+    # Called from slots; a reader or the first drawing can raise any error.
+    except Exception as e:  # pylint: disable=broad-exception-caught
         logging.error("Opening %s failed: %s", path, e, exc_info=True)
         QMessageBox.warning(
             hub, "Post-processing", f"Could not read {os.path.basename(path)}:\n{e}"

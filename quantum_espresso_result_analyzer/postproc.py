@@ -21,6 +21,7 @@ Every function is pure: no Qt, no plotting, no numpy.
 """
 
 import glob
+import logging
 import math
 import os
 import re
@@ -209,11 +210,32 @@ def find_files(directory):
 # Columns
 
 
+def _row_floats(text):
+    """The numbers of a table row; a field Fortran filled with ``*`` (overflow) is NaN."""
+    values = _floats(text)
+    if values is not None:
+        return values
+    out = []
+    for token in text.split():
+        if token.strip("*"):
+            values = _floats(token)
+            if values is None:
+                return None
+            out += values
+        else:
+            out.append(math.nan)
+    return out
+
+
 def read_columns(path):
-    """(header line, [row of floats]) of a whitespace table with '#' comments."""
+    """(header line, [row of floats]) of a whitespace table with '#' comments.
+
+    An overflowed field reads as NaN, so every row keeps its place and the
+    columns of sibling files stay aligned.
+    """
     header = ""
     rows = []
-    for line in _read(path).splitlines():
+    for number, line in enumerate(_read(path).splitlines(), start=1):
         text = line.strip()
         if not text:
             continue
@@ -221,9 +243,15 @@ def read_columns(path):
             if not header:
                 header = text
             continue
-        values = _floats(text)
+        values = _row_floats(text)
         if values:
             rows.append(values)
+        else:
+            logging.warning(
+                "Post-processing: line %d of %s is not a row of numbers; left out",
+                number,
+                path,
+            )
     return header, rows
 
 
@@ -265,8 +293,10 @@ def read_pdos(path):
 
     Returns {"energies", "spin": bool, "total": {channel: [..]},
     "sum": {channel: [..]}, "projections": [{atom, element, wfc, l, j,
-    channel: [..]}]} with channels "none" or "up"/"down". "total" is the DOS,
-    "sum" the sum of the projections (it misses the spilling).
+    channel: [..]}], "skipped": [file names]} with channels "none" or
+    "up"/"down". "total" is the DOS, "sum" the sum of the projections (it
+    misses the spilling); "skipped" lists projection files whose energies do
+    not match the total's.
     """
     prefix = pdos_prefix(path)
     if prefix is None:
@@ -285,7 +315,7 @@ def read_pdos(path):
             "Run projwfc.x without kresolveddos for the projected DOS."
         )
     spin = _is_spin_header(tokens)
-    out = {"energies": _column(rows, 0), "spin": spin, "projections": []}
+    out = {"energies": _column(rows, 0), "spin": spin, "projections": [], "skipped": []}
     if spin:
         out["total"] = {"up": _column(rows, 1), "down": _column(rows, 2)}
         out["sum"] = {"up": _column(rows, 3), "down": _column(rows, 4)}
@@ -304,6 +334,14 @@ def read_pdos(path):
         atom, element, wfc, l_name, j = match.groups()
         ahdr, arows = read_columns(atm)
         if len(arows) != len(rows):
+            logging.warning(
+                "Projected DOS: %s has %d energies, %s has %d; projection left out",
+                atm,
+                len(arows),
+                tot,
+                len(rows),
+            )
+            out["skipped"].append(os.path.basename(atm))
             continue
         entry = {
             "atom": int(atom),
@@ -641,15 +679,18 @@ def fat_weights(proj, by):
             "element_l": f"{element} {l_name}",
             "atom_l": f"{element}{atom} {l_name}",
         }[by]
-    out = {}
-    for label in dict.fromkeys(labels.values()):
-        out[label] = [
-            [
-                sum(w for s, w in band.items() if labels.get(s) == label)
-                for band in per_k
-            ]
-            for per_k in proj["weights"]
-        ]
+    out = {
+        label: [[0.0] * len(per_k) for per_k in proj["weights"]]
+        for label in dict.fromkeys(labels.values())
+    }
+    # One pass over the weights: rescanning every state per label made
+    # "Atom + orbital" grow with the square of the number of atoms.
+    for k, per_k in enumerate(proj["weights"]):
+        for b, band in enumerate(per_k):
+            for state, w in band.items():
+                label = labels.get(state)
+                if label is not None:
+                    out[label][k][b] += w
     return out
 
 
@@ -750,21 +791,34 @@ def _namelist_end(lines):
     return None
 
 
-def _qpath_labels(text, n_qpoints):
-    """{q index: label} from the q list after a matdyn namelist (``q_in_band_form``)."""
+def _qpath(text, n_qpoints):
+    """{"labels", "jumps"} of the q list after a matdyn namelist (``q_in_band_form``), or None."""
     if not text or not re.search(r"q_in_band_form\s*=\s*\.t", text, re.IGNORECASE):
-        return {}
+        return None
     lines = text.splitlines()
     end = _namelist_end(lines)
     if end is None:
-        return {}
-    return klabels._labels_from_block(lines[end + 1 :], n_qpoints)  # pylint: disable=protected-access
+        return None
+    return klabels._path_from_block(lines[end + 1 :], n_qpoints)  # pylint: disable=protected-access
+
+
+def _qpath_labels(text, n_qpoints):
+    """{q index: label} from the q list after a matdyn namelist (``q_in_band_form``)."""
+    path = _qpath(text, n_qpoints)
+    return path["labels"] if path else {}
 
 
 def matdyn_labels(freq_path, n_qpoints):
     """{q index: label} from the comments of matdyn's q path (``q_in_band_form``)."""
     _path, text = matdyn_input_for(freq_path)
     return _qpath_labels(text, n_qpoints)
+
+
+def matdyn_jumps(freq_path, n_qpoints):
+    """{q index before a jump} of matdyn's q path, or None without its input."""
+    _path, text = matdyn_input_for(freq_path)
+    path = _qpath(text, n_qpoints)
+    return path["jumps"] if path else None
 
 
 def _matdyn_writer(modes_path):
@@ -785,6 +839,13 @@ def modes_labels(modes_path, n_qpoints):
     """{q index: label} from the q path of the matdyn input that wrote *modes_path*."""
     text, _key = _matdyn_writer(modes_path)
     return _qpath_labels(text, n_qpoints) if text else {}
+
+
+def modes_jumps(modes_path, n_qpoints):
+    """{q index before a jump} of the matdyn q path that wrote *modes_path*, or None."""
+    text, _key = _matdyn_writer(modes_path)
+    path = _qpath(text, n_qpoints) if text else None
+    return path["jumps"] if path else None
 
 
 def read_fc_header(path):

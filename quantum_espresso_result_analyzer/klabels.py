@@ -180,6 +180,18 @@ def long_jumps(kpoints, candidates, factor=4.0):
     return {i for i in candidates if _is_long_step(kpoints, i, typical, factor)}
 
 
+def path_jumps(kpoints, input_jumps=None, precision=LISTING_PRECISION):
+    """{i: the path jumps from point i to i + 1} of a band (or phonon) path.
+
+    *input_jumps* are the rows of weight 1 of the input's path, or None when
+    no input matched the path; then two adjacent corners with a long step
+    between them are taken for a jump.
+    """
+    if input_jumps is None:
+        return detect_jumps(kpoints, path_vertices(kpoints, precision=precision))
+    return long_jumps(kpoints, input_jumps) if input_jumps else set()
+
+
 def bravais_index(data):
     """pw.x's ibrav from the run settings, or None."""
     for row in data.get("run_settings") or data.get("settings") or []:
