@@ -3,7 +3,8 @@ tests/test_real_outputs_issue16.py
 
 The fixes of issue #16 checked against real Quantum ESPRESSO 7.4.1 output.
 test_parser_issue16.py and test_postproc_issue16.py edit other samples into
-the shape the QE source prints; the runs here print that shape themselves.
+the shape the QE source prints; the runs here print that shape themselves
+(pw.x and its post-processing programs, ph.x, dynmat.x and matdyn.x).
 
 Still covered only by edited samples: a pre-6.2 banner (P7), an energy of a
 million rydberg (P9) and 10000 or more atoms (P5).
@@ -15,12 +16,14 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
-from _parser_loader import load_standalone_parser
 import test_postproc_issue16 as _pp
+from _parser_loader import load_standalone_parser
 
 QE = load_standalone_parser("qe_issue16_real_parser")
 BANDGAP = importlib.import_module(QE.__name__.rsplit(".", 1)[0] + ".bandgap")
 P, K = _pp.P, _pp.K
+
+PATH_LABELS = {0: "Γ", 10: "X", 15: "W", 20: "K", 21: "U", 31: "L", 41: "Γ"}
 
 SAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sample_outputs")
 
@@ -86,9 +89,12 @@ class TestRestartedMd(unittest.TestCase):
         # Each run's times are one step apart, and the restart starts one
         # step after the stopped run, within the F8.4 rounding of the printed
         # times the restart has to work from.
-        self.assertAlmostEqual(second[0]["time_ps"], first[-1]["time_ps"] + dt, delta=1e-4)
-        for a, b in zip(second, second[1:]):
-            self.assertAlmostEqual(b["time_ps"] - a["time_ps"], dt, delta=1e-4)
+        self.assertAlmostEqual(
+            second[0]["time_ps"], first[-1]["time_ps"] + dt, delta=1e-4
+        )
+        for i in range(1, len(second)):
+            step = second[i]["time_ps"] - second[i - 1]["time_ps"]
+            self.assertAlmostEqual(step, dt, delta=1e-4)
 
 
 class TestSecondFinalBlock(unittest.TestCase):
@@ -205,7 +211,8 @@ class TestPathJumpOfWeightZero(unittest.TestCase):
         self.assertEqual(len(kpoints), 42)
         path = K.read_input_path(os.path.join(self.D, "si_w0_bands.in"), len(kpoints))
         self.assertEqual(
-            path["labels"], {0: "Γ", 10: "X", 15: "W", 20: "K", 21: "U", 31: "L", 41: "Γ"}
+            path["labels"],
+            {0: "Γ", 10: "X", 15: "W", 20: "K", 21: "U", 31: "L", 41: "Γ"},
         )
         self.assertEqual(K.path_jumps(kpoints, path["jumps"]), {20})
 
@@ -231,6 +238,85 @@ class TestSigmaAndRepeatedRepresentation(unittest.TestCase):
         self.assertEqual(levels[0][3], ["G_2+"])
         self.assertEqual(levels[2], (3, 5, 11.51252, ["3×G_2+"]))
         self.assertEqual(levels[3][3], ["2×G_2+"])
+
+
+class TestDynmatDisplacements(unittest.TestCase):
+    """D3, D4, D8: dynmat.x's own modes, after the acoustic sum rule and LO-TO."""
+
+    def rows_and_modes(self, folder, out):
+        path = sample(folder, out)
+        rows = P.read_dynmat_out(path)["modes"]
+        block, source = P.dynmat_modes(path, rows)
+        return rows, block, source
+
+    def check_lo(self, rows, block):
+        self.assertEqual([round(r["cm1"], 1) for r in rows][3:], [777.7, 777.7, 953.3])
+        lo = block["modes"][5]
+        self.assertAlmostEqual(lo["cm1"], rows[5]["cm1"], places=1)
+        # q along x: the LO displacements are along x only.
+        for atom in lo["vector"]:
+            self.assertAlmostEqual(abs(atom[1]), 0.0, places=6)
+            self.assertAlmostEqual(abs(atom[2]), 0.0, places=6)
+        self.assertGreater(abs(lo["vector"][1][0]), 0.9)
+
+    def test_lo_from_the_default_filout(self):
+        rows, block, source = self.rows_and_modes(
+            "postproc_dynmat", "sic_dynmat_lo.out"
+        )
+        self.assertEqual(os.path.basename(source), "dynmat.out")
+        self.check_lo(rows, block)
+
+    def test_default_filout_opened_with_its_run(self):
+        path = sample("postproc_dynmat", "dynmat.out")
+        self.assertEqual(P.detect_kind(path), "dyn")
+        dyn, dynmat = P.dyn_companion(path)
+        self.assertEqual(os.path.basename(dyn), "sic.dynG")
+        self.assertEqual(os.path.basename(dynmat), "sic_dynmat_lo.out")
+
+    def test_filout_named_in_the_input(self):
+        rows, block, source = self.rows_and_modes(
+            "postproc_dynmat_named", "sic_dynmat_named.out"
+        )
+        self.assertEqual(os.path.basename(source), "sic_lo.modes")
+        self.check_lo(rows, block)
+
+    def test_blank_filout_read_from_the_output(self):
+        _rows, block, source = self.rows_and_modes(
+            "postproc_dynmat_blank", "sic_dynmat_blank.out"
+        )
+        self.assertEqual(os.path.basename(source), "sic_dynmat_blank.out")
+        # No q direction: no LO-TO splitting.
+        self.assertEqual([round(m["cm1"], 1) for m in block["modes"]][3:], [777.7] * 3)
+
+    def test_xml_dyn_file_keeps_the_table(self):
+        folder = "postproc_dynmat_xml"
+        with self.assertRaises(ValueError):
+            P.read_dyn(sample(folder, "sic.dynG.xml"))
+        dyn, _dynmat = P.dyn_companion(sample(folder, "sic_xml.modes"))
+        self.assertEqual(os.path.basename(dyn), "sic.dynG.xml")
+        rows, block, source = self.rows_and_modes(folder, "sic_dynmat_xml.out")
+        self.assertEqual(os.path.basename(source), "sic_xml.modes")
+        self.check_lo(rows, block)
+
+
+class TestMatdynPath(unittest.TestCase):
+    """D5, D10: matdyn q paths with a weight-0 jump, in letters and in numbers."""
+
+    def check(self, freq, modes):
+        freq_path = sample("postproc_matdyn_path", freq)
+        kpoints = P.read_plot_file(freq_path)["kpoints"]
+        self.assertEqual(len(kpoints), 42)
+        self.assertEqual(P.matdyn_labels(freq_path, 42), PATH_LABELS)
+        self.assertEqual(K.path_jumps(kpoints, P.matdyn_jumps(freq_path, 42)), {20})
+        modes_path = sample("postproc_matdyn_path", modes)
+        self.assertEqual(P.modes_labels(modes_path, 42), PATH_LABELS)
+        self.assertEqual(set(P.modes_jumps(modes_path, 42)), {20})
+
+    def test_letter_labels(self):
+        self.check("si_letters.freq", "si_letters.modes")
+
+    def test_numbers_with_a_weight_0_point(self):
+        self.check("si_w0.freq", "si_w0.modes")
 
 
 if __name__ == "__main__":

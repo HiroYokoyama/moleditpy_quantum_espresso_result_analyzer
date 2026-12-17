@@ -1,0 +1,16 @@
+&input
+  asr = 'crystal'
+  flfrc = 'si444.fc'
+  flfrq = 'si_letters.freq'
+  flvec = 'si_letters.modes'
+  q_in_band_form = .true.
+  q_in_cryst_coord = .true.
+/
+ 7
+ gG 10
+ X 5
+ W 5
+ K 0
+ U 10
+ L 10
+ gG 1

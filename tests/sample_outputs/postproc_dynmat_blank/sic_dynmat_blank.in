@@ -1,0 +1,5 @@
+&input
+  fildyn = 'sic.dynG'
+  asr = 'crystal'
+  filout = ' '
+/
