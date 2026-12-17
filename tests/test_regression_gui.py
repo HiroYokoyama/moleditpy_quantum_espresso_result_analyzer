@@ -304,6 +304,8 @@ class TestTrajectoryCloseRestoresFinal(unittest.TestCase):
         self.assertEqual(
             fake.call_args.kwargs["restore_structure"], hub.redraw_structure
         )
+        # Issue #16 (G5): parented to the hub, which carries the light theme.
+        self.assertIs(fake.call_args.kwargs["parent"], hub)
 
 
 class TestTrajectoryStepsFromOne(unittest.TestCase):

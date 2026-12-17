@@ -95,8 +95,9 @@ class TrajectoryResultDialog(QDialog):
         attach_cell=True,
         restore_structure=None,
         free_axes=None,
+        parent=None,
     ):
-        super().__init__()
+        super().__init__(parent)
         self.setWindowTitle(title)
         self.resize(800, 600)
         self.base_dir = base_dir
