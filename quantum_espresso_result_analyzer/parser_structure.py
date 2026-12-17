@@ -283,7 +283,8 @@ class _StructureParsingMixin:
             scale = 1.0
         vectors = []
         for row in rows:
-            parts = row.split()
+            # 3F14.9: a value of -100 or less touches the one before it.
+            parts = re.findall(_NUMBER, row)
             if len(parts) < 3:
                 return None
             try:

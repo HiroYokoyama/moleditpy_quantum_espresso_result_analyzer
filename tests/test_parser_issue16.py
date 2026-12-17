@@ -93,3 +93,20 @@ class TestTenThousandAtoms(unittest.TestCase):
             )
         lines += ["", "     number of k points=     1", ""]
         self.assertEqual(len(parse("\n".join(lines))["atoms"]), 10001)
+
+
+class TestGluedCellRow(unittest.TestCase):
+    """output_tau.f90 prints CELL_PARAMETERS rows as 3F14.9."""
+
+    def test_value_below_minus_100_read(self):
+        text = read("si_vcrelax.out")
+        first = text.index("CELL_PARAMETERS (angstrom)")
+        row = "   2.749208214  -0.002251267   2.749071379"
+        self.assertGreater(text.index(row, first), 0)
+        glued = text[:first] + text[first:].replace(
+            row, "   2.749208214-100.002251267   2.749071379", 1
+        )
+        lattice = parse(glued)["structures"][1]["lattice"]
+        self.assertEqual(
+            [round(v, 6) for v in lattice[1]], [2.749208, -100.002251, 2.749071]
+        )
