@@ -1,0 +1,15 @@
+&input
+  asr = 'crystal'
+  flfrc = 'si444.fc'
+  flfrq = 'si_w0.freq'
+  flvec = 'si_w0.modes'
+  q_in_band_form = .true.
+/
+ 7
+ 0.0 0.0 0.0 10 ! G
+ 1.0 0.0 0.0 5 ! X
+ 1.0 0.5 0.0 5 ! W
+ 0.75 0.75 0.0 0 ! K
+ 1.0 0.25 0.25 10 ! U
+ 0.5 0.5 0.5 10 ! L
+ 0.0 0.0 0.0 1 ! G

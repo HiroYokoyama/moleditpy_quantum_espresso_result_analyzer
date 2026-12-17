@@ -1,0 +1,5 @@
+&projwfc
+  outdir = './out_b'
+  filpdos = 'sib'
+  DeltaE = 0.02
+/

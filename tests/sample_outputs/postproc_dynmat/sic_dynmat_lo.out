@@ -1,0 +1,49 @@
+
+
+     Program DYNMAT v.7.4.1 starts on 18Dec2026 at  7:30:52 
+
+     This program is part of the open-source Quantum ESPRESSO suite
+     for quantum simulation of materials; please cite
+         "P. Giannozzi et al., J. Phys.:Condens. Matter 21 395502 (2009);
+         "P. Giannozzi et al., J. Phys.:Condens. Matter 29 465901 (2017);
+         "P. Giannozzi et al., J. Chem. Phys. 152 154105 (2020);
+          URL http://www.quantum-espresso.org", 
+     in publications or presentations arising from this work. More details at
+     http://www.quantum-espresso.org/quote
+
+     Parallel version (MPI), running on     1 processors
+
+     MPI processes distributed on     1 nodes
+     54397 MiB available memory on the printing compute node when the environment starts
+
+
+     Reading Dynamical Matrix from file sic.dynG
+     ...Force constants read
+     ...epsilon and Z* read
+     Acoustic Sum Rule: || Z*(ASR) - Z*(orig)|| =    3.502694E-02
+     Acoustic Sum Rule: ||dyn(ASR) - dyn(orig)||=    5.049409E-04
+
+     Polarizability (A^3 units)
+     multiply by 0.330740 for Clausius-Mossotti correction
+         9.867438   -0.000000    0.000000
+        -0.000000    9.867438    0.000000
+        -0.000000    0.000000    9.867438
+
+     IR activities are in (D/A)^2/amu units
+
+# mode   [cm-1]    [THz]      IR
+    1     -0.00   -0.0000    0.0000
+    2     -0.00   -0.0000    0.0000
+    3     -0.00   -0.0000    0.0000
+    4    777.71   23.3152   20.5825
+    5    777.71   23.3152   20.5825
+    6    953.31   28.5794   20.5825
+
+     DYNMAT       :      0.00s CPU      0.00s WALL
+
+
+   This run was terminated on:   7:30:52  18Dec2026            
+
+=------------------------------------------------------------------------------=
+   JOB DONE.
+=------------------------------------------------------------------------------=

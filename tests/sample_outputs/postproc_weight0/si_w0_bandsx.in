@@ -1,0 +1,5 @@
+&bands
+  prefix = 'si_w0'
+  outdir = './tmp_w0'
+  filband = 'si_w0.bands'
+/

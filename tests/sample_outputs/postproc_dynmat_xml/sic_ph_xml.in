@@ -1,0 +1,9 @@
+phonons of 3C-SiC at Gamma, XML
+&inputph
+  prefix = 'sic'
+  outdir = './tmp_sic'
+  tr2_ph = 1.0d-16
+  epsil = .true.
+  fildyn = 'sic.dynG.xml'
+/
+0.0 0.0 0.0

@@ -1,0 +1,8 @@
+&bands
+  prefix = 'fe_nc'
+  outdir = './tmp_fe_nc'
+  filband = 'fe_nc.bands'
+  lsigma(1) = .true.
+  lsigma(2) = .true.
+  lsigma(3) = .true.
+/
