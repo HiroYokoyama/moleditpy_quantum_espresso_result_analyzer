@@ -6,6 +6,7 @@ as a copy of this one: the Optimization / MD window, the hub, the plugin's
 openers and the Forces window.
 """
 
+import json
 import os
 import sys
 import tempfile
@@ -166,6 +167,64 @@ class TestStructureSettingsKeepBoth(_HubCase):
         again = self.hub()
         self.assertFalse(again.attach_cell)
         self.assertTrue(again.supercell_box)
+
+
+class _Mol:
+    """Records the atoms and properties build_molecule gives it."""
+
+    def __init__(self):
+        self.atoms, self.props = [], {}
+
+    def AddAtom(self, atom):
+        self.atoms.append(atom)
+        return len(self.atoms) - 1
+
+    def AddConformer(self, conf):
+        pass
+
+    def GetMol(self):
+        return self
+
+    def SetProp(self, key, value):
+        self.props[key] = value
+
+
+class _Conformer:
+    def __init__(self, n=0):
+        pass
+
+    def SetAtomPosition(self, i, p):
+        pass
+
+
+class _Chem:
+    RWMol = _Mol
+    Conformer = _Conformer
+    Atom = staticmethod(lambda symbol: symbol)
+
+
+class TestSupercellRecord(_HubCase):
+    """A supercell is handed to MoleditPy with the repeated cell, whatever box is drawn."""
+
+    def test_record_is_the_repeated_cell(self):
+        hub = self.hub(parsed("si_scf.out"), os.path.join(SAMPLES, "si_scf.out"))
+        try:
+            structure = hub._supercell_structure((2, 2, 2))
+        except ImportError as e:  # numpy missing
+            self.skipTest(str(e))
+        self.assertFalse(hub.supercell_box)
+        with patch.object(G, "Chem", _Chem), patch.object(
+            G, "Point3D", lambda x, y, z: (x, y, z)
+        ), patch.object(G, "determine_bonds_without_dummies", lambda *a, **k: None):
+            mol = hub.build_molecule(structure)
+        original = hub.parser.data["lattice"]
+        record = json.loads(mol.props["moleditpy_cell"])["lattice"]
+        self.assertEqual(len(mol.atoms), 8 * len(hub.parser.data["atoms"]))
+        for row, base in zip(record, original):
+            for value, one in zip(row, base):
+                self.assertAlmostEqual(value, 2 * one, places=6)
+        # The drawn box stays the original cell.
+        self.assertEqual(structure[2], original)
 
 
 if __name__ == "__main__":

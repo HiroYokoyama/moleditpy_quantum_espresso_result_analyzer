@@ -835,7 +835,11 @@ class QEResultAnalyzerDialog(QDialog):
         return tuple(spin.value() for spin in getattr(self, "supercell_spins", []))
 
     def _supercell_structure(self, repeats):
-        """(atoms, coords, lattice) of the final structure repeated *repeats* times."""
+        """(atoms, coords, box lattice, cell lattice) of the final structure repeated *repeats* times.
+
+        The box is what the 3D view draws; the cell, the repeated lattice, is
+        what the molecule carries as its moleditpy_cell record.
+        """
         data = self.parser.data
         cell = supercell(
             data.get("atoms") or [],
@@ -854,6 +858,7 @@ class QEResultAnalyzerDialog(QDialog):
                     cell.lattice if self.supercell_box else data.get("lattice") or []
                 )
             ],
+            [[float(v) for v in row] for row in cell.lattice],
         )
 
     def show_supercell(self):
@@ -915,12 +920,17 @@ class QEResultAnalyzerDialog(QDialog):
     def build_molecule(self, structure=None):
         """The final structure as an RDKit molecule, with its cell attached, or None.
 
-        *structure* is (atoms, coords, lattice) to draw instead, e.g. a supercell.
+        *structure* is (atoms, coords, box lattice[, cell lattice]) to draw
+        instead, e.g. a supercell; the cell lattice, when given, is the record.
         """
         data = self.parser.data
         if structure is None:
             structure = (data.get("atoms"), data.get("coords"), data.get("lattice"))
-        atoms, coords, lattice = (part if part is not None else [] for part in structure)
+        atoms, coords, lattice = (
+            part if part is not None else [] for part in structure[:3]
+        )
+        if len(structure) > 3 and structure[3] is not None:
+            lattice = structure[3]
         if not atoms or len(atoms) != len(coords) or Chem is None:
             return None
         mol = Chem.RWMol()  # pylint: disable=no-member
