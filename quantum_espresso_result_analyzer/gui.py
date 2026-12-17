@@ -229,6 +229,9 @@ class QEResultAnalyzerDialog(QDialog):
         # False: a supercell is drawn inside the original cell's box.
         self.supercell_box = bool(structure_settings.get("supercell_box", False))
 
+        # Freed once closed: Qt would otherwise keep it, and its parser, as a
+        # child of the main window until MoleditPy exits.
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setWindowTitle(f"Quantum ESPRESSO Result Analyzer (v{PLUGIN_VERSION})")
         self.resize(450, 615)
         self.setAcceptDrops(True)
@@ -1029,11 +1032,22 @@ class QEResultAnalyzerDialog(QDialog):
             if self.scf_dlg is not None:
                 self.scf_dlg.close()
             self.scf_dlg = SCFTraceDialog(self, traces)
+            self._free_on_close("scf_dlg", self.scf_dlg)
             self.scf_dlg.show()
         # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
         except Exception as e:  # pylint: disable=broad-exception-caught
             logging.error("Opening the SCF Trace window failed: %s", e, exc_info=True)
             QMessageBox.critical(self, "Error", f"Could not open SCF Trace:\n{e}")
+
+    def _free_on_close(self, attr, dlg):
+        """Have Qt delete *dlg* once closed, and forget it in *attr* when it is gone."""
+        dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dlg.destroyed.connect(lambda *_a, d=dlg: self._forget(attr, d))
+
+    def _forget(self, attr, dlg):
+        """Drop *attr* if it still holds *dlg*, a window Qt has deleted."""
+        if getattr(self, attr, None) is dlg:
+            setattr(self, attr, None)
 
     def _show(self, attr, factory, title):
         """Close the window stored in *attr*, open a new one from *factory*."""
@@ -1043,6 +1057,7 @@ class QEResultAnalyzerDialog(QDialog):
                 old.close()
             dlg = factory()
             setattr(self, attr, dlg)
+            self._free_on_close(attr, dlg)
             dlg.show()
         # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
         except Exception as e:  # pylint: disable=broad-exception-caught
