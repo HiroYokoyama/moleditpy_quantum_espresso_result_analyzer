@@ -641,15 +641,18 @@ def fat_weights(proj, by):
             "element_l": f"{element} {l_name}",
             "atom_l": f"{element}{atom} {l_name}",
         }[by]
-    out = {}
-    for label in dict.fromkeys(labels.values()):
-        out[label] = [
-            [
-                sum(w for s, w in band.items() if labels.get(s) == label)
-                for band in per_k
-            ]
-            for per_k in proj["weights"]
-        ]
+    out = {
+        label: [[0.0] * len(per_k) for per_k in proj["weights"]]
+        for label in dict.fromkeys(labels.values())
+    }
+    # One pass over the weights: rescanning every state per label made
+    # "Atom + orbital" grow with the square of the number of atoms.
+    for k, per_k in enumerate(proj["weights"]):
+        for b, band in enumerate(per_k):
+            for state, w in band.items():
+                label = labels.get(state)
+                if label is not None:
+                    out[label][k][b] += w
     return out
 
 
