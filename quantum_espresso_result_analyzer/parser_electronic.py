@@ -9,8 +9,9 @@ from .klabels import input_candidates
 
 _NUM = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
 _ITERATION = re.compile(r"^\s*iteration #\s*(\d+)")
-_TOTAL = re.compile(rf"^\s*total energy\s+=\s+({_NUM})\s+Ry")
-_FINAL = re.compile(rf"^!+\s+total energy\s+=\s+({_NUM})\s+Ry")
+#: The energies are F17.8: from 1e6 Ry on, they touch the "=".
+_TOTAL = re.compile(rf"^\s*total energy\s+=\s*({_NUM})\s+Ry")
+_FINAL = re.compile(rf"^!+\s+total energy\s+=\s*({_NUM})\s+Ry")
 _ACCURACY = re.compile(rf"^\s*estimated scf accuracy\s+<\s+({_NUM})\s+Ry")
 _MAGNET = re.compile(
     rf"^\s*(total|absolute) magnetization\s+=\s+({_NUM})\s+Bohr mag/cell"

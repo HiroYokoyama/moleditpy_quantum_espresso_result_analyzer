@@ -44,3 +44,21 @@ class TestOldBanner(unittest.TestCase):
 
     def test_current_banner_unchanged(self):
         self.assertEqual(parse(read("si_scf.out"))["version"], "7.4.1")
+
+
+class TestEnergyTouchingEquals(unittest.TestCase):
+    """electrons.f90 prints the total energy as F17.8 (FORMAT 9081)."""
+
+    def test_energy_of_a_million_rydberg_read(self):
+        text = re.sub(
+            r"^(!?\s+total energy\s+)=\s+-?\d+\.\d+ Ry",
+            r"\1=-1234567.12345678 Ry",
+            read("h2o_relax.out"),
+            flags=re.M,
+        )
+        self.assertIn("=-1234567.12345678 Ry", text)
+        data = parse(text)
+        self.assertEqual(data["final_energy_ry"], -1234567.12345678)
+        energies = [s.get("energy_ry") for s in data["scan_steps"]]
+        self.assertTrue(energies)
+        self.assertTrue(all(e == -1234567.12345678 for e in energies), energies)

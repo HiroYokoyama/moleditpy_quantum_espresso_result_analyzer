@@ -22,7 +22,8 @@ from .parser_structure import is_isolated
 RY_TO_HARTREE = 0.5
 _NUM = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
 
-_BANG = re.compile(rf"^!+\s+total energy\s+=\s+({_NUM})\s+Ry")
+#: The energy is F17.8: from 1e6 Ry on, it touches the "=".
+_BANG = re.compile(rf"^!+\s+total energy\s+=\s*({_NUM})\s+Ry")
 #: pw.x writes the atom as I4 and the type as I2: past 9999 atoms (or 99
 #: types) the field is asterisks, and the row still holds a force.
 _FORCE = re.compile(
