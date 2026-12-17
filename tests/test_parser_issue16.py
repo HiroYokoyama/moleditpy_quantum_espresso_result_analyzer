@@ -185,3 +185,24 @@ class TestRestartedRelax(unittest.TestCase):
         self.assertEqual(
             data["termination_status"], "Terminated (stopped at max_seconds)"
         )
+
+
+class TestRestartedMd(unittest.TestCase):
+    """dynamics_module.f90 verlet skips md_init when its restart file exists."""
+
+    MD_HEADER = (
+        "     Molecular Dynamics Calculation\n"
+        "     mass Si               =    28.09\n"
+        "     Time step             =    20.00 a.u.,  0.9676 femto-seconds\n"
+    )
+
+    def test_restarted_md_is_md(self):
+        text = read("si_md.out")
+        self.assertIn(self.MD_HEADER, text)
+        reference = parse(text)
+        data = parse(text.replace(self.MD_HEADER, ""))
+        self.assertEqual(data["calculation"], "md")
+        self.assertEqual({s["type"] for s in data["scan_steps"]}, {"md_step"})
+        self.assertEqual(data["coords"], reference["coords"])
+        for step, ref in zip(data["scan_steps"], reference["scan_steps"]):
+            self.assertAlmostEqual(step["time_ps"], ref["time_ps"], delta=1e-4)

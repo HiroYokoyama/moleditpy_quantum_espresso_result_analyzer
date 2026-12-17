@@ -45,6 +45,11 @@ _RELAX_SECTIONS = (
     "Minimization using the FIRE algorithm",
     "Begin final coordinates",
 )
+#: Verlet's step line, which a restarted MD prints without the section above
+#: (verlet skips md_init when the md restart file exists).
+_VERLET_STEP = re.compile(
+    r"Entering Dynamics:\s+iteration\s*=\s*\d+\s*\n\s*time\s*=\s*\S+\s+pico-seconds"
+)
 #: Step lines of FIRE and BFGS, which a restarted relax prints without its section.
 _RELAX_STEPS = ("Entering FIRE :", "number of bfgs steps")
 #: The step line of vcsmd (variable-cell MD and damped cell dynamics):
@@ -232,14 +237,14 @@ class _ElectronicParsingMixin:
 
         Verlet, thermostat and Langevin MD print their own section; BFGS,
         damped dynamics and FIRE print theirs and end with "Begin final
-        coordinates" once converged. A restarted relax skips its section,
-        so the step lines of FIRE and BFGS count too.
+        coordinates" once converged. A restarted run skips its section, so
+        the step lines of Verlet, FIRE and BFGS count too.
         Variable-cell MD and damped cell dynamics (vcsmd) print only
         "Entering Dynamics;", and the thresholds say which it is: MD zeroes
         them. None for a run that is not ionic.
         """
         text = self.raw_content
-        if any(section in text for section in _MD_SECTIONS):
+        if any(section in text for section in _MD_SECTIONS) or _VERLET_STEP.search(text):
             kind = "md"
         elif any(marker in text for marker in _RELAX_SECTIONS + _RELAX_STEPS):
             kind = "relax"
