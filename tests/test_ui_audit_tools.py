@@ -108,6 +108,43 @@ class TestRunTestsKeepsToTests(unittest.TestCase):
                 self.assertEqual(self.args(argv), argv)
 
 
+def _run_blocks(path):
+    """The text of every ``run:`` script of a workflow file, by its indentation."""
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    blocks, current, indent = [], None, 0
+    for line in lines:
+        stripped = line.lstrip()
+        depth = len(line) - len(stripped)
+        if current is not None and stripped and depth <= indent:
+            blocks.append("\n".join(current))
+            current = None
+        if current is not None:
+            current.append(line)
+        elif stripped.startswith(("run:", "- run:")):
+            indent = depth
+            current = [stripped.split("run:", 1)[1]]
+    if current is not None:
+        blocks.append("\n".join(current))
+    return blocks
+
+
+class TestWorkflowScriptsTakeNoInputs(unittest.TestCase):
+    """A dispatch input expanded with ${{ }} inside a script runs as shell code."""
+
+    def test_no_inputs_in_run_scripts(self):
+        folder = os.path.join(_ROOT, ".github", "workflows")
+        for name in sorted(os.listdir(folder)):
+            for block in _run_blocks(os.path.join(folder, name)):
+                with self.subTest(workflow=name):
+                    self.assertNotRegex(block, r"\$\{\{\s*(github\.event\.)?inputs\.")
+                    self.assertNotRegex(block, r"\$\{\{\s*github\.event\.")
+
+    def test_the_parser_sees_the_release_script(self):
+        path = os.path.join(_ROOT, ".github", "workflows", "release.yml")
+        self.assertTrue(any("INPUT_VERSION" in b for b in _run_blocks(path)))
+
+
 CLI = gui_harness.load_isolated("cli")
 SAMPLES = os.path.join(_ROOT, "tests", "sample_outputs")
 
