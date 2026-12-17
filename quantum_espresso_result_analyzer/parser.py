@@ -24,7 +24,12 @@ _GEOMETRY_FAILED = (
     "bfgs failed",
     "Maximum number of iterations reached",  # vcsmd (damped cell dynamics)
 )
-_GEOMETRY_DONE = ("bfgs converged", "Damped Dynamics: convergence achieved")
+_GEOMETRY_DONE = (
+    "bfgs converged",
+    "Damped Dynamics: convergence achieved",
+    "FIRE: convergence achieved",
+    "convergence achieved, Efinal=",  # vcsmd (damped cell dynamics)
+)
 _ERROR_ROUTINE = re.compile(r"Error in routine\s+(\S+)\s*\((-?\d+)\):")
 _NUM_TEXT = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
 #: conv_thr as pw.x prints it at the start, and as a relax tightens it.

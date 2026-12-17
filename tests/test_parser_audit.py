@@ -2,8 +2,12 @@
 tests/test_parser_audit.py
 
 Regressions for the parser findings of the 1.1.1 audit, which compared this
-analyzer with the VASP one: outputs read while pw.x is still writing a line
-or a block.
+analyzer with the VASP one: relaxations by FIRE and by damped cell dynamics
+(vcsmd), and outputs read while pw.x is still writing a line or a block.
+
+The synthetic outputs are real 7.4.1 samples with the lines that pw.x 7.4.1
+prints in those cases (dynamics_module.f90 ``fire``, vcsmd.f90) put in place
+of the original ones.
 """
 
 import os
@@ -26,6 +30,121 @@ def parse(text, name="run.out"):
     parser = P.QEParser()
     parser.load_from_memory(text, name)
     return parser.data
+
+
+def as_fire(text):
+    """A damped-dynamics relax rewritten with the lines FIRE prints instead."""
+    for old, new in (
+        (
+            "     Damped Dynamics Calculation\n",
+            "     Minimization using the FIRE algorithm\n",
+        ),
+        ("     Entering Dynamics:    iteration", "     Entering FIRE :    iteration"),
+        (
+            "     Damped Dynamics: convergence achieved in",
+            "     FIRE: convergence achieved in",
+        ),
+        ("     End of damped dynamics calculation", "     End of FIRE minimization"),
+        ("     End of molecular dynamics calculation", "     End of FIRE minimization"),
+    ):
+        text = text.replace(old, new)
+    return text
+
+
+class TestFireRelax(unittest.TestCase):
+    """ion_dynamics = 'fire' (QE 7): its own section and convergence line."""
+
+    def test_converged_fire_relax(self):
+        text = as_fire(read("si_damp_relax.out"))
+        self.assertNotIn("Damped Dynamics", text)
+        data = parse(text)
+        self.assertEqual(data["calculation"], "relax")
+        self.assertTrue(data["converged"])
+        self.assertEqual(data["termination_status"], "Terminated normally")
+
+    def test_fire_relax_at_nstep(self):
+        text = as_fire(read("si_damp_relax_nstep.out"))
+        self.assertNotIn("Begin final coordinates", text)
+        data = parse(text)
+        self.assertEqual(data["calculation"], "relax")
+        self.assertFalse(data["converged"])
+        self.assertEqual(
+            data["termination_status"], "Terminated (geometry not converged)"
+        )
+
+
+def as_damped_vc_relax(converged):
+    """The vc-md sample turned into a vc-relax by Parrinello-Rahman damped dynamics.
+
+    vcsmd checks convergence on each step before it moves the atoms; a
+    converged run prints the result and the final coordinates there instead
+    of the next "Entering Dynamics" step.
+    """
+    text = read("si_vcmd.out")
+    for name, value in (
+        ("energy", "1.0E-04"),
+        ("force", "1.0E-03"),
+        ("press", "5.0E-01"),
+    ):
+        old = f"     {name} convergence thresh."
+        start = text.index(old)
+        end = text.index("\n", start)
+        text = text[:start] + text[start:end].replace("0.0E+00", value) + text[end:]
+    first = text.index("     Entering Dynamics;  it =     1")
+    text = (
+        text[:first]
+        + "     Parrinello-Rahman Damped Cell Dynamics Minimization:\n"
+        + "     convergence thresholds EPSE = 1.00E-04  EPSF = 1.00E-03\n\n"
+        + text[first:]
+    )
+    if not converged:
+        return text
+    lines = text.split("\n")
+    cells = [i for i, line in enumerate(lines) if line.startswith("CELL_PARAMETERS")]
+    positions = [
+        i for i, line in enumerate(lines) if line.startswith("ATOMIC_POSITIONS")
+    ]
+    cell = lines[cells[-2] : cells[-2] + 4]
+    atoms = lines[positions[-2] : positions[-2] + 3]
+    start = text.index("     Entering Dynamics;  it =     4")
+    end = text.index("     Writing all")
+    final = "\n".join(
+        [
+            "     Parrinello-Rahman Damped Cell Dynamics Minimization:",
+            "     convergence achieved, Efinal=   -15.86582087",
+            "",
+            "-" * 72,
+            "",
+            "Begin final coordinates",
+            "     new unit-cell volume =    265.03505 a.u.^3 (    39.27414 Ang^3 )",
+            "",
+            *cell,
+            "",
+            *atoms,
+            "End final coordinates",
+            "",
+            "",
+        ]
+    )
+    return text[:start] + final + text[end:]
+
+
+class TestDampedCellDynamicsRelax(unittest.TestCase):
+    """cell_dynamics = 'damp-pr' / 'damp-w': vcsmd prints its own result line."""
+
+    def test_converged(self):
+        data = parse(as_damped_vc_relax(converged=True))
+        self.assertEqual(data["calculation"], "vc-relax")
+        self.assertTrue(data["converged"])
+        self.assertEqual(data["termination_status"], "Terminated normally")
+
+    def test_at_nstep(self):
+        data = parse(as_damped_vc_relax(converged=False))
+        self.assertEqual(data["calculation"], "vc-relax")
+        self.assertFalse(data["converged"])
+        self.assertEqual(
+            data["termination_status"], "Terminated (geometry not converged)"
+        )
 
 
 class TestReadWhileWriting(unittest.TestCase):
