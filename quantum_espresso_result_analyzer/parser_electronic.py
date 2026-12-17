@@ -37,10 +37,11 @@ _NSTEP = re.compile(r"^\s*nstep\s*=\s*\d+", re.MULTILINE)
 _FORCE_THRESH = re.compile(rf"^\s*force convergence thresh\.\s*=\s*({_NUM})")
 #: The sections of MD (Verlet, thermostats) and of over-damped Langevin MD.
 _MD_SECTIONS = ("Molecular Dynamics Calculation", "Langevin Dynamics Calculation")
-#: The sections of BFGS and of damped dynamics, and the block both end with.
+#: The sections of BFGS, damped dynamics and FIRE, and the block they end with.
 _RELAX_SECTIONS = (
     "Geometry Optimization",
     "Damped Dynamics Calculation",
+    "Minimization using the FIRE algorithm",
     "Begin final coordinates",
 )
 #: The step line of vcsmd (variable-cell MD and damped cell dynamics):
@@ -226,8 +227,9 @@ class _ElectronicParsingMixin:
     def _ionic_kind(self):
         """relax, md or their vc- forms, from the sections an ionic run prints.
 
-        Verlet, thermostat and Langevin MD print their own section; BFGS and
-        damped dynamics print theirs and end with "Begin final coordinates".
+        Verlet, thermostat and Langevin MD print their own section; BFGS,
+        damped dynamics and FIRE print theirs and end with "Begin final
+        coordinates" once converged.
         Variable-cell MD and damped cell dynamics (vcsmd) print only
         "Entering Dynamics;", and the thresholds say which it is: MD zeroes
         them. None for a run that is not ionic.

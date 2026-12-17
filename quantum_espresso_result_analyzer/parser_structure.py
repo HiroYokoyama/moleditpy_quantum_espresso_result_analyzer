@@ -24,6 +24,7 @@ _AXIS = re.compile(rf"a\(([123])\) = \(\s*({_NUMBER})\s*({_NUMBER})\s*({_NUMBER}
 _TAU = re.compile(
     rf"^\s*\d+\s+(\S+)\s+tau\(\s*(?:\d+|\*+)\)\s*=\s*\(\s*({_NUMBER})\s*({_NUMBER})\s*({_NUMBER})"
 )
+_NAT = re.compile(r"number of atoms/cell\s*=\s*(\d+)")
 _SPECIES = re.compile(r"^\s*(\S+)\s+[\d.]+\s+[\d.]+\s+(\S+)")
 _CELL_BLOCK = re.compile(
     rf"^CELL_PARAMETERS\s*\(\s*(alat\s*=\s*({_NUMBER})|bohr|angstrom)\s*\)"
@@ -90,8 +91,13 @@ class _StructureParsingMixin:
         axes = {}
         start_labels, start_tau = [], []
         start_line = None
+        nat = None
         self._has_final_block = False
         for i, line in enumerate(lines):
+            if nat is None and "number of atoms/cell" in line:
+                match = _NAT.search(line)
+                if match:
+                    nat = int(match.group(1))
             if alat_bohr is None:
                 match = _ALAT.search(line)
                 if match:
@@ -137,8 +143,10 @@ class _StructureParsingMixin:
         lattice = []
         if len(axes) == 3:
             lattice = [[v * alat for v in axes[n]] for n in (1, 2, 3)]
+        self._nat = nat
         steps = []
-        if start_labels:
+        start_end = (start_line or 0) + 1 + len(start_labels)
+        if self._complete_block(start_labels, start_end):
             steps.append(
                 {
                     "atoms": [element_of(l, species) for l in start_labels],
@@ -188,7 +196,7 @@ class _StructureParsingMixin:
                 atoms, coords = self._read_positions(
                     lines, i + 1, stop, positions.group(1), alat_bohr, current, species
                 )
-                if atoms:
+                if self._complete_block(atoms, i + 1 + len(atoms)):
                     steps.append(
                         {
                             "atoms": atoms,
@@ -198,6 +206,17 @@ class _StructureParsingMixin:
                         }
                     )
         return steps
+
+    def _complete_block(self, atoms, after):
+        """Whether a positions block holds every atom, not a block still being written.
+
+        pw.x prints all nat atoms; without the starting structure to count
+        them, a block is complete once a line follows its last row.
+        """
+        nat = getattr(self, "_nat", None)
+        if nat is not None:
+            return len(atoms) == nat
+        return bool(atoms) and after < len(self.lines)
 
     def _free_axes(self):
         """Per atom, [x, y, z] that may move, from the if_pos flags; None if all may.

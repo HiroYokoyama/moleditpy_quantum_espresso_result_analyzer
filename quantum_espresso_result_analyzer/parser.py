@@ -24,7 +24,18 @@ _GEOMETRY_FAILED = (
     "bfgs failed",
     "Maximum number of iterations reached",  # vcsmd (damped cell dynamics)
 )
-_GEOMETRY_DONE = ("bfgs converged", "Damped Dynamics: convergence achieved")
+_GEOMETRY_DONE = (
+    "bfgs converged",
+    "Damped Dynamics: convergence achieved",
+    "FIRE: convergence achieved",
+    "convergence achieved, Efinal=",  # vcsmd (damped cell dynamics)
+)
+#: What pw.x prints when it stops early on purpose, and the status it means:
+#: max_seconds, or the exit file (prefix.EXIT) or a signal.
+_STOPPED = (
+    ("Maximum CPU time exceeded", "Terminated (stopped at max_seconds)"),
+    ("Program stopped by user request", "Terminated (stopped by user request)"),
+)
 _ERROR_ROUTINE = re.compile(r"Error in routine\s+(\S+)\s*\((-?\d+)\):")
 _NUM_TEXT = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
 #: conv_thr as pw.x prints it at the start, and as a relax tightens it.
@@ -130,6 +141,10 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
         """Store the output text and run parse_all on it."""
         self._reset_data()
         self.filename = filename
+        if content and not content.endswith(("\n", "\r")):
+            # pw.x ends every line: an unended last line is still being
+            # written, and a number in it may be cut short.
+            content = content[: max(content.rfind("\n"), content.rfind("\r")) + 1]
         self.raw_content = content
         self.lines = content.splitlines()
         self._keep_last_run()
@@ -172,10 +187,13 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
         if match and match.group(1) != "standard input":
             self.data["input_file"] = match.group(1)
         error = self._error_block()
+        stopped = self._stop_status()
         if error is not None:
             self.data["error"] = error
             text = f"{error['routine']}: {error['message']}".strip(": ")
             self.data["termination_status"] = f"Error termination ({text})"
+        elif stopped is not None:
+            self.data["termination_status"] = stopped
         elif self._last_scf_unconverged():
             self.data["termination_status"] = "SCF not converged"
         elif any(line.strip() == "JOB DONE." for line in self.lines[-50:]):
@@ -196,6 +214,18 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
             "Noncollinear calculation" in self.raw_content
             or "Non magnetic calculation with spin-orbit" in self.raw_content
         )
+
+    def _stop_status(self):
+        """The status of a run pw.x stopped early on purpose, or None.
+
+        pw.x then saves a restart and still ends with "JOB DONE.", leaving an
+        SCF or an ionic run unfinished.
+        """
+        for line in self.lines:
+            for text, status in _STOPPED:
+                if text in line:
+                    return status
+        return None
 
     def _last_scf_unconverged(self):
         """Whether the last SCF of the run ended with "convergence NOT achieved".
