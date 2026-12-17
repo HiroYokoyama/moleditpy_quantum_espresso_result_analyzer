@@ -145,6 +145,7 @@ class _ElectronicParsingMixin:
                 last["magnetization"] = math.sqrt(
                     sum(_f(match.group(k)) ** 2 for k in (1, 2, 3))
                 )
+                last["magnetization_is_length"] = True
         for trace in traces:
             # The last iteration's energy is printed only once, as the "!" line.
             trace["iterations"] = [

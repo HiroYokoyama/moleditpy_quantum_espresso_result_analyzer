@@ -31,6 +31,20 @@ _MAGNETIZATION = (
 )
 
 
+def magnetization_quantities(scf_traces):
+    """[(key, label)] of the magnetization columns; a noncollinear total is the vector's length."""
+    vector = any(
+        d.get("magnetization_is_length")
+        for trace in scf_traces
+        for d in trace.get("iterations", [])
+    )
+    if not vector:
+        return list(_MAGNETIZATION)
+    return [("magnetization", "|Total magnetization| (Bohr mag/cell)")] + list(
+        _MAGNETIZATION[1:]
+    )
+
+
 def has_magnetization(scf_traces):
     """Whether any iteration carries a magnetization (spin-polarized run)."""
     return any(
@@ -82,7 +96,7 @@ class SCFTraceDialog(QDialog):
         self.combo_quantity.addItem("Total energy (Ry)", "energy")
         self.combo_quantity.addItem("Estimated scf accuracy (Ry)", "accuracy")
         if has_magnetization(self.scf_traces):
-            for key, label in _MAGNETIZATION:
+            for key, label in magnetization_quantities(self.scf_traces):
                 self.combo_quantity.addItem(label, key)
         self.combo_quantity.currentIndexChanged.connect(self.update_plot)
         ctrl_layout.addWidget(self.combo_quantity)
@@ -245,8 +259,9 @@ class SCFTraceDialog(QDialog):
             return
 
         mag = has_magnetization(self.scf_traces)
-        mag_keys = [k for k, _ in _MAGNETIZATION] if mag else []
-        mag_headers = [label for _, label in _MAGNETIZATION] if mag else []
+        quantities = magnetization_quantities(self.scf_traces) if mag else []
+        mag_keys = [k for k, _ in quantities]
+        mag_headers = [label for _, label in quantities]
         try:
             if idx == -1:
                 # Export all

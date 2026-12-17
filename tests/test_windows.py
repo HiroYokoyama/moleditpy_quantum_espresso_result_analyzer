@@ -341,6 +341,13 @@ class TestScfMagnetization(unittest.TestCase):
         self.assertTrue(SCF.has_magnetization(parsed("fe_scf.out").data["scf_traces"]))
         self.assertFalse(SCF.has_magnetization(parsed("si_scf.out").data["scf_traces"]))
 
+    def test_noncollinear_total_labelled_as_a_length(self):
+        """Issue #16 (G11): a noncollinear run's total magnetization is |m|, not a signed total."""
+        labels = dict(SCF.magnetization_quantities(parsed("fe_noncolin_scf.out").data["scf_traces"]))
+        self.assertEqual(labels["magnetization"], "|Total magnetization| (Bohr mag/cell)")
+        labels = dict(SCF.magnetization_quantities(parsed("fe_scf.out").data["scf_traces"]))
+        self.assertEqual(labels["magnetization"], "Total magnetization (Bohr mag/cell)")
+
 
 ENERGY = gui_harness.load_isolated("energy_analysis")
 
