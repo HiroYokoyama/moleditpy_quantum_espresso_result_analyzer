@@ -1,6 +1,8 @@
 # Quantum ESPRESSO Result Analyzer for MoleditPy
 
+[![Tests](https://github.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/actions/workflows/tests.yml/badge.svg)](https://github.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/actions/workflows/tests.yml)
 [![MoleditPy](https://img.shields.io/badge/MoleditPy->=5.0.0-3577F7)](https://github.com/HiroYokoyama/python_molecular_editor)
+[![](https://img.shields.io/static/v1?label=Sponsor&message=%E2%9D%A4&logo=GitHub&color=%23fe8e86)](https://github.com/sponsors/HiroYokoyama)
 [![GitHub tag](https://img.shields.io/github/v/tag/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer?label=version)](https://github.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/tags)
 [![GitHub Downloads](https://img.shields.io/github/downloads/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/total)](https://github.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/releases)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25158909.svg)](https://doi.org/10.5281/zenodo.25158909)
@@ -15,8 +17,8 @@ MoleditPy's 3D view, and one window per kind of result.
 **Main window**: the file, the run's status and the Quantum ESPRESSO
 version, one button per result (enabled when the output holds it),
 Post-processing for the files of the programs run after pw.x, and a
-supercell control. Here a
-silicon vc-relax result is shown as a 3 x 3 x 3 supercell.
+supercell control. Here a silicon vc-relax result is shown as a 3 x 3 x 3
+supercell.
 
 ![MoleditPy with the analyzer open on a silicon vc-relax run, shown as a 3 x 3 x 3 supercell](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/main.png)
 
@@ -67,10 +69,13 @@ All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
 - **Opening files**: File > Open, dropping a file on MoleditPy or on the
   analyzer window, or Extensions > Quantum ESPRESSO Result Analyzer. Other
   programs' `.out` and `.log` files are passed on to their own analyzers.
-- **Status**: finished, SCF not converged, or the error pw.x stopped with,
-  the file's modification time and the Quantum ESPRESSO version. The
-  calculation type, energies, BFGS steps and Fermi energy or highest occupied
-  level are in Properties.
+  Large files load in the background and can be cancelled.
+- **Status**: finished, SCF not converged, geometry not converged, stopped at
+  `max_seconds` or by the exit file, the error pw.x stopped with, or still
+  running; with the file's modification time and the Quantum ESPRESSO
+  version.
+- **Properties**: calculation type, energies and energy terms, BFGS steps,
+  k points, the Fermi energy or highest occupied level, and timing.
 - **Structure and cell**: the final structure goes into the 3D view with its
   unit cell drawn as a box. The cell is also stored on the molecule (File >
   Attach Unit Cell), so the Quantum ESPRESSO Input Generator and other plugins
@@ -83,8 +88,9 @@ All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
   iteration, for every SCF of the run.
 - **Band gap**: the gap, direct or indirect, with the band and k point of the
   valence band maximum and conduction band minimum (per spin when the run is
-  spin polarized), in Properties and above the Bands plot, where the two edges
-  are marked. Which bands are occupied comes from the Fermi energy, else from
+  spin polarized; a gap between the two spin channels is a spin-flip gap,
+  shown with the smallest same-spin direct gap), in Properties and above the
+  Bands plot, where the two edges are marked. Which bands are occupied comes from the Fermi energy, else from
   the number of electrons (a `bands` run prints no Fermi energy), else from
   the highest occupied level; a band crossing the Fermi energy makes the run a
   metal. The gap is taken over the k points computed, which may miss the true
@@ -94,12 +100,13 @@ All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
   with lines and labelled by name or by coordinates. pw.x prints no names, so
   they come from the input beside the output (the file pw.x names in
   "Reading input from", or the output's own name with `.in`; `K_POINTS`
-  comments such as `0.5 0.5 0.5 10 ! L`), else from the standard names of the cubic lattices
-  (ibrav 1-3); Γ is recognised in any lattice.
+  comments such as `0.5 0.5 0.5 10 ! L`), else from the standard names of
+  the cubic lattices (ibrav 1-3); Γ is recognised in any lattice.
 - **Forces**: forces per atom in Ry/Bohr as pw.x prints them, and a
   convergence graph of the force, energy and cell-gradient criteria.
 - **Optimization / MD**: energy against step for `relax`, `vc-relax` and `md`,
-  with playback in the 3D view (the cell box follows each step), a Cell tab
+  with playback in the 3D view (the cell box follows each step) and GIF
+  export, a Cell tab
   with lengths, angles and volume for `vc-relax`, and for `md` and `vc-md` an
   MD tab: temperature, kinetic, potential and conserved energy against time,
   the mean temperature and the drift of the conserved energy per ps.
@@ -116,8 +123,8 @@ All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
     THz or meV;
   - ph.x / dynmat.x at Γ: frequencies, IR and Raman activities and a
     broadened spectrum;
-  - matdyn.x `flvec` or `fleig` (modes at every q of the path): the dispersion, where a
-    click picks the q point and branch;
+  - matdyn.x `flvec` or `fleig` (modes at every q of the path): the
+    dispersion, where a click picks the q point and branch;
   - for either, the selected mode in the 3D view, with an arrow on each atom
     or moving, on a supercell where each cell moves with its phase
     exp(iq·R), and saved as a GIF;
@@ -136,8 +143,7 @@ coefficients (the basis is plane waves), so orbitals have to be made with
 
 ## Command line
 
-The plugin can also be run headlessly (without opening a window) via MoleditPy
-or Python:
+The plugin also runs without opening a window, through MoleditPy:
 
 ```bash
 moleditpy -r quantum_espresso_result_analyzer parse si_scf.out
