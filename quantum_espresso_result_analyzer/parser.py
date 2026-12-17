@@ -130,6 +130,10 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
         """Store the output text and run parse_all on it."""
         self._reset_data()
         self.filename = filename
+        if content and not content.endswith(("\n", "\r")):
+            # pw.x ends every line: an unended last line is still being
+            # written, and a number in it may be cut short.
+            content = content[: max(content.rfind("\n"), content.rfind("\r")) + 1]
         self.raw_content = content
         self.lines = content.splitlines()
         self._keep_last_run()
