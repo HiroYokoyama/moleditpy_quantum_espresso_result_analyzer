@@ -1325,20 +1325,34 @@ def prefix_for(path):
     whose filpdos / fildos / filband / flfrq names the file. projwfc.x names
     its PDOS files after the prefix when filpdos is not given.
     """
+    return run_for(path)[0]
+
+
+def run_for(path):
+    """(prefix, outdir) of the pw.x run a post-processing file belongs to.
+
+    Either may be None; outdir is None when no input of the file names it.
+    """
     directory, name = os.path.split(path)
     inputs = _inputs(directory)
     stem_input = os.path.normpath(os.path.splitext(path)[0] + ".in")
     if stem_input in inputs:
         found = _prefix_of(inputs[stem_input])
         if found:
-            return found
+            return found, _outdir_of(inputs[stem_input], directory)
     pdos = pdos_prefix(path)
     target = os.path.basename(pdos) if pdos else name
     for text in inputs.values():
         for key in ("filpdos", "fildos", "filband"):
             if _file_value(text, key) == target:
-                return _prefix_of(text)
-    return os.path.basename(pdos) if pdos else None
+                return _prefix_of(text), _outdir_of(text, directory)
+    return (os.path.basename(pdos) if pdos else None), None
+
+
+def _outdir_of(text, directory):
+    """The ``outdir`` an input names, as a normalized path, else *directory* ("./")."""
+    value = _namelist_value(text, "outdir")
+    return os.path.normcase(os.path.normpath(os.path.join(directory, value or ".")))
 
 
 _PREFIX_NAMELISTS = ("&control", "&projwfc", "&dos", "&bands")
@@ -1370,15 +1384,31 @@ _FERMI = (
 )
 
 
-def fermi_for(directory, prefix):
+def fermi_for(directory, prefix, outdir=None):
     """(E_F or highest occupied level in eV, source file) for *prefix*, or (None, None).
 
     dos.x files of that prefix first (their header has E_F), then the pw.x
     outputs whose input has that prefix, an nscf run before an scf one.
+    With *outdir*, runs written there come first: one folder may hold
+    several systems run with the default prefix into different outdirs.
     """
     if not prefix:
         return None, None
     inputs = _inputs(directory)
+    if outdir is not None:
+        same = {
+            path: text
+            for path, text in inputs.items()
+            if _outdir_of(text, directory) == outdir
+        }
+        found = _fermi_of_inputs(directory, prefix, same)
+        if found[0] is not None:
+            return found
+    return _fermi_of_inputs(directory, prefix, inputs)
+
+
+def _fermi_of_inputs(directory, prefix, inputs):
+    """fermi_for over the given {input path: text} only."""
     for path, text in inputs.items():
         fildos = _namelist_value(text, "fildos")
         if "&dos" in text.lower() and _prefix_of(text) == prefix:

@@ -103,13 +103,14 @@ def hub_data(hub):
 def fermi_level(hub, path):
     """(energy eV, source text) for "zero at E_F" of *path*'s run, or (None, "").
 
-    Found by the run's prefix (dos.x, then pw.x outputs beside it). With no
+    Found by the run's prefix and outdir (dos.x, then pw.x outputs beside
+    it), by the prefix alone when no run wrote that outdir. With no
     prefix to go by, the hub's pw.x output is used when it is in the same
     folder; a file of another run never borrows its level.
     """
     directory = os.path.dirname(path)
-    prefix = postproc.prefix_for(path)
-    level, source = postproc.fermi_for(directory, prefix)
+    prefix, outdir = postproc.run_for(path)
+    level, source = postproc.fermi_for(directory, prefix, outdir)
     if level is not None:
         text = f"from {os.path.basename(source)}"
         both = postproc.spin_fermi_levels(source)

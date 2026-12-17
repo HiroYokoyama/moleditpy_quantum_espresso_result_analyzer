@@ -8,6 +8,7 @@ real samples edited into the shape the QE program writes in that case
 
 import importlib.util
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -90,3 +91,39 @@ class TestTwoFermiEnergies(_Folder):
     def test_spin_levels_of_a_dos_file(self):
         self.assertEqual(P.spin_fermi_levels(self.spin_dos()), {"up": 6.57, "down": 5.9})
         self.assertIsNone(P.spin_fermi_levels(os.path.join(D, "si.dos")))
+
+
+class TestFermiOfTheSameOutdir(_Folder):
+    """Two systems run with the default prefix (pwscf) into different outdirs."""
+
+    def copy_without_prefix(self, name):
+        text = _sample(name)
+        return self.write(name, re.sub(r"(?m)^\s*prefix\s*=.*\n", "", text))
+
+    def setUp(self):
+        super().setUp()
+        for name in os.listdir(D):
+            if name.startswith("fe.pdos") or name in (
+                "si.dos",
+                "fe_pdos_nscf.out",
+                "fe_pdos_scf.out",
+            ):
+                shutil.copy(os.path.join(D, name), self.dir)
+        for name in ("fe_projwfc.in", "fe_pdos_nscf.in", "fe_pdos_scf.in", "si_dos.in"):
+            self.copy_without_prefix(name)
+
+    def test_fe_pdos_zeroed_at_the_fe_run(self):
+        pdos = os.path.join(self.dir, "fe.pdos_tot")
+        prefix, outdir = P.run_for(pdos)
+        self.assertEqual(prefix, "pwscf")
+        level, source = P.fermi_for(self.dir, prefix, outdir)
+        self.assertEqual(os.path.basename(source), "fe_pdos_nscf.out")
+        self.assertAlmostEqual(level, 13.3594)
+
+    def test_dos_x_of_its_own_outdir_still_first(self):
+        dos = os.path.join(self.dir, "si.dos")
+        prefix, outdir = P.run_for(dos)
+        self.assertEqual(P.fermi_for(self.dir, prefix, outdir), (6.57, dos))
+
+    def test_prefix_alone_without_an_outdir(self):
+        self.assertEqual(P.fermi_for(self.dir, "pwscf")[0], 6.57)
