@@ -42,10 +42,14 @@ def _open_qe_file(path, context):
     QApplication.processEvents()
     mw = context.get_main_window()
 
-    from .loading import load_qe_parser
+    from .loading import LoadBusy, load_qe_parser
 
     try:
         parser = load_qe_parser(path, mw)
+    except LoadBusy as e:
+        logging.warning("Opening %s refused: %s", path, e)
+        QMessageBox.information(mw, "Still Loading", str(e))
+        return False
     except (OSError, ValueError) as e:
         QMessageBox.critical(mw, "Error Reading File", f"Could not read file:\n{e}")
         return False

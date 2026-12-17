@@ -590,6 +590,8 @@ class _StepsParsingMixin:
         values = {}
         volume_line = -1
         for n, line in enumerate(self.lines):
+            if n and n % 65536 == 0:
+                self._step_fraction(0.5 * n / len(self.lines))
             for label, key in _SETTINGS:
                 if key not in line or "=" not in line:
                     continue

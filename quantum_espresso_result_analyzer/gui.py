@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 
 from . import PLUGIN_VERSION, structure_export
 from .fixed_theme import FixedTheme
-from .loading import load_qe_parser
+from .loading import load_qe_parser, loading_in_progress
 from .postproc import detect_kind
 from .results import dos_available
 from .settings import load_section, save_section
@@ -686,6 +686,14 @@ class QEResultAnalyzerDialog(QDialog):
                 "Not pw.x Output",
                 f"{os.path.basename(path)} is not Quantum ESPRESSO pw.x output.\n"
                 "Post-processing outputs open from Analysis > Post-processing.",
+            )
+            return
+        if loading_in_progress():  # reached while another load pumps events
+            QMessageBox.information(
+                self,
+                "Still Loading",
+                f"Another output file is still loading; open {os.path.basename(path)} "
+                "again when it has finished.",
             )
             return
         if not self.close_all_sub_dialogs():

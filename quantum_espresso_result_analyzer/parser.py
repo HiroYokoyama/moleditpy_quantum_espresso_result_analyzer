@@ -124,6 +124,9 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
             "timing": [],  # [{"routine", "cpu", "wall", "calls", "group"}]
         }
 
+    #: (progress, done, total, label) of the step parse_all is running, or None.
+    _running_step = None
+
     #: (method name, label) in execution order.
     PARSE_STEPS = (
         ("parse_basic", "Reading job information"),
@@ -170,12 +173,22 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
         step and once when finished; it may raise ``ParseCancelled`` to abort.
         """
         total = len(self.PARSE_STEPS)
-        for done, (method, label) in enumerate(self.PARSE_STEPS):
-            if progress is not None:
-                progress(done, total, label)
-            getattr(self, method)()
+        try:
+            for done, (method, label) in enumerate(self.PARSE_STEPS):
+                if progress is not None:
+                    progress(done, total, label)
+                    self._running_step = (progress, done, total, label)
+                getattr(self, method)()
+        finally:
+            self._running_step = None
         if progress is not None:
             progress(total, total, "Finished")
+
+    def _step_fraction(self, fraction):
+        """Report how much of a long step is done; the callback may cancel it."""
+        if self._running_step is not None:
+            progress, done, total, label = self._running_step
+            progress(done + fraction, total, label)
 
     def parse_basic(self):
         """Program, version and how the run ended."""
