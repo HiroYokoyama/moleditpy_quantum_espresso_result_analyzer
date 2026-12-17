@@ -127,8 +127,16 @@ def detect_kind(path):
     if stripped.startswith("#") and "Frequency" in head.splitlines()[0]:
         return "phdos"
     if stripped.startswith("&plot") and not stripped.startswith("&plot_rap"):
+        if _is_sigma_file(path):
+            return None
         return "freq" if _is_phonon_plot(path, head) else "filband"
     return None
+
+
+def _is_sigma_file(path):
+    """A bands.x ``lsigma`` file: ``<filband>.1``-``.4`` beside its filband, spin values, not energies."""
+    match = re.match(r"(.+)\.[1-4]$", path)
+    return bool(match) and _head(match.group(1)).lstrip().startswith("&plot")
 
 
 def _is_matdyn_input(text):

@@ -249,3 +249,20 @@ class TestRepeatedRepresentation(_Folder):
         levels = P.read_bands_symmetry(path)[0]["levels"]
         self.assertEqual(levels[1][3], ["2×E_g", "2×G_12", "2×G_3+"])
         self.assertEqual(levels[2][3], ["A_1g", "G_1", "G_1+"])
+
+
+class TestSigmaFiles(_Folder):
+    """bands.f90:196-203: lsigma writes <filband>.1-.4 in the &plot layout, with spin values."""
+
+    def test_not_listed_as_bands(self):
+        bands = _sample("si.bands")
+        self.write("si.bands", bands)
+        sigma = self.write("si.bands.3", re.sub(r"-?\d+\.\d+", "0.5000", bands))
+        self.assertIsNone(P.detect_kind(sigma))
+        self.assertEqual(
+            [os.path.basename(p) for _kind, p in P.find_files(self.dir)], ["si.bands"]
+        )
+
+    def test_a_filband_named_like_one_alone(self):
+        path = self.write("run.1", _sample("si.bands"))
+        self.assertEqual(P.detect_kind(path), "filband")
