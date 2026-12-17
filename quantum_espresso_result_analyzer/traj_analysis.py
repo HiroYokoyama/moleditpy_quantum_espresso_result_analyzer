@@ -127,6 +127,8 @@ class TrajectoryResultDialog(QDialog):
         self.show_coord_x = has_coord_values
         self.use_log_scale = False
         self.is_playing = False
+        self._is_closing = False
+        self._gif_saving = False
         self.timer = QTimer()
         self.timer.timeout.connect(self.next_frame)
         # pylint: disable-next=no-member
@@ -704,7 +706,13 @@ class TrajectoryResultDialog(QDialog):
                 conf.SetAtomPosition(
                     i, Point3D(coords[i][0], coords[i][1], coords[i][2])
                 )
-        except (RuntimeError, AttributeError, IndexError, TypeError, ValueError):
+        except (RuntimeError, AttributeError, IndexError, TypeError, ValueError) as e:
+            logging.warning(
+                "Trajectory: building the molecule of a step (%d atoms) failed: %s",
+                len(atoms),
+                e,
+            )
+            notify(self, f"Could not draw this step: {e}", 5000)
             return
 
         mol.AddConformer(conf)
@@ -967,6 +975,7 @@ class TrajectoryResultDialog(QDialog):
                 notify(self, f"Data saved to: {os.path.basename(path)}", 5000)
             # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
             except Exception as e:  # pylint: disable=broad-exception-caught
+                logging.error("Trajectory: saving the CSV %s failed: %s", path, e)
                 QMessageBox.critical(self, "Error", str(e))
 
     # pylint: disable=duplicate-code  # Qt setup mirrors freq_analysis.save_gif; gif_export.py stays PySide6-free
@@ -1030,12 +1039,12 @@ class TrajectoryResultDialog(QDialog):
         images = []
         original_idx = self.slider.value()
 
-        # Access Plotter from gl_widget?
-        # Ideally gl_widget IS the main window or has controller.
-        # The constructor passed 'gl_widget' which in show_scan is 'self.mw'.
+        # MoleditPy 5 keeps the plotter on the main window's view_3d_manager.
         mw = self.gl_widget
-
-        if not hasattr(mw, "plotter"):
+        plotter = getattr(mw, "plotter", None) or getattr(
+            getattr(mw, "view_3d_manager", None), "plotter", None
+        )
+        if plotter is None:
             QMessageBox.warning(self, "Error", "Cannot access 3D plotter for capture.")
             return
 
@@ -1051,9 +1060,9 @@ class TrajectoryResultDialog(QDialog):
                 QApplication.processEvents()
                 if self._is_closing:
                     break
-                mw.plotter.render()
+                plotter.render()
 
-                img_array = mw.plotter.screenshot(
+                img_array = plotter.screenshot(
                     transparent_background=transparent, return_img=True
                 )
                 if img_array is not None:
@@ -1067,6 +1076,7 @@ class TrajectoryResultDialog(QDialog):
 
         # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
         except Exception as e:  # pylint: disable=broad-exception-caught
+            logging.error("Trajectory: saving the GIF %s failed: %s", path, e, exc_info=True)
             if not self._is_closing:
                 QMessageBox.critical(self, "Error", f"Failed to save GIF:\n{e}")
         finally:
