@@ -17,20 +17,28 @@ import os
 from .utils import save_json_atomic
 
 
-def load_all(path):
-    """Return the whole settings mapping, or {} if it is missing or unusable."""
+def _read(path):
+    """(settings mapping, None) or ({}, "unreadable" / "corrupt") for a file that cannot be used."""
     if not os.path.exists(path):
-        return {}
+        return {}, None
     try:
         with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
-    except (OSError, ValueError) as e:
+    except OSError as e:
         logging.warning("Could not read settings from %s: %s", path, e)
-        return {}
+        return {}, "unreadable"
+    except ValueError as e:
+        logging.warning("Could not read settings from %s: %s", path, e)
+        return {}, "corrupt"
     if not isinstance(data, dict):
         logging.warning("Settings file %s is not a JSON object; ignoring it", path)
-        return {}
-    return data
+        return {}, "corrupt"
+    return data, None
+
+
+def load_all(path):
+    """Return the whole settings mapping, or {} if it is missing or unusable."""
+    return _read(path)[0]
 
 
 def load_section(path, key, default=None):
@@ -47,7 +55,19 @@ def save_section(path, key, values):
     Returns True on success. Failures are logged rather than raised: settings
     are never important enough to take down the closeEvent that saves them.
     """
-    data = load_all(path)
+    data, problem = _read(path)
+    if problem == "unreadable":
+        # Writing now would replace every other window's settings with this one.
+        logging.warning("Not saving %s settings: %s could not be read", key, path)
+        return False
+    if problem == "corrupt":
+        kept = path + ".bad"
+        try:
+            os.replace(path, kept)
+            logging.warning("Settings file %s was not valid JSON; kept it as %s", path, kept)
+        except OSError as e:
+            logging.warning("Not saving %s settings: moving the bad %s aside failed: %s", key, path, e)
+            return False
     data[key] = values
     try:
         save_json_atomic(path, data)
