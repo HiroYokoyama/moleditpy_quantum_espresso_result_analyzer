@@ -38,7 +38,7 @@ _UTF16_BOMS = (b"\xff\xfe", b"\xfe\xff")
 
 
 def _open_qe_file(path, context):
-    """Parse and display a Quantum ESPRESSO output file in the analyzer window."""
+    """Parse and display a Quantum ESPRESSO output file; False if it was not opened."""
     QApplication.processEvents()
     mw = context.get_main_window()
 
@@ -48,15 +48,15 @@ def _open_qe_file(path, context):
         parser = load_qe_parser(path, mw)
     except (OSError, ValueError) as e:
         QMessageBox.critical(mw, "Error Reading File", f"Could not read file:\n{e}")
-        return
+        return False
     if parser is None:  # cancelled by the user
-        return
+        return False
 
     existing = context.get_window("analyzer")
     if existing is not None:
         try:
             if existing.close() is False:
-                return
+                return False
         except (RuntimeError, AttributeError) as e:
             logging.warning("Could not close the previous analyzer window: %s", e)
 
@@ -76,6 +76,7 @@ def _open_qe_file(path, context):
     QApplication.processEvents()
     win.load_structure_3d(fit_camera=True)
     QApplication.processEvents()
+    return True
 
 
 def _open_qe_analyzer_empty(context):
@@ -162,7 +163,8 @@ def initialize(context):
             if _can_decline(context):
                 return False
             raise ValueError(f"{path} is not Quantum ESPRESSO output")
-        _open_qe_file(path, context)
+        # False tells the host the file was not opened, so it is not titled with it.
+        return _open_qe_file(path, context)
 
     def handle_drop(path):
         if path.lower().endswith(OUTPUT_EXTENSIONS):

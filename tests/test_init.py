@@ -209,5 +209,48 @@ class TestDocumentReset(unittest.TestCase):
         window.close.assert_called_once()
 
 
+class TestOpenerTellsTheHost(unittest.TestCase):
+    """Only an opened file is reported as handled, so the host titles only that one."""
+
+    def setUp(self):
+        self.ctx = StubContext()
+        M.initialize(self.ctx)
+        self.opener = self.ctx.openers[".out"][0]
+        self.path = os.path.join(_SAMPLES, "au_scf.out")
+        self.ctx.get_main_window = MagicMock()
+        self.ctx.get_window = MagicMock(return_value=None)
+        self.ctx.register_window = MagicMock()
+
+    def run_opener(self, load):
+        loading = types.SimpleNamespace(load_qe_parser=load)
+        gui = types.SimpleNamespace(QEResultAnalyzerDialog=MagicMock())
+        utils = types.SimpleNamespace(sync_main_window_file=MagicMock())
+        pkg = M.__package__
+        modules = {f"{pkg}.loading": loading, f"{pkg}.gui": gui, f"{pkg}.utils": utils}
+        with patch.dict(sys.modules, modules), patch.object(
+            M, "QMessageBox"
+        ) as box, patch.object(M, "QApplication"):
+            result = self.opener(self.path)
+        return result, box, gui
+
+    def test_cancelled_load(self):
+        result, _box, gui = self.run_opener(lambda path, parent: None)
+        self.assertIs(result, False)
+        gui.QEResultAnalyzerDialog.assert_not_called()
+
+    def test_unreadable_file(self):
+        def fail(path, parent):
+            raise OSError("permission denied")
+
+        result, box, _gui = self.run_opener(fail)
+        self.assertIs(result, False)
+        box.critical.assert_called_once()
+
+    def test_opened_file(self):
+        result, _box, gui = self.run_opener(lambda path, parent: MagicMock())
+        self.assertIs(result, True)
+        gui.QEResultAnalyzerDialog.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
