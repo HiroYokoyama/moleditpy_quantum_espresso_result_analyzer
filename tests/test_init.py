@@ -209,6 +209,10 @@ class TestDocumentReset(unittest.TestCase):
         window.close.assert_called_once()
 
 
+class _LoadBusy(RuntimeError):
+    """Stands in for loading.LoadBusy."""
+
+
 class TestOpenerTellsTheHost(unittest.TestCase):
     """Only an opened file is reported as handled, so the host titles only that one."""
 
@@ -222,7 +226,7 @@ class TestOpenerTellsTheHost(unittest.TestCase):
         self.ctx.register_window = MagicMock()
 
     def run_opener(self, load):
-        loading = types.SimpleNamespace(load_qe_parser=load)
+        loading = types.SimpleNamespace(load_qe_parser=load, LoadBusy=_LoadBusy)
         gui = types.SimpleNamespace(QEResultAnalyzerDialog=MagicMock())
         utils = types.SimpleNamespace(sync_main_window_file=MagicMock())
         pkg = M.__package__
@@ -236,6 +240,17 @@ class TestOpenerTellsTheHost(unittest.TestCase):
     def test_cancelled_load(self):
         result, _box, gui = self.run_opener(lambda path, parent: None)
         self.assertIs(result, False)
+        gui.QEResultAnalyzerDialog.assert_not_called()
+
+    def test_open_during_another_load_is_refused_politely(self):
+        def busy(path, parent):
+            raise _LoadBusy("Another output file is still loading")
+
+        with self.assertLogs(level="WARNING"):
+            result, box, gui = self.run_opener(busy)
+        self.assertIs(result, False)
+        box.critical.assert_not_called()
+        self.assertIn("still loading", box.information.call_args[0][2])
         gui.QEResultAnalyzerDialog.assert_not_called()
 
     def test_unreadable_file(self):
