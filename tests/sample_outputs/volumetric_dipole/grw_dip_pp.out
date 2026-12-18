@@ -1,0 +1,75 @@
+
+     Program POST-PROC v.7.4.1 starts on 18Dec2026 at 14: 4:26 
+
+     This program is part of the open-source Quantum ESPRESSO suite
+     for quantum simulation of materials; please cite
+         "P. Giannozzi et al., J. Phys.:Condens. Matter 21 395502 (2009);
+         "P. Giannozzi et al., J. Phys.:Condens. Matter 29 465901 (2017);
+         "P. Giannozzi et al., J. Chem. Phys. 152 154105 (2020);
+          URL http://www.quantum-espresso.org", 
+     in publications or presentations arising from this work. More details at
+     http://www.quantum-espresso.org/quote
+
+     Parallel version (MPI), running on     2 processors
+
+     MPI processes distributed on     1 nodes
+     R & G space division:  proc/nbgrp/npool/nimage =       2
+     92375 MiB available memory on the printing compute node when the environment starts
+
+
+     Reading xml data from directory:
+
+     ./tmp_grw/grw.save/
+
+     IMPORTANT: XC functional enforced from input :
+     Exchange-correlation= PBE
+                           (   1   4   3   4   0   0   0)
+     Any further DFT definition will be discarded
+     Please, verify this is what you really want
+
+
+     Parallelization info
+     --------------------
+     sticks:   dense  smooth     PW     G-vecs:    dense   smooth      PW
+     Min         477     477    147                48389    48389    8209
+     Max         478     478    148                48406    48406    8214
+     Sum         955     955    295                96795    96795   16423
+
+     Using Slab Decomposition
+
+
+     Adding external electric field
+
+     Computed dipole along edir(3) : 
+        Dipole               -0.5792 Ry au,         -1.4723 Debye
+        Dipole field         -0.0026 Ry au, 
+
+        Potential amp.        0.1847 Ry
+        Total length         35.9046 bohr
+
+
+     Calling punch_plot, plot_num =  11
+
+     Adding external electric field
+
+     Computed dipole along edir(3) : 
+        Dipole               -0.5792 Ry au,         -1.4723 Debye
+        Dipole field         -0.0026 Ry au, 
+
+        Potential amp.        0.1847 Ry
+        Total length         35.9046 bohr
+
+     Writing data to file  grw.pot
+     Reading data from file  grw.pot
+
+     Writing data to be plotted to file grw_dip_pot.cube
+     Plot Type: 3D                     Output format: Gaussian cube
+
+     POST-PROC    :      0.48s CPU      0.52s WALL
+
+
+   This run was terminated on:  14: 4:26  18Dec2026            
+
+=------------------------------------------------------------------------------=
+   JOB DONE.
+=------------------------------------------------------------------------------=

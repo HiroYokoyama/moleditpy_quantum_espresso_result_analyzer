@@ -1,0 +1,10 @@
+&inputpp
+  prefix = 'grw'
+  outdir = './tmp_grw'
+  filplot = 'grw.pot'
+  plot_num = 11
+/
+&plot
+  nfile = 1, filepp(1) = 'grw.pot', weight(1) = 1.0
+  iflag = 3, output_format = 6, fileout = 'grw_dip_pot.cube'
+/

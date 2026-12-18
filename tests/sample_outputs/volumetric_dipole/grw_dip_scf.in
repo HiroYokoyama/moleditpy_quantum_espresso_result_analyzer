@@ -1,0 +1,36 @@
+&control
+  calculation = 'scf'
+  prefix = 'grw'
+  outdir = './tmp_grw'
+  pseudo_dir = '.'
+  tefield = .true.
+  dipfield = .true.
+/
+&system
+  ibrav = 4, celldm(1) = 9.2975, celldm(3) = 4.0650, nat = 11, ntyp = 3
+  ecutwfc = 40.0
+  occupations = 'smearing', smearing = 'mv', degauss = 0.02
+  edir = 3, emaxpos = 0.85, eopreg = 0.05, eamp = 0.0
+/
+&electrons
+  conv_thr = 1.0d-8
+  mixing_beta = 0.3
+/
+ATOMIC_SPECIES
+ C 12.011 C-q4.gth
+ O 15.999 O-q6.gth
+ H 1.008 H-q1.gth
+ATOMIC_POSITIONS angstrom
+ C 0.000000 1.420282 5.000000
+ C 1.230000 0.710141 5.000000
+ C -1.230000 3.550704 5.000000
+ C 0.000000 2.840563 5.000000
+ C 2.460000 1.420282 5.000000
+ C 3.690000 0.710141 5.000000
+ C 1.230000 3.550704 5.000000
+ C 2.460000 2.840563 5.000000
+ O 1.230000 2.130422 8.200000
+ H 1.987000 2.130422 7.614000
+ H 0.473000 2.130422 7.614000
+K_POINTS automatic
+ 6 6 1 0 0 0
