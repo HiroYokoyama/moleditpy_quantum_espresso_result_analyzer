@@ -90,7 +90,9 @@ class TestSanitizerCoversClusters(unittest.TestCase):
                 self.assertIn("<path>", out)
 
     def test_fully_qualified_host_is_reported(self):
-        self.assertIsNotNone(S.SUSPICIOUS.search("srun: node042.hpc.example-univ.ac.jp"))
+        self.assertIsNotNone(
+            S.SUSPICIOUS.search("srun: node042.hpc.example-univ.ac.jp")
+        )
 
     def test_output_text_is_left_alone(self):
         text = (

@@ -125,7 +125,8 @@ class TestMSD(unittest.TestCase):
         geometry = pytest.importorskip("ase.geometry")
         frames = ase_io.read(self.path, index="100:", format="espresso-out")
         pos = [frames[0].positions.copy()]
-        for a, b in zip(frames, frames[1:]):
+        # itertools.pairwise needs Python 3.10; the plugin still supports 3.9.
+        for a, b in zip(frames, frames[1:]):  # noqa: RUF007
             step, _ = geometry.find_mic(b.positions - a.positions, b.cell, pbc=True)
             pos.append(pos[-1] + step)
         pos = np.array(pos)
@@ -252,7 +253,9 @@ class TestSpaceGroup(unittest.TestCase):
             structure = adaptor.AseAtomsAdaptor.get_structure(
                 ase_io.read(path, format="espresso-out")
             )
-            number = analyzer.SpacegroupAnalyzer(structure, symprec=1e-3).get_space_group_number()
+            number = analyzer.SpacegroupAnalyzer(
+                structure, symprec=1e-3
+            ).get_space_group_number()
             data = parse(path)
             ours = SY.space_group(data["atoms"], data["coords"], data["lattice"])
             self.assertEqual(ours["number"], number, name)

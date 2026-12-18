@@ -61,7 +61,10 @@ class TestDetection(unittest.TestCase):
         self.assertEqual(names, ["gr_pot.cube", "gr_pot.xsf", "gr_rho.cube"])
         # One entry per NEB run: the output, not its prefix.path too.
         self.assertEqual(
-            [os.path.basename(p) for _k, p in PP.find_files(os.path.join(SAMPLES, "neb_nh3"))],
+            [
+                os.path.basename(p)
+                for _k, p in PP.find_files(os.path.join(SAMPLES, "neb_nh3"))
+            ],
             ["nh3_neb.out"],
         )
 
@@ -170,7 +173,9 @@ class TestWorkFunction(unittest.TestCase):
         self.assertEqual(xsf["grid"], cube["grid"])
         self.assertLess(np.abs(xsf["blocks"][0] - cube["blocks"][0]).max(), 1e-3)
         self.assertTrue(
-            np.allclose(xsf["structure"]["lattice"], cube["structure"]["lattice"], atol=1e-4)
+            np.allclose(
+                xsf["structure"]["lattice"], cube["structure"]["lattice"], atol=1e-4
+            )
         )
 
     def test_bulk_has_no_vacuum(self):
@@ -182,7 +187,9 @@ class TestDipoleCorrectedSlab(unittest.TestCase):
     """2x2 graphene with a water molecule on one side, tefield + dipfield."""
 
     def setUp(self):
-        self.vol = V.read(os.path.join(expanded("volumetric_dipole"), "grw_dip_pot.cube"))
+        self.vol = V.read(
+            os.path.join(expanded("volumetric_dipole"), "grw_dip_pot.cube")
+        )
 
     def test_two_vacuum_levels(self):
         levels = V.vacuum_levels(self.vol)
@@ -213,7 +220,10 @@ class TestDipoleCorrectedSlab(unittest.TestCase):
 
 class TestCubeExport(unittest.TestCase):
     def test_round_trip_in_pp_units(self):
-        for path, kind in ((graphene("gr_pot.cube"), None), (water("wd_ab.cube"), None)):
+        for path, kind in (
+            (graphene("gr_pot.cube"), None),
+            (water("wd_ab.cube"), None),
+        ):
             vol = V.read(path, kind)
             text = V.to_cube_text(vol)
             with tempfile.TemporaryDirectory() as tmp:
@@ -223,8 +233,14 @@ class TestCubeExport(unittest.TestCase):
                 back = V.read(out, vol["kind"])
             # pp.x writes 5 significant digits; so does the export.
             scale = float(np.abs(vol["blocks"][0]).max())
-            self.assertLess(np.abs(back["blocks"][0] - vol["blocks"][0]).max(), 1e-5 * scale)
-            self.assertTrue(np.allclose(back["structure"]["coords"], vol["structure"]["coords"], atol=1e-5))
+            self.assertLess(
+                np.abs(back["blocks"][0] - vol["blocks"][0]).max(), 1e-5 * scale
+            )
+            self.assertTrue(
+                np.allclose(
+                    back["structure"]["coords"], vol["structure"]["coords"], atol=1e-5
+                )
+            )
 
     def test_summary(self):
         rows = dict(V.summary(V.read(graphene("gr_rho.cube"))))
@@ -236,7 +252,9 @@ class TestCubeExport(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "bad.cube")
             with open(path, "w", encoding="utf-8") as f:
-                f.write("t\nt\n 1 0 0 0\n 2 1 0 0\n 2 0 1 0\n 2 0 0 1\n 1 1 0 0 0\n1 2 3\n")
+                f.write(
+                    "t\nt\n 1 0 0 0\n 2 1 0 0\n 2 0 1 0\n 2 0 0 1\n 1 1 0 0 0\n1 2 3\n"
+                )
             with self.assertRaisesRegex(ValueError, "values for a"):
                 V.read(path)
             self.assertFalse(V.is_cube(os.path.join(tmp, "none.cube")))
@@ -253,7 +271,9 @@ class TestNEB(unittest.TestCase):
     def test_images(self):
         self.assertEqual(self.neb["atoms"], ["N", "H", "H", "H"])
         self.assertEqual(len(self.neb["images"]), 7)
-        self.assertAlmostEqual(self.neb["lattice"][0][0], 16.0 * 0.529177210903, places=6)
+        self.assertAlmostEqual(
+            self.neb["lattice"][0][0], 16.0 * 0.529177210903, places=6
+        )
         self.assertTrue(self.neb["converged"])
         self.assertEqual(self.neb["climbing"], 4)
 
@@ -262,7 +282,9 @@ class TestNEB(unittest.TestCase):
         self.assertEqual(self.neb["top_image"], 4)
         self.assertAlmostEqual(self.neb["forward_ev"], 0.333513, places=6)
         self.assertAlmostEqual(self.neb["reverse_ev"], 0.333536, places=6)
-        self.assertAlmostEqual(self.neb["forward_ev"], self.neb["activation"]["forward"], places=6)
+        self.assertAlmostEqual(
+            self.neb["forward_ev"], self.neb["activation"]["forward"], places=6
+        )
 
     def test_energies_match_the_dat_file(self):
         dat = np.loadtxt(nh3("nh3neb.dat"))
@@ -307,7 +329,9 @@ class TestNEB(unittest.TestCase):
                 )
             with open(os.path.join(tmp, "nh3_neb.out"), "w", encoding="utf-8") as f:
                 f.write(text)
-            self.assertFalse(NEB.read_neb(os.path.join(tmp, "nh3_neb.out"))["converged"])
+            self.assertFalse(
+                NEB.read_neb(os.path.join(tmp, "nh3_neb.out"))["converged"]
+            )
 
     def test_minimum_image_distance(self):
         lattice = [[10.0, 0, 0], [0, 10.0, 0], [0, 0, 10.0]]

@@ -1808,6 +1808,6 @@ class PostProcessingDialog(QDialog):
 
 # Registers the windows for pp.x grids and neb.x runs (after WINDOWS exists).
 # pylint: disable=wrong-import-position,unused-import,cyclic-import
-from . import extra_windows  # noqa: F401,E402  # isort: skip
+from . import extra_windows  # noqa: F401  # isort: skip
 
 # pylint: enable=wrong-import-position,unused-import,cyclic-import

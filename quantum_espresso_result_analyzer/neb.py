@@ -76,9 +76,13 @@ def _outputs(directory):
     out = []
     for name in names:
         full = os.path.join(directory, name)
-        if os.path.isfile(full) and not name.endswith(_SUFFIXES + (".in",)):
-            if os.path.getsize(full) < 200_000_000 and is_neb_output(full):
-                out.append(full)
+        if (
+            os.path.isfile(full)
+            and not name.endswith((*_SUFFIXES, ".in"))
+            and os.path.getsize(full) < 200_000_000
+            and is_neb_output(full)
+        ):
+            out.append(full)
     return out
 
 
@@ -135,7 +139,9 @@ def read_path_file(path):
                 if len(parts) < 3 or lines[j].strip().startswith("Image:"):
                     break
                 try:
-                    xyz = [float(v.replace("D", "E")) * BOHR_TO_ANGSTROM for v in parts[:3]]
+                    xyz = [
+                        float(v.replace("D", "E")) * BOHR_TO_ANGSTROM for v in parts[:3]
+                    ]
                 except ValueError:
                     break
                 coords.append(xyz)
@@ -223,7 +229,9 @@ def read_output(path):
         out["path_length_bohr"] = float(length[0]) if length else None
         before = blocks[-2]
         for direction, value in _ACTIVATION.findall(before):
-            out["activation"]["forward" if direction == "->" else "reverse"] = float(value)
+            out["activation"]["forward" if direction == "->" else "reverse"] = float(
+                value
+            )
     return out
 
 
@@ -237,9 +245,21 @@ def _inverse3(m):
     if abs(det) < 1e-12:
         return None
     cof = [
-        [b[1] * c[2] - b[2] * c[1], a[2] * c[1] - a[1] * c[2], a[1] * b[2] - a[2] * b[1]],
-        [b[2] * c[0] - b[0] * c[2], a[0] * c[2] - a[2] * c[0], a[2] * b[0] - a[0] * b[2]],
-        [b[0] * c[1] - b[1] * c[0], a[1] * c[0] - a[0] * c[1], a[0] * b[1] - a[1] * b[0]],
+        [
+            b[1] * c[2] - b[2] * c[1],
+            a[2] * c[1] - a[1] * c[2],
+            a[1] * b[2] - a[2] * b[1],
+        ],
+        [
+            b[2] * c[0] - b[0] * c[2],
+            a[0] * c[2] - a[2] * c[0],
+            a[2] * b[0] - a[0] * b[2],
+        ],
+        [
+            b[0] * c[1] - b[1] * c[0],
+            a[1] * c[0] - a[0] * c[1],
+            a[0] * b[1] - a[1] * b[0],
+        ],
     ]
     return [[v / det for v in row] for row in cof]
 
@@ -280,7 +300,10 @@ def read_neb(path):
     if not images and info["rows"]:
         # No .path file: the energies of the output, with the .axsf positions.
         images = [
-            {"energy_ev": info["rows"][n][0], "coords": frames[n - 1] if n - 1 < len(frames) else []}
+            {
+                "energy_ev": info["rows"][n][0],
+                "coords": frames[n - 1] if n - 1 < len(frames) else [],
+            }
             for n in sorted(info["rows"])
         ]
     if not images:
@@ -318,7 +341,12 @@ def read_neb(path):
 
 def barrier(images):
     """{"forward_ev", "reverse_ev", "reaction_ev", "top_image"} from the image energies."""
-    out = {"forward_ev": None, "reverse_ev": None, "reaction_ev": None, "top_image": None}
+    out = {
+        "forward_ev": None,
+        "reverse_ev": None,
+        "reaction_ev": None,
+        "top_image": None,
+    }
     if len(images) < 2:
         return out
     top = max(images, key=lambda i: i["relative_ev"])

@@ -109,7 +109,9 @@ class TestStructurePanel(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = os.path.join(tmp, "rdf.csv")
             with (
-                patch.object(PANEL.QFileDialog, "getSaveFileName", return_value=(out, "")),
+                patch.object(
+                    PANEL.QFileDialog, "getSaveFileName", return_value=(out, "")
+                ),
                 patch.object(PANEL, "notify"),
             ):
                 self.p.export_csv()
@@ -131,7 +133,9 @@ class TestStructurePanel(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             bad = os.path.join(tmp, "missing", "x.csv")
             with (
-                patch.object(PANEL.QFileDialog, "getSaveFileName", return_value=(bad, "")),
+                patch.object(
+                    PANEL.QFileDialog, "getSaveFileName", return_value=(bad, "")
+                ),
                 patch.object(PANEL.QMessageBox, "critical") as critical,
             ):
                 self.p.export_csv()
@@ -165,13 +169,19 @@ class TestEffectiveMassText(unittest.TestCase):
             "vbm": [{"direction": 1, "mass": 0.3, "reliable": False}],
             "cbm": [{"direction": -1, "mass": float("inf"), "reliable": False}],
         }
-        text = BANDS.effective_mass_text(result, {}, [[0, 0, 0], [0.1, 0, 0], [0.2, 0, 0]])
+        text = BANDS.effective_mass_text(
+            result, {}, [[0, 0, 0], [0.1, 0, 0], [0.2, 0, 0]]
+        )
         self.assertIn("CBM (inf) backward", text)
         self.assertIn("VBM (0.30) forward", text)
 
     def test_nothing(self):
         self.assertEqual(BANDS.effective_mass_text(None), "")
-        empty = {"gap": {"vbm": {"k_index": 0}, "cbm": {"k_index": 0}}, "vbm": [], "cbm": []}
+        empty = {
+            "gap": {"vbm": {"k_index": 0}, "cbm": {"k_index": 0}},
+            "vbm": [],
+            "cbm": [],
+        }
         self.assertEqual(BANDS.effective_mass_text(empty), "")
 
     def test_scf_grid_has_no_masses(self):
@@ -184,7 +194,9 @@ class TestSpaceGroupRow(unittest.TestCase):
     def test_crystal(self):
         pytest.importorskip("spglib")
         rows = dict(PROPS.property_rows(parse(os.path.join(SAMPLES, "si_scf.out"))))
-        self.assertEqual(rows["Space group"], "Fd-3m (No. 227, cubic); spglib, by element")
+        self.assertEqual(
+            rows["Space group"], "Fd-3m (No. 227, cubic); spglib, by element"
+        )
 
     def test_molecule_in_a_box_has_none(self):
         data = parse(os.path.join(SAMPLES, "h2o_relax.out"))

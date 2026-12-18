@@ -302,9 +302,7 @@ class BandsDialog(QDialog):
         )
         layout.addWidget(self.lbl_gap)
         view = dict(self.bands, kpoints=self.kpoints)
-        self.masses = (
-            effective_mass.masses(data, view, self.jumps) if is_path else None
-        )
+        self.masses = effective_mass.masses(data, view, self.jumps) if is_path else None
         self.lbl_masses = QLabel(
             effective_mass_text(self.masses, self.direction_labels(), self.kpoints)
         )

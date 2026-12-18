@@ -66,14 +66,18 @@ class TestVolumetricWindow(unittest.TestCase):
         w = self.window("volumetric_graphene", "gr_pot.cube")
         text = w.lbl_info.text()
         self.assertIn("Vacuum level 2.568 eV", text)
-        self.assertIn("work function 4.454 eV (E_F -1.8864 eV from gr_slab_scf.out)", text)
+        self.assertIn(
+            "work function 4.454 eV (E_F -1.8864 eV from gr_slab_scf.out)", text
+        )
         self.assertNotIn("WARNING", text)
 
     def test_dipole_corrected_slab(self):
         w = self.window("volumetric_dipole", "grw_dip_pot.cube")
         text = w.lbl_info.text()
         self.assertIn("Vacuum level 3.643 eV above the slab, 0.999 eV below", text)
-        self.assertIn("work function 6.770 eV (upper side), 4.126 eV (lower side)", text)
+        self.assertIn(
+            "work function 6.770 eV (upper side), 4.126 eV (lower side)", text
+        )
         self.assertNotIn("WARNING", text)
 
     def test_xsf_of_a_plot_only_run(self):
@@ -94,7 +98,10 @@ class TestVolumetricWindow(unittest.TestCase):
             with open(os.path.join(folder, "gr_slab_scf.out"), encoding="utf-8") as f:
                 text = f.read()
             with open(os.path.join(tmp, "gr_slab_scf.out"), "w", encoding="utf-8") as f:
-                f.write(text + "\n     convergence NOT achieved after 100 iterations: stopping\n")
+                f.write(
+                    text
+                    + "\n     convergence NOT achieved after 100 iterations: stopping\n"
+                )
             w = X.VolumetricDialog(hub_for(), os.path.join(tmp, "gr_pot.cube"))
             self.assertIn("SCF of this run did not converge", w.lbl_info.text())
 
@@ -127,7 +134,11 @@ class TestVolumetricWindow(unittest.TestCase):
         self.assertIn("2.000 eV (upper side), 1.000 eV (lower side)", text)
         self.assertIn("not the electrostatic potential", text)
         self.assertIn("not flat in the vacuum", text)
-        text = "; ".join(X.potential_lines({"plot_num": 1}, dict(levels, lower=3.0, flat=0.0), None, ""))
+        text = "; ".join(
+            X.potential_lines(
+                {"plot_num": 1}, dict(levels, lower=3.0, flat=0.0), None, ""
+            )
+        )
         self.assertIn("includes V_xc", text)
         self.assertIn("no Fermi energy", text)
 
@@ -201,7 +212,9 @@ class TestNEBWindow(unittest.TestCase):
         self.assertEqual(len(args[2]), 3)
 
     def test_barrier_text_variants(self):
-        self.assertEqual(X.barrier_text({"forward_ev": None}), "No energies to give a barrier.")
+        self.assertEqual(
+            X.barrier_text({"forward_ev": None}), "No energies to give a barrier."
+        )
         base = dict(self.w.neb, converged=False)
         self.assertIn("did not converge", X.barrier_text(base))
         self.assertIn("convergence unknown", X.barrier_text(dict(base, converged=None)))
@@ -235,7 +248,9 @@ class TestOpening(unittest.TestCase):
         with patch.object(PW, "QListWidgetItem", wraps=PW.QListWidgetItem) as item:
             PW.PostProcessingDialog(hub_for(), os.path.join(SAMPLES, "neb_nh3"))
         titles = [c.args[0] for c in item.call_args_list]
-        self.assertTrue(any(t.startswith("Nudged elastic band (neb.x)") for t in titles))
+        self.assertTrue(
+            any(t.startswith("Nudged elastic band (neb.x)") for t in titles)
+        )
 
 
 if __name__ == "__main__":

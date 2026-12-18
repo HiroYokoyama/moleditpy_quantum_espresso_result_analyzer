@@ -94,7 +94,8 @@ def _cube_header_ok(path):
         for line in lines[3:6]:
             parts = line.split()
             int(parts[0])
-            [float(v) for v in parts[1:4]]
+            for v in parts[1:4]:
+                float(v)
     except (IndexError, ValueError):
         return False
     return True
@@ -185,7 +186,7 @@ def pp_source(path):
         _fill(found, text, directory)
         filepp = _value(text, "filepp(1)") or _value(text, "filplot")
         if found["plot_num"] is None and filepp:
-            for other, other_text in inputs:
+            for _other, other_text in inputs:
                 if os.path.basename(_value(other_text, "filplot") or "") == (
                     os.path.basename(filepp)
                 ):
@@ -243,7 +244,7 @@ def _numbers(text):
     return np.array(text.split(), dtype=float)
 
 
-def read_cube(path):
+def read_cube(path):  # pylint: disable=too-many-locals
     """(structure, grid, values in pp.x's units with shape grid) of a cube file.
 
     The structure is in Angstrom; the cell is the grid's voxel vectors times
@@ -262,7 +263,9 @@ def read_cube(path):
         grid.append(int(parts[0]))
         voxels.append([float(v) for v in parts[1:4]])
     if nat < 0:
-        raise ValueError("cube files with orbital lists (negative atom count) are not read")
+        raise ValueError(
+            "cube files with orbital lists (negative atom count) are not read"
+        )
     # A positive count means Bohr; a negative one Angstrom.
     to_angstrom = BOHR_TO_ANGSTROM if grid[0] > 0 else 1.0
     grid = [abs(g) for g in grid]
@@ -527,15 +530,12 @@ def to_cube_text(vol, block=0, title=None):  # pylint: disable=too-many-locals
     data = vol["blocks"][block] / _SCALE[vol["kind"]]
     structure = vol["structure"]
     lat = np.array(structure["lattice"], dtype=float) / BOHR_TO_ANGSTROM
-    origin = (
-        np.array(structure.get("origin") or [0.0, 0.0, 0.0]) / BOHR_TO_ANGSTROM
-    )
+    origin = np.array(structure.get("origin") or [0.0, 0.0, 0.0]) / BOHR_TO_ANGSTROM
     grid = vol["grid"]
     lines = [
         title or os.path.basename(vol["path"]),
         f"{vol['kind']} ({QE_UNITS[vol['kind']]}), written by the QE Result Analyzer",
-        f"{len(structure['atoms']):5d}"
-        + "".join(f"{v:12.6f}" for v in origin),
+        f"{len(structure['atoms']):5d}" + "".join(f"{v:12.6f}" for v in origin),
     ]
     for i in range(3):
         step = lat[i] / grid[i]

@@ -191,7 +191,9 @@ class VolumetricDialog(PlotDialog):  # pylint: disable=too-many-instance-attribu
                 )
             else:
                 for side in ("upper", "lower"):
-                    ax.axhline(levels[side], color="#c0392b", linewidth=0.8, linestyle="--")
+                    ax.axhline(
+                        levels[side], color="#c0392b", linewidth=0.8, linestyle="--"
+                    )
                 fermi, source = run_fermi(self.vol, self.hub)
                 lines.extend(potential_lines(self.vol, levels, fermi, source))
         self.lbl_info.setText("; ".join(lines))
@@ -223,7 +225,9 @@ class VolumetricDialog(PlotDialog):  # pylint: disable=too-many-instance-attribu
 
     def export_cube(self, *_args):
         """Save the shown grid as a Gaussian cube file."""
-        default = get_default_export_path(self.path, suffix="_export", extension=".cube")
+        default = get_default_export_path(
+            self.path, suffix="_export", extension=".cube"
+        )
         path, _ = QFileDialog.getSaveFileName(
             self, "Export cube", default, "Gaussian cube (*.cube)"
         )
@@ -336,7 +340,11 @@ def image_rows(neb_result):
         rows.append(
             [
                 str(image["index"])
-                + (" (climbing)" if image["index"] == neb_result.get("climbing") else ""),
+                + (
+                    " (climbing)"
+                    if image["index"] == neb_result.get("climbing")
+                    else ""
+                ),
                 f"{image['coordinate']:.4f}",
                 "" if rel is None else f"{rel:.6f}",
                 "" if error is None else f"{error:.4f}",
