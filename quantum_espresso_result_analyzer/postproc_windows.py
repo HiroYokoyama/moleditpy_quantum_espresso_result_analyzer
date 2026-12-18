@@ -1715,7 +1715,8 @@ def open_postproc_file(hub, path):
             "Post-processing",
             f"{os.path.basename(path)} is not a file this analyzer reads.\n\n"
             "Supported: projwfc.x (PDOS files, output), dos.x, bands.x, matdyn.x "
-            "(frequencies, DOS, modes), ph.x dyn files with dynmat.x output, epsilon.x.",
+            "(frequencies, DOS, modes), ph.x dyn files with dynmat.x output, epsilon.x, "
+            "pp.x cube / XSF files and neb.x runs.",
         )
         return False
     try:
@@ -1803,3 +1804,10 @@ class PostProcessingDialog(QDialog):
         )
         if path:
             open_postproc_file(self.hub, path)
+
+
+# Registers the windows for pp.x grids and neb.x runs (after WINDOWS exists).
+# pylint: disable=wrong-import-position,unused-import,cyclic-import
+from . import extra_windows  # noqa: F401,E402  # isort: skip
+
+# pylint: enable=wrong-import-position,unused-import,cyclic-import
