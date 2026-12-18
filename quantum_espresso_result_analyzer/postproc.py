@@ -15,7 +15,11 @@ matdyn.x           ``fldos`` (phonon DOS, per atom)            ``phdos``
 matdyn.x           ``flvec`` / ``fleig`` (modes at each q)     ``modes``
 ph.x / dynmat.x    ``fildyn`` at Gamma, dynmat.x output        ``dyn``
 epsilon.x          ``epsr_*.dat``, ``epsi_*.dat``, ...         ``eps``
+pp.x               cube / XSF grid (``output_format`` 6 / 5)   ``volumetric``
+neb.x              its standard output, ``prefix.path``        ``neb``
 =================  ==========================================  ============
+
+The grids and NEB runs are read in volumetric.py and neb.py.
 
 Every function is pure: no Qt, no plotting, no numpy.
 """
@@ -26,7 +30,7 @@ import math
 import os
 import re
 
-from . import klabels
+from . import klabels, neb, volumetric
 from .constants import BOHR_TO_ANGSTROM
 
 CM1_PER_THZ = 33.35641
@@ -45,6 +49,8 @@ KIND_TITLES = {
     "dyn": "Gamma-point modes, IR / Raman (ph.x, dynmat.x)",
     "modes": "Phonon modes along the q path (matdyn.x flvec / fleig)",
     "eps": "Dielectric function (epsilon.x)",
+    "volumetric": "Volumetric data, work function (pp.x cube / XSF)",
+    "neb": "Nudged elastic band (neb.x)",
 }
 
 
@@ -109,6 +115,10 @@ def detect_kind(path):
         return "pdos"
     if re.match(r"(epsr|epsi|eels|ieps|epstot)_.+\.dat$", name):
         return "eps"
+    if volumetric.is_cube(path) or volumetric.is_xsf_grid(path):
+        return "volumetric"
+    if neb.is_path_file(path):
+        return "neb"
     head = _head(path)
     program = _program(head)
     if program == "PROJWFC":
@@ -117,6 +127,8 @@ def detect_kind(path):
         return "filband"
     if program == "DYNMAT":
         return "dyn"
+    if program == "NEB":
+        return "neb"
     stripped = head.lstrip()
     if stripped.startswith("Dynamical matrix file"):
         return "dyn"
@@ -211,6 +223,9 @@ def find_files(directory):
             continue  # one entry per epsilon.x run
         if kind:
             out.append((kind, path))
+    # A neb.x run: its output, rather than its prefix.path as well.
+    if any(k == "neb" and not p.endswith(".path") for k, p in out):
+        out = [(k, p) for k, p in out if not (k == "neb" and p.endswith(".path"))]
     return out
 
 

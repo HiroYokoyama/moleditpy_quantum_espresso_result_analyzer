@@ -1,0 +1,10 @@
+&inputpp
+  prefix = 'wdb'
+  outdir = './tmp_wdb'
+  filplot = 'wd_b.rho'
+  plot_num = 0
+/
+&plot
+  nfile = 1, filepp(1) = 'wd_b.rho', weight(1) = 1.0
+  iflag = 3, output_format = 6, fileout = 'wd_b.cube'
+/

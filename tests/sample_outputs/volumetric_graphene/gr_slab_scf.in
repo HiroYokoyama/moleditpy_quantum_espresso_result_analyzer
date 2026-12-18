@@ -1,0 +1,21 @@
+&control
+  calculation = 'scf'
+  prefix = 'gr'
+  outdir = './tmp_gr'
+  pseudo_dir = '.'
+/
+&system
+  ibrav = 4, celldm(1) = 4.6487, celldm(3) = 6.0976, nat = 2, ntyp = 1
+  ecutwfc = 30.0
+  occupations = 'smearing', smearing = 'mv', degauss = 0.02
+/
+&electrons
+  conv_thr = 1.0d-9
+/
+ATOMIC_SPECIES
+ C 12.011 C.UPF
+ATOMIC_POSITIONS crystal
+ C 0.333333333 0.666666667 0.5
+ C 0.666666667 0.333333333 0.5
+K_POINTS automatic
+ 12 12 1 0 0 0

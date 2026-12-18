@@ -4,6 +4,40 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 1.2.0 — 2026-12-18
+
+New analyses, ported from the VASP Result Analyzer and checked against real
+Quantum ESPRESSO 7.4.1 runs (pw.x, pp.x, average.x, neb.x), with ASE,
+pymatgen and spglib where they apply.
+
+### Added
+
+- **RDF / MSD tab** for MD runs (`calculation='md'`): g(r) between two
+  species over every periodic image (default r max 6 Å) with the
+  coordination number n(r); the mean squared displacement per species,
+  unwrapped by the minimum image between steps, and the diffusion
+  coefficient from a fit over 20-50 % of the lag times; CSV export.
+- **Effective masses** at the VBM and CBM of a `bands` run, from the
+  parabola through the edge and the next two k points on each side
+  (k points in 2π/alat turned into 1/Å). Values are bracketed as unreliable
+  when the band is not parabolic over them (more than 0.25 eV) or the edge
+  is not the extremum; each direction is named by the corner it heads to.
+- **Space group** row in Properties through optional spglib (symprec
+  1e-3), left out for a molecule in a box.
+- **pp.x volumetric data** (cube and XSF): the quantity is read from
+  `plot_num` in the pp.x input or output beside the file, a charge is
+  shown in e/Å³ and a potential in eV; planar average along any cell
+  vector, the integral in electrons, the vacuum level on both sides of a
+  slab and the work function with the run's Fermi energy (warnings for a
+  vacuum that is not flat, an unconverged SCF and a `plot_num` other than
+  11); charge difference (whole minus parts, same cell and grid); cube
+  export in pp.x's units.
+- **neb.x runs**: the energy of each image along the cumulative
+  minimum-image distance, joined by straight lines only (nothing between
+  the images is computed); the barrier from the highest image; error,
+  frozen and climbing image from the neb.x output; each image in the 3D
+  view.
+
 ## 1.1.3 — 2026-12-18
 
 ### Other

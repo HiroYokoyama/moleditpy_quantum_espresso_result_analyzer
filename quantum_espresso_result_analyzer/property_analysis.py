@@ -16,7 +16,15 @@ from PySide6.QtWidgets import (
 from .bandgap import gap_rows
 from .energy_analysis import energy_rows
 from .parser_electronic import RY_TO_EV
+from .symmetry import space_group
 from .tables import _make_table
+
+
+def _space_group(data):
+    """The space group of the structure shown, when spglib is installed; else None."""
+    if data.get("isolated_molecule"):
+        return None  # a molecule in a box: the box's group says nothing
+    return space_group(data.get("atoms"), data.get("coords"), data.get("lattice"))
 
 
 def property_rows(data):
@@ -30,6 +38,17 @@ def property_rows(data):
     rows.extend([label, value] for label, value in data.get("settings") or [])
     if data.get("symmetry"):
         rows.append(["Symmetry", data["symmetry"]])
+    group = _space_group(data)
+    if group:
+        rows.append(
+            [
+                "Space group",
+                (
+                    f"{group['symbol']} (No. {group['number']}, {group['crystal_system']});"
+                    " spglib, by element"
+                ),
+            ]
+        )
     energy = data.get("final_energy_ry")
     if energy is not None:
         rows.append(["Total energy", f"{energy:.8f} Ry ({energy * RY_TO_EV:.6f} eV)"])
