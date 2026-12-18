@@ -4,7 +4,7 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
-## 1.2.0
+## 1.2.0 — 2026-12-18
 
 New analyses, ported from the VASP Result Analyzer and checked against real
 Quantum ESPRESSO 7.4.1 runs (pw.x, pp.x, average.x, neb.x), with ASE,
