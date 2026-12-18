@@ -75,7 +75,8 @@ All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
   running; with the file's modification time and the Quantum ESPRESSO
   version.
 - **Properties**: calculation type, energies and energy terms, BFGS steps,
-  k points, the Fermi energy or highest occupied level, and timing.
+  k points, the Fermi energy or highest occupied level, timing, and the space
+  group (with the optional spglib; left out for a molecule in a box).
 - **Structure and cell**: the final structure goes into the 3D view with its
   unit cell drawn as a box. The cell is also stored on the molecule (File >
   Attach Unit Cell), so the Quantum ESPRESSO Input Generator and other plugins
@@ -101,7 +102,10 @@ All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
   they come from the input beside the output (the file pw.x names in
   "Reading input from", or the output's own name with `.in`; `K_POINTS`
   comments such as `0.5 0.5 0.5 10 ! L`), else from the standard names of
-  the cubic lattices (ibrav 1-3); Γ is recognised in any lattice.
+  the cubic lattices (ibrav 1-3); Γ is recognised in any lattice. For a
+  `bands` run, the effective masses at the VBM and CBM come from the band
+  curvature on each side of the edge (bracketed where the path is too coarse
+  or the band is not parabolic).
 - **Forces**: forces per atom in Ry/Bohr as pw.x prints them, and a
   convergence graph of the force, energy and cell-gradient criteria.
 - **Optimization / MD**: energy against step for `relax`, `vc-relax` and `md`,
@@ -109,7 +113,10 @@ All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
   export, a Cell tab
   with lengths, angles and volume for `vc-relax`, and for `md` and `vc-md` an
   MD tab: temperature, kinetic, potential and conserved energy against time,
-  the mean temperature and the drift of the conserved energy per ps.
+  the mean temperature and the drift of the conserved energy per ps. MD runs
+  also get an RDF / MSD tab: g(r) of any pair of species with the
+  coordination number, and the mean squared displacement per species with a
+  diffusion coefficient from its slope.
 - **Post-processing**: the Post-processing button lists the files of the
   programs run after pw.x that sit beside the output, and opens any other by
   Browse or by dropping it on the analyzer window:
@@ -128,7 +135,14 @@ All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
   - for either, the selected mode in the 3D view, with an arrow on each atom
     or moving, on a supercell where each cell moves with its phase
     exp(iq·R), and saved as a GIF;
-  - epsilon.x: real and imaginary dielectric function, EELS.
+  - epsilon.x: real and imaginary dielectric function, EELS;
+  - pp.x cube or XSF grids: the planar average along any cell vector, the
+    integral in electrons, and for the potential (`plot_num = 11`) the
+    vacuum levels of a slab and the work function; charge differences
+    (whole system minus its parts) and cube export;
+  - neb.x: the energy of each image along the reaction coordinate, joined
+    by straight lines (nothing between the images is computed), the barrier
+    from the highest image, and each image in the 3D view.
 
   E_F comes from the same run, matched by the `prefix` in the inputs beside
   the files (dos.x first, then the pw.x output).
