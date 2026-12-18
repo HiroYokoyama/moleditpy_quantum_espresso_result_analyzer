@@ -1,0 +1,6 @@
+&inputpp
+/
+&plot
+  nfile = 1, filepp(1) = 'gr.pot', weight(1) = 1.0
+  iflag = 3, output_format = 5, fileout = 'gr_pot.xsf'
+/

@@ -1,0 +1,46 @@
+BEGIN
+BEGIN_PATH_INPUT
+&PATH
+  string_method = 'neb'
+  nstep_path = 100
+  num_of_images = 7
+  opt_scheme = 'broyden'
+  CI_scheme = 'auto'
+  first_last_opt = .true.
+  path_thr = 0.05
+  k_max = 0.3, k_min = 0.2
+/
+END_PATH_INPUT
+BEGIN_ENGINE_INPUT
+&control
+  prefix = 'nh3neb'
+  outdir = './tmp_neb'
+  pseudo_dir = '.'
+/
+&system
+  ibrav = 1, celldm(1) = 16.0, nat = 4, ntyp = 2
+  ecutwfc = 30.0, ecutrho = 240.0
+/
+&electrons
+  conv_thr = 1.0d-9
+/
+ATOMIC_SPECIES
+ N 14.007 N-PBE.upf
+ H 1.008 HUSPBE.RRKJ3
+BEGIN_POSITIONS
+FIRST_IMAGE
+ATOMIC_POSITIONS angstrom
+ N 4.0000 4.0000 4.3864
+ H 4.9440 4.0000 4.0000
+ H 3.5280 4.8176 4.0000
+ H 3.5280 3.1824 4.0000
+LAST_IMAGE
+ATOMIC_POSITIONS angstrom
+ N 4.0000 4.0000 3.6136
+ H 4.9440 4.0000 4.0000
+ H 3.5280 4.8176 4.0000
+ H 3.5280 3.1824 4.0000
+END_POSITIONS
+K_POINTS gamma
+END_ENGINE_INPUT
+END

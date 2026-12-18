@@ -5,6 +5,7 @@ Sample outputs must not carry the machine, the user or a path, and the
 sanitizer that prepares them must remove what Quantum ESPRESSO and MPI print.
 """
 
+import gzip
 import importlib.util
 import os
 import tempfile
@@ -24,8 +25,13 @@ class TestSamplesAreClean(unittest.TestCase):
     def test_no_path_host_or_address(self):
         for folder, _dirs, names in os.walk(_SAMPLES):
             for name in sorted(names):
-                with open(os.path.join(folder, name), encoding="utf-8") as f:
-                    text = f.read()
+                path = os.path.join(folder, name)
+                if name.endswith(".gz"):
+                    with gzip.open(path, "rt", encoding="utf-8") as f:
+                        text = f.read()
+                else:
+                    with open(path, encoding="utf-8") as f:
+                        text = f.read()
                 self.assertIsNone(S.SUSPICIOUS.search(text), name)
 
 

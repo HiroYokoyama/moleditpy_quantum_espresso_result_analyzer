@@ -1,0 +1,10 @@
+&inputpp
+  prefix = 'gr'
+  outdir = './tmp_gr'
+  filplot = 'gr.rho'
+  plot_num = 0
+/
+&plot
+  nfile = 1, filepp(1) = 'gr.rho', weight(1) = 1.0
+  iflag = 3, output_format = 6, fileout = 'gr_rho.cube'
+/

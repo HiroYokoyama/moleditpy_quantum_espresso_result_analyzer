@@ -1,0 +1,21 @@
+&control
+  calculation = 'scf'
+  prefix = 'wda'
+  outdir = './tmp_wda'
+  pseudo_dir = '.'
+/
+&system
+  ibrav = 8, A = 9.0, B = 7.0, C = 7.0, nat = 3, ntyp = 2
+  ecutwfc = 30.0
+/
+&electrons
+  conv_thr = 1.0d-9
+/
+ATOMIC_SPECIES
+ O 15.999 O-q6.gth
+ H 1.008 H-q1.gth
+ATOMIC_POSITIONS angstrom
+O   3.000  3.500  3.500
+H   3.957  3.500  3.500
+H   2.760  4.427  3.500
+K_POINTS gamma
