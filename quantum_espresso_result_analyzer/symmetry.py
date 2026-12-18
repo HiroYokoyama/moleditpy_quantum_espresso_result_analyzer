@@ -43,13 +43,19 @@ def space_group(atoms, coords, lattice, symprec=SYMPREC):
         frac = np.asarray(coords, dtype=float) @ np.linalg.inv(cell)
         numbers = [atomic_number(a) or 0 for a in atoms]
         data = spglib.get_symmetry_dataset((cell, frac, numbers), symprec=symprec)
-    except (ValueError, TypeError, np.linalg.LinAlgError):
+    # spglib raises SpglibError / SpglibCppError (new error handling), or
+    # returns None (old): either way there is no group to show.
+    except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught
         return None
     if data is None:
         return None
-    number = int(data.number)
+    if isinstance(data, dict):  # spglib before 2.5
+        number, symbol = data.get("number"), data.get("international")
+    else:
+        number, symbol = data.number, data.international
+    number = int(number)
     return {
-        "symbol": str(data.international),
+        "symbol": str(symbol),
         "number": number,
         "crystal_system": crystal_system(number),
     }

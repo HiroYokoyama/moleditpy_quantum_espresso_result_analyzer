@@ -132,7 +132,10 @@ class StructurePanel(QWidget):  # pylint: disable=too-many-instance-attributes
             self.steps, a, b, self.spin_rmax.value(), self.spin_dr.value(), skip
         )
         if self.result is None:
-            self.lbl_summary.setText("No atoms of that pair.")
+            if not md_structure.md_frames(self.steps)[skip:]:
+                self.lbl_summary.setText("No MD steps left after the skipped ones.")
+            else:
+                self.lbl_summary.setText("No atoms of that pair.")
             return
         r, g = self.result["r"], self.result["g"]
         self.ax.plot(r, g, color="#1f4e9c", label="g(r)")

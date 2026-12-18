@@ -124,6 +124,7 @@ class VolumetricDialog(PlotDialog):  # pylint: disable=too-many-instance-attribu
         super().__init__(parent, path, "Volumetric data (pp.x)")
         self.original = volumetric.read(path)
         self.vol = self.original
+        self.parts = []
         self.combo_kind = self.combo("Quantity:", KINDS, self.change_kind)
         self.combo_kind.blockSignals(True)
         self.combo_kind.setCurrentIndex(
@@ -214,9 +215,17 @@ class VolumetricDialog(PlotDialog):  # pylint: disable=too-many-instance-attribu
         )
         if not paths:
             return
-        parts = [volumetric.read(p, self.vol["kind"]) for p in paths]
+        parts = []
+        for p in paths:
+            part = volumetric.read(p)
+            if part["plot_num"] is None:  # nothing beside it says: as this one
+                part = volumetric.with_kind(part, self.vol["kind"])
+            parts.append(part)
+        # Raises when a part holds another quantity (its own plot_num).
         self.vol = volumetric.difference(self.vol, *parts)
-        names = " - ".join(os.path.basename(p) for p in paths)
+        # A second click subtracts more parts: the title lists them all.
+        self.parts.extend(os.path.basename(p) for p in paths)
+        names = " - ".join(self.parts)
         self.setWindowTitle(
             f"Volumetric data (pp.x) - {os.path.basename(self.path)} - {names}"
         )

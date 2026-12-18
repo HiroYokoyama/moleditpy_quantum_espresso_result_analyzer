@@ -153,6 +153,23 @@ class TestVolumetricWindow(unittest.TestCase):
         self.assertFalse(w.combo_kind.isEnabled())
         with patch.object(X.QFileDialog, "getOpenFileNames", return_value=([], "")):
             w.make_difference()  # cancelled: nothing changes
+        # A second click subtracts more: the title names every part.
+        with patch.object(
+            X.QFileDialog, "getOpenFileNames", return_value=(parts[:1], "")
+        ):
+            w.make_difference()
+        self.assertIn("Integral: -8.0000 electrons", w.lbl_info.text())
+        self.assertEqual(w.parts, ["wd_a.cube", "wd_b.cube", "wd_a.cube"])
+
+    def test_difference_refuses_another_quantity(self):
+        # A potential picked by mistake is not subtracted as a charge.
+        w = self.window("volumetric_graphene", "gr_rho.cube")
+        pot = os.path.join(expanded("volumetric_graphene"), "gr_pot.cube")
+        with (
+            patch.object(X.QFileDialog, "getOpenFileNames", return_value=([pot], "")),
+            self.assertRaisesRegex(ValueError, "holds a potential"),
+        ):
+            w.make_difference()
 
     def test_export_cube(self):
         w = self.window("volumetric_graphene", "gr_rho.cube")
@@ -165,7 +182,8 @@ class TestVolumetricWindow(unittest.TestCase):
                 w.export_cube()
             with open(out, encoding="utf-8") as f:
                 head = f.read(200)
-            self.assertIn("charge (e/bohr³)", head)
+            self.assertIn("charge (e/bohr^3)", head)
+            self.assertTrue(head.isascii())
             with patch.object(X.QFileDialog, "getSaveFileName", return_value=("", "")):
                 w.export_cube()
             bad = os.path.join(tmp, "missing", "x.cube")

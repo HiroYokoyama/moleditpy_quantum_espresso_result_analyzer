@@ -184,6 +184,20 @@ class TestWorkFunction(unittest.TestCase):
         vol = V.read(water("wd_ab.cube"), V.POTENTIAL)
         self.assertIsNone(V.vacuum_levels(vol))  # gaps of 4 A at most
 
+    def test_grid_without_atoms(self):
+        # An XSF DATAGRID without PRIMCOORD, or a cube with no atoms.
+        structure = {
+            "atoms": [],
+            "coords": [],
+            "lattice": [[2.0, 0, 0], [0, 2.0, 0], [0, 0, 20.0]],
+            "origin": [0.0, 0.0, 0.0],
+        }
+        z, height = V.atom_heights(structure)
+        self.assertEqual(len(z), 0)
+        self.assertAlmostEqual(height, 20.0)
+        vol = {"kind": V.POTENTIAL, "blocks": [np.zeros((2, 2, 4))]}
+        self.assertIsNone(V.vacuum_levels(dict(vol, structure=structure)))
+
     def test_one_plane_along_the_axis(self):
         # A grid with a single plane along the normal: no IndexError.
         vol = {

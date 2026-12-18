@@ -116,8 +116,13 @@ def rdf(steps, species_a="All", species_b="All", r_max=None, dr=0.02, skip=0):
     density_b = 0.0
     for _atoms, coords, lattice, _t in frames:
         shifts = _translations(lattice, edges[-1])
-        a = coords[mask_a]
-        b = coords[mask_b]
+        # pw.x prints MD positions as they move, not folded back into the
+        # cell: fold them first, or an atom some cells away from its
+        # neighbours finds no image of them within r_max.
+        frac = coords @ np.linalg.inv(lattice)
+        folded = (frac - np.floor(frac)) @ lattice
+        a = folded[mask_a]
+        b = folded[mask_b]
         # (A, B, images, 3): every image of every B atom around every A atom.
         diff = b[None, :, None, :] + shifts[None, None, :, :] - a[:, None, None, :]
         dist = np.linalg.norm(diff, axis=-1).ravel()

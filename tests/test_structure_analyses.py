@@ -17,6 +17,7 @@ import math
 import os
 import sys
 import unittest
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -85,6 +86,23 @@ class TestRDF(unittest.TestCase):
         n = result["n"][int(np.searchsorted(result["r"], 2.9))]
         self.assertGreater(n, 4.5)
         self.assertLess(n, 6.0)
+
+    def test_atoms_cells_away_keep_their_neighbours(self):
+        # pw.x does not fold MD positions: an atom several cells away from
+        # the others is the same periodic system and the same g(r).
+        moved = []
+        for step in self.steps:
+            step = dict(step)
+            if step.get("coords") is not None and step.get("lattice") is not None:
+                coords = np.array(step["coords"], dtype=float)
+                coords[0] += 3.0 * np.asarray(step["lattice"][0], dtype=float)
+                coords[1] -= 2.0 * np.asarray(step["lattice"][2], dtype=float)
+                step["coords"] = coords
+            moved.append(step)
+        ref = MS.rdf(self.steps, skip=100)
+        ours = MS.rdf(moved, skip=100)
+        self.assertLess(np.abs(ours["n"] - ref["n"]).max(), 1e-9)
+        self.assertLess(np.abs(ours["g"] - ref["g"]).max(), 1e-9)
 
     def test_species_mask(self):
         self.assertIsNone(MS.rdf(self.steps, "Si", "C"))
@@ -266,6 +284,25 @@ class TestSpaceGroup(unittest.TestCase):
 
     def test_nothing_to_give(self):
         self.assertIsNone(SY.space_group([], [], None))
+
+    def test_spglib_errors_give_nothing(self):
+        # New spglib error handling raises its own errors (SpglibCppError ...).
+        class SpglibCppError(Exception):
+            pass
+
+        fake = MagicMock()
+        fake.get_symmetry_dataset.side_effect = SpglibCppError("too close")
+        lattice = [[3.0, 0, 0], [0, 3.0, 0], [0, 0, 3.0]]
+        with patch.object(SY, "_spglib", return_value=fake):
+            self.assertIsNone(SY.space_group(["Si"], [[0, 0, 0]], lattice))
+            # spglib before 2.5 returns a dict.
+            fake.get_symmetry_dataset.side_effect = None
+            fake.get_symmetry_dataset.return_value = {
+                "number": 221,
+                "international": "Pm-3m",
+            }
+            group = SY.space_group(["Si"], [[0, 0, 0]], lattice)
+        self.assertEqual((group["symbol"], group["number"]), ("Pm-3m", 221))
 
 
 if __name__ == "__main__":

@@ -38,6 +38,9 @@ UNITS = {CHARGE: "e/Å³", POTENTIAL: "eV", ELF: "", OTHER: ""}
 #: The units pp.x writes, for the text of a window.
 QE_UNITS = {CHARGE: "e/bohr³", POTENTIAL: "Ry", ELF: "", OTHER: "as written"}
 
+#: The same in plain ASCII, for the comment line of an exported cube file.
+_QE_UNITS_ASCII = {CHARGE: "e/bohr^3", POTENTIAL: "Ry", ELF: "", OTHER: "as written"}
+
 #: plot_num of pp.x -> (kind, name).
 PLOT_NUM = {
     0: (CHARGE, "electron density"),
@@ -440,10 +443,12 @@ def planar_average(vol, axis=2, block=0):
 def atom_heights(structure, axis=2):
     """Positions of the atoms along the normal of the planes of *axis*, in [0, height)."""
     lat = np.array(structure["lattice"], dtype=float)
+    height = _heights(structure["lattice"])[axis]
+    if not structure.get("coords"):
+        return np.zeros(0), height  # a grid written without its atoms
     origin = np.array(structure.get("origin") or [0.0, 0.0, 0.0], dtype=float)
     cart = np.array(structure["coords"], dtype=float) - origin
     frac = cart @ np.linalg.inv(lat)
-    height = _heights(structure["lattice"])[axis]
     return np.mod(frac[:, axis], 1.0) * height, height
 
 
@@ -534,7 +539,10 @@ def to_cube_text(vol, block=0, title=None):  # pylint: disable=too-many-locals
     grid = vol["grid"]
     lines = [
         title or os.path.basename(vol["path"]),
-        f"{vol['kind']} ({QE_UNITS[vol['kind']]}), written by the QE Result Analyzer",
+        (
+            f"{vol['kind']} ({_QE_UNITS_ASCII[vol['kind']]}), "
+            "written by the QE Result Analyzer"
+        ),
         f"{len(structure['atoms']):5d}" + "".join(f"{v:12.6f}" for v in origin),
     ]
     for i in range(3):
