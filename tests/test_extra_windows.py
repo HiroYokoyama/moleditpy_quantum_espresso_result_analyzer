@@ -217,7 +217,13 @@ class TestNEBWindow(unittest.TestCase):
         )
         base = dict(self.w.neb, converged=False)
         self.assertIn("did not converge", X.barrier_text(base))
-        self.assertIn("convergence unknown", X.barrier_text(dict(base, converged=None)))
+        self.assertIn(
+            "does not say it converged", X.barrier_text(dict(base, converged=None))
+        )
+        self.assertIn(
+            "convergence unknown",
+            X.barrier_text(dict(base, converged=None, output=None)),
+        )
 
     def test_empty_run_refused(self):
         with tempfile.TemporaryDirectory() as tmp:

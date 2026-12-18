@@ -484,7 +484,7 @@ def vacuum_levels(vol, axis=2, block=0):  # pylint: disable=too-many-locals
     if width < MIN_VACUUM:
         return None
     positions, values = planar_average(vol, axis, block)
-    height = positions[-1] + (positions[1] - positions[0])
+    height = _heights(vol["structure"]["lattice"])[axis]
 
     def at(z):
         return float(np.interp(np.mod(z, height), positions, values, period=height))

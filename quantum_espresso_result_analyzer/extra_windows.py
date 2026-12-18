@@ -373,7 +373,10 @@ def barrier_text(neb_result):
     if neb_result.get("converged") is False:
         text += ". WARNING: neb.x did not converge (it reached nstep_path)"
     elif neb_result.get("converged") is None:
-        text += ". No neb.x output beside the files: convergence unknown"
+        if neb_result.get("output"):
+            text += ". The neb.x output does not say it converged (still running?)"
+        else:
+            text += ". No neb.x output beside the files: convergence unknown"
     return text
 
 

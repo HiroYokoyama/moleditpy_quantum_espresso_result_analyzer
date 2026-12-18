@@ -182,6 +182,21 @@ class TestWorkFunction(unittest.TestCase):
         vol = V.read(water("wd_ab.cube"), V.POTENTIAL)
         self.assertIsNone(V.vacuum_levels(vol))  # gaps of 4 A at most
 
+    def test_one_plane_along_the_axis(self):
+        # A grid with a single plane along the normal: no IndexError.
+        vol = {
+            "kind": V.POTENTIAL,
+            "blocks": [np.full((4, 4, 1), 2.5)],
+            "structure": {
+                "atoms": ["C"],
+                "coords": [[0.0, 0.0, 0.0]],
+                "lattice": [[2.0, 0, 0], [0, 2.0, 0], [0, 0, 20.0]],
+            },
+        }
+        levels = V.vacuum_levels(vol)
+        self.assertAlmostEqual(levels["upper"], 2.5)
+        self.assertAlmostEqual(levels["lower"], 2.5)
+
 
 class TestDipoleCorrectedSlab(unittest.TestCase):
     """2x2 graphene with a water molecule on one side, tefield + dipfield."""
@@ -332,6 +347,50 @@ class TestNEB(unittest.TestCase):
             self.assertFalse(
                 NEB.read_neb(os.path.join(tmp, "nh3_neb.out"))["converged"]
             )
+
+    def _path_variant(self, tmp, edit):
+        with open(nh3("nh3neb.path"), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        path = os.path.join(tmp, "nh3neb.path")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(edit(lines)) + "\n")
+        return path
+
+    def test_quick_min_fields_are_not_images(self):
+        # opt_scheme = 'quick-min' (neb.x's default) appends, in the formats of
+        # NEB/src/path_io_routines.f90 and path_formats.f90 (QE 7.4.1), a
+        # section with "Image:" lines, a frozen flag and the previous positions.
+        def quick_min(lines):
+            extra = ["QUICK-MIN FIELDS"]
+            for n in range(1, 8):
+                extra += [f"Image: {n:4d}", "F "]
+                extra += ["".join(f"  {v:18.12f}" for v in (7.5, 7.5, 8.3))] * 4
+            return lines + extra
+
+        reference = NEB.read_path_file(nh3("nh3neb.path"))
+        with tempfile.TemporaryDirectory() as tmp:
+            images = NEB.read_path_file(self._path_variant(tmp, quick_min))
+        self.assertEqual(len(images), 7)
+        for ours, ref in zip(images, reference):
+            self.assertEqual(ours, ref)
+        self.assertEqual({len(i["coords"]) for i in images}, {4})
+
+    def test_fcp_line_is_not_an_atom(self):
+        # lfcp / lgcscf: a line of three numbers after each image's energy.
+        def fcp(lines):
+            out = []
+            for k, line in enumerate(lines):
+                out.append(line)
+                if k > 0 and lines[k - 1].startswith("Image:"):
+                    out.append(
+                        "  " + "  ".join(f"{v:22.12E}" for v in (8.0, -4.5, 1.0))
+                    )
+            return out
+
+        reference = NEB.read_path_file(nh3("nh3neb.path"))
+        with tempfile.TemporaryDirectory() as tmp:
+            images = NEB.read_path_file(self._path_variant(tmp, fcp))
+        self.assertEqual(images, reference)
 
     def test_minimum_image_distance(self):
         lattice = [[10.0, 0, 0], [0, 10.0, 0], [0, 0, 10.0]]

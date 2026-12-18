@@ -124,29 +124,50 @@ def run_files(path):
     return {"output": output, "prefix": prefix, "directory": directory}
 
 
+def _floats(parts):
+    try:
+        return [float(v.replace("D", "E").replace("d", "e")) for v in parts]
+    except ValueError:
+        return None
+
+
 def read_path_file(path):
-    """[{"energy_ev", "coords" (Angstrom)}] of the images in a ``prefix.path`` file."""
+    """[{"energy_ev", "coords" (Angstrom)}] of the images in a ``prefix.path`` file.
+
+    Only the "ENERGIES, POSITIONS AND GRADIENTS" section is read. Each
+    image there is its energy, an FCP / GC-SCF line of three numbers when
+    those are on, then one row per atom: position and gradient (six numbers,
+    three fixing flags more for the first image). The "QUICK-MIN FIELDS"
+    section of ``opt_scheme = 'quick-min'`` (the default) that follows has
+    "Image:" lines of its own, with the previous positions: it is not an image.
+    """
     lines = _read(path).splitlines()
     images = []
     i = 0
+    started = False
     while i < len(lines):
-        if lines[i].strip().startswith("Image:"):
-            energy = float(lines[i + 1].split()[0].replace("D", "E"))
+        line = lines[i].strip()
+        if line.startswith("ENERGIES, POSITIONS AND GRADIENTS"):
+            started = True
+        elif line.startswith("QUICK-MIN FIELDS"):
+            break
+        elif started and line.startswith("Image:"):
+            energy = _floats(lines[i + 1].split()[:1]) if i + 1 < len(lines) else None
+            if not energy:
+                break
             coords = []
             j = i + 2
             while j < len(lines):
                 parts = lines[j].split()
-                if len(parts) < 3 or lines[j].strip().startswith("Image:"):
+                values = _floats(parts[:6]) if len(parts) >= 6 else None
+                if values is None:
+                    if len(parts) == 3 and not coords and _floats(parts):
+                        j += 1  # the FCP / GC-SCF line
+                        continue
                     break
-                try:
-                    xyz = [
-                        float(v.replace("D", "E")) * BOHR_TO_ANGSTROM for v in parts[:3]
-                    ]
-                except ValueError:
-                    break
-                coords.append(xyz)
+                coords.append([v * BOHR_TO_ANGSTROM for v in values[:3]])
                 j += 1
-            images.append({"energy_ev": energy * HARTREE_TO_EV, "coords": coords})
+            images.append({"energy_ev": energy[0] * HARTREE_TO_EV, "coords": coords})
             i = j
             continue
         i += 1
