@@ -8,7 +8,9 @@ pp.x volumetric grids and neb.x runs, against real QE 7.4.1 outputs:
   planar average of the same potential as an independent reference;
 - ``volumetric_water_dimer``: the charge of a water dimer and of each of its
   molecules alone, same cell and grid;
-- ``neb_nh3``: the inversion of NH3, 7 images, climbing image, converged.
+- ``neb_nh3``: the inversion of NH3, 7 images, climbing image, converged;
+- ``neb_nh3_quickmin``: the same with opt_scheme = 'quick-min', 8 iterations
+  (its .path ends with a QUICK-MIN FIELDS section).
 """
 
 import importlib
@@ -374,6 +376,16 @@ class TestNEB(unittest.TestCase):
         for ours, ref in zip(images, reference):
             self.assertEqual(ours, ref)
         self.assertEqual({len(i["coords"]) for i in images}, {4})
+
+    def test_real_quick_min_path_file(self):
+        # neb.x 7.4.1, opt_scheme = 'quick-min', stopped after 8 iterations.
+        folder = os.path.join(SAMPLES, "neb_nh3_quickmin")
+        images = NEB.read_path_file(os.path.join(folder, "nh3neb.path"))
+        self.assertEqual(len(images), 7)
+        self.assertEqual({len(i["coords"]) for i in images}, {4})
+        dat = np.loadtxt(os.path.join(folder, "nh3neb.dat"))
+        ours = [i["energy_ev"] - images[0]["energy_ev"] for i in images]
+        self.assertLess(np.abs(dat[:, 1] - ours).max(), 1e-6)
 
     def test_fcp_line_is_not_an_atom(self):
         # lfcp / lgcscf: a line of three numbers after each image's energy.
