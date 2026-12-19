@@ -5,7 +5,8 @@ Gaussian, GAMESS and ORCA result analyzers show theirs: one hub window that
 loads the result, puts the structure in the main 3D view, and opens one window
 per kind of result.
 
-Status: released (1.0.0). Reads every result a pw.x output holds: status,
+Status: released (first in 1.0.0; see CHANGELOG.md for later additions).
+Reads every result a pw.x output holds: status,
 structure and cell, optimization and MD steps, forces, stress, cell changes,
 SCF trace (with magnetization), eigenvalues and DOS, energy terms, run
 settings, k points, symmetry and timing, plus post-processing outputs
