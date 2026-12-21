@@ -38,6 +38,7 @@ try:
 except ImportError:  # the pure-Python loop below does the same, slower
     np = None
 
+from .bandgap import band_gap
 from .bands_analysis import reference_levels
 from .results import dos_available  # noqa: F401  # pylint: disable=unused-import
 from .utils import get_default_export_path, notify
@@ -154,8 +155,9 @@ def count_levels(data, sigma):
 
     The Fermi energy of a metal (each spin's own when there are two); for an
     insulator midgap between the highest occupied and lowest unoccupied
-    levels, or 5 sigma above the highest occupied level when pw.x printed no
-    lowest unoccupied one. ({}, "") when the run gives no level.
+    levels (each spin's own when fixed magnetization puts one spin's LUMO
+    below the other's HOMO), or 5 sigma above the highest occupied level when
+    pw.x printed no lowest unoccupied one. ({}, "") when the run gives no level.
     """
     levels, name = reference_levels(data)
     homo, lumo = data.get("homo_ev"), data.get("lumo_ev")
@@ -163,6 +165,16 @@ def count_levels(data, sigma):
         if lumo is not None and math.isfinite(lumo) and lumo >= homo:
             mid = 0.5 * (homo + lumo)
             return dict.fromkeys(levels, mid), f"States below midgap ({mid:.4f} eV)"
+        gap = band_gap(data)
+        if gap and gap.get("inverted"):
+            mids = {
+                channel: 0.5 * (part["vbm"]["energy"] + part["cbm"]["energy"])
+                for channel, part in gap["channels"].items()
+                if part.get("vbm") and part.get("cbm") and not part.get("metal")
+            }
+            if mids:
+                parts = ", ".join(f"spin {c} {m:.4f}" for c, m in mids.items())
+                return mids, f"States below each spin's midgap ({parts} eV)"
         top = homo + 5 * sigma
         return (
             dict.fromkeys(levels, top),

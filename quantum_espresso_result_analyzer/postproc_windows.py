@@ -127,6 +127,21 @@ def fermi_level(hub, path):
     return None, ""
 
 
+def fermi_spin_levels(hub, path):
+    """{"up", "down"} Fermi energies in eV for *path*'s run, or None."""
+    directory = os.path.dirname(path)
+    prefix, outdir = postproc.run_for(path)
+    _level, source = postproc.fermi_for(directory, prefix, outdir)
+    if source:
+        return postproc.spin_fermi_levels(source)
+    hub_path = getattr(hub, "file_path", "") or ""
+    if prefix is None and os.path.dirname(hub_path) == directory:
+        both = hub_data(hub).get("fermi_energies_ev") or []
+        if len(both) == 2 and all(v is not None and math.isfinite(v) for v in both):
+            return {"up": both[0], "down": both[1]}
+    return None
+
+
 def _is_grid(kpoints, vertices):
     """Whether the points are a grid (corners everywhere), not a path."""
     return len(vertices) > max(12, len(kpoints) // 2)
@@ -313,6 +328,7 @@ class PDOSDialog(PlotDialog):
         super().__init__(parent, path, "Projected DOS")
         self.pdos = postproc.read_pdos(path)
         self.fermi, self.fermi_source = fermi_level(parent, path)
+        self.fermi_spin = fermi_spin_levels(parent, path)
         self.combo_group = self.combo("Group by:", GROUPINGS, self.regroup)
         self.chk_total = self.check("Total DOS", True, self.update_plot)
         self.chk_fill = self.check("Fill", True, self.update_plot)
@@ -340,9 +356,8 @@ class PDOSDialog(PlotDialog):
         self.update_plot()
 
     def update_plot(self, *_args):
-        shift = (
-            self.fermi if self.fermi is not None and self.chk_shift.isChecked() else 0.0
-        )
+        shifting = self.fermi is not None and self.chk_shift.isChecked()
+        shift = self.fermi if shifting else 0.0
         xs = [e - shift for e in self.pdos["energies"]]
         ax = self.ax
         ax.clear()
@@ -380,12 +395,21 @@ class PDOSDialog(PlotDialog):
         if self.pdos["spin"]:
             ax.axhline(0, color="#444444", linewidth=0.8)
         if self.fermi is not None:
-            ax.axvline(self.fermi - shift, color="#888888", linestyle=":")
+            if getattr(self, "fermi_spin", None) and self.pdos["spin"]:
+                spin_colours = {"up": "#1f4e9c", "down": "#c0392b"}
+                for channel in ("up", "down"):
+                    ax.axvline(
+                        self.fermi_spin[channel] - shift,
+                        color=spin_colours[channel],
+                        linestyle=":",
+                    )
+            else:
+                ax.axvline(self.fermi - shift, color="#888888", linestyle=":")
             # Empty bands far above E_F (a large nbnd) would squeeze the
             # interesting part; the toolbar still pans out to the rest.
             if xs and xs[-1] > self.fermi - shift + 10:
                 ax.set_xlim(xs[0], self.fermi - shift + 10)
-        ax.set_xlabel("E - E_F (eV)" if shift else "Energy (eV)")
+        ax.set_xlabel("E - E_F (eV)" if shifting else "Energy (eV)")
         ax.set_ylabel(
             "PDOS (states/eV)" + (" (spin down below 0)" if self.pdos["spin"] else "")
         )
@@ -434,11 +458,8 @@ class DosxDialog(PlotDialog):
         per_spin = self.data.get("fermi_spin")
         shifting = fermi is not None and self.chk_shift.isChecked()
         shift = fermi if shifting else 0.0
-        # Two Fermi energies: each spin is drawn against its own.
-        shifts = {
-            channel: (per_spin.get(channel, shift) if per_spin and shifting else shift)
-            for channel in ("none", "up", "down")
-        }
+        # Keep every curve (spin up, spin down and the total integrated DOS) on
+        # one common energy axis; with two Fermi energies both levels are marked.
         xs = [e - shift for e in self.data["energies"]]
         if self.ax2 is not None:
             self.ax2.remove()
@@ -449,15 +470,14 @@ class DosxDialog(PlotDialog):
         headers, columns = ["Energy (eV)"], [self.data["energies"]]
         for channel, ys in self.data["dos"].items():
             signed = [-v for v in ys] if channel == "down" else ys
-            channel_xs = [e - shifts[channel] for e in self.data["energies"]]
             ax.plot(
-                channel_xs,
+                xs,
                 signed,
                 color=colours[channel],
                 linewidth=1.2,
                 label="DOS" if channel == "none" else f"spin {channel}",
             )
-            ax.fill_between(channel_xs, signed, color=colours[channel], alpha=0.15)
+            ax.fill_between(xs, signed, color=colours[channel], alpha=0.15)
             headers.append("DOS" if channel == "none" else f"DOS {channel}")
             columns.append(ys)
         headers.append("Integrated DOS")
@@ -473,25 +493,22 @@ class DosxDialog(PlotDialog):
                 label="integrated",
             )
             self.ax2.set_ylabel("Integrated DOS (states)", color="#2ca02c")
-        if per_spin and shifting:
-            ax.axvline(0.0, color="#888888", linestyle=":")
-            self.lbl_info.setText(
-                f"E_F spin up {per_spin['up']:.3f} eV, down {per_spin['down']:.3f} eV "
-                "(from the file header); each spin is shifted by its own"
-            )
-        elif per_spin:
+        if per_spin:
             for channel in ("up", "down"):
-                ax.axvline(per_spin[channel], color=colours[channel], linestyle=":")
+                ax.axvline(
+                    per_spin[channel] - shift, color=colours[channel], linestyle=":"
+                )
             self.lbl_info.setText(
                 f"E_F spin up {per_spin['up']:.3f} eV, down {per_spin['down']:.3f} eV "
-                "(from the file header)"
+                "(from the file header"
+                + (f"; zero at {fermi:.3f} eV)" if shifting else ")")
             )
         elif fermi is not None:
             ax.axvline(fermi - shift, color="#888888", linestyle=":")
             self.lbl_info.setText(f"E_F = {fermi:.3f} eV (from the file header)")
         if len(self.data["dos"]) > 1:
             ax.axhline(0, color="#444444", linewidth=0.8)
-        ax.set_xlabel("E - E_F (eV)" if shift else "Energy (eV)")
+        ax.set_xlabel("E - E_F (eV)" if shifting else "Energy (eV)")
         ax.set_ylabel("DOS (states/eV)")
         ax.set_title("Density of states (dos.x)")
         ax.grid(True, linestyle="--", alpha=0.4)
@@ -514,6 +531,7 @@ class FatBandsDialog(PlotDialog):
         super().__init__(parent, path, "Fat bands (projwfc.x)")
         self.proj = postproc.read_projwfc(path)
         self.fermi, self.fermi_source = fermi_level(parent, path)
+        self.fermi_spin = fermi_spin_levels(parent, path)
         self.ibrav, self.axes = hub_lattice(parent)
         self.combo_group = self.combo("Group by:", GROUPINGS, self.regroup)
         channels = (
@@ -634,9 +652,17 @@ class FatBandsDialog(PlotDialog):
         kpoints = self.proj["kpoints"][lo:hi]
         energies = self.proj["energies"][lo:hi]
         xs, jumps = path_axis(kpoints, self.input_jumps)
-        shift = (
-            self.fermi if self.fermi is not None and self.chk_shift.isChecked() else 0.0
+        channel = (
+            "down"
+            if self.proj["spin"] and self.combo_spin.currentData() == 1
+            else "up"
         )
+        fermi_spin = getattr(self, "fermi_spin", None)
+        fermi = (
+            fermi_spin[channel] if fermi_spin and self.proj["spin"] else self.fermi
+        )
+        shifting = fermi is not None and self.chk_shift.isChecked()
+        shift = fermi if shifting else 0.0
         ax = self.ax
         ax.clear()
         n_bands = min(len(e) for e in energies) if energies else 0
@@ -686,9 +712,9 @@ class FatBandsDialog(PlotDialog):
             jumps,
         )
         draw_ticks(ax, ticks)
-        if self.fermi is not None:
-            ax.axhline(self.fermi - shift, color="#888888", linestyle=":")
-        ax.set_ylabel("E - E_F (eV)" if shift else "Energy (eV)")
+        if fermi is not None:
+            ax.axhline(fermi - shift, color="#888888", linestyle=":")
+        ax.set_ylabel("E - E_F (eV)" if shifting else "Energy (eV)")
         if not ticks:
             ax.set_xlabel("Path length (2π/alat)")
         ax.set_title("Fat bands: projection on atomic orbitals")
@@ -768,9 +794,8 @@ class BandSymmetryDialog(PlotDialog):
     def update_plot(self, *_args):
         kpoints = self.bands["kpoints"]
         xs, jumps = path_axis(kpoints)
-        shift = (
-            self.fermi if self.fermi is not None and self.chk_shift.isChecked() else 0.0
-        )
+        shifting = self.fermi is not None and self.chk_shift.isChecked()
+        shift = self.fermi if shifting else 0.0
         ax = self.ax
         ax.clear()
         headers, columns = ["Path length (2pi/alat)"], [xs]
@@ -815,7 +840,7 @@ class BandSymmetryDialog(PlotDialog):
         draw_ticks(ax, ticks)
         if self.fermi is not None:
             ax.axhline(self.fermi - shift, color="#888888", linestyle=":")
-        ax.set_ylabel("E - E_F (eV)" if shift else "Energy (eV)")
+        ax.set_ylabel("E - E_F (eV)" if shifting else "Energy (eV)")
         ax.set_title("Band structure with the symmetry of each level (bands.x)")
         ax.grid(True, axis="y", linestyle="--", alpha=0.4)
         self.table = (headers, columns)

@@ -27,6 +27,8 @@ GAP = gui_harness.load_isolated("bandgap")
 GIF = gui_harness.load_isolated("gif_export")
 MD = gui_harness.load_isolated("md_analysis")
 PP = gui_harness.load_isolated("postproc")
+PPW = gui_harness.load_isolated("postproc_windows")
+DOS = gui_harness.load_isolated("dos_analysis")
 SE = gui_harness.load_isolated("structure_export")
 SAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sample_outputs")
 
@@ -397,6 +399,56 @@ class TestRealQe741SocOutputs(unittest.TestCase):
         self.assertIsNotNone(bg)
         self.assertTrue(bg["metal"])
         self.assertIsNone(bg["gap"])
+
+
+class TestDosAndFermiRegressions(unittest.TestCase):
+    """Regressions for inverted spin-channel DOS counts, two-E_F alignment and E_F = 0 labels."""
+
+    def test_inverted_fixed_mag_dos_counts_per_spin_midgap(self):
+        data = parse(read("o2_quintet_fixed_scf.out"), "o2_quintet_fixed_scf.out")
+        levels, desc = DOS.count_levels(data, 0.05)
+        self.assertIn("each spin's midgap", desc)
+        counts = DOS.states_below(data, levels, 0.05)
+        self.assertAlmostEqual(counts["up"], 8.0, places=3)
+        self.assertAlmostEqual(counts["down"], 4.0, places=3)
+        self.assertAlmostEqual(sum(counts.values()), 12.0, places=3)
+
+    def test_dosx_two_fermi_shares_common_x_axis_with_integrated_dos(self):
+        path = os.path.join(SAMPLES, "postproc_fixmag", "fe_fm.dos")
+        dialog = PPW.DosxDialog(None, path)
+        lines = dialog.ax.get_lines()
+        up_line = next(l for l in lines if l.get_label() == "spin up")
+        down_line = next(l for l in lines if l.get_label() == "spin down")
+        int_line = dialog.ax2.get_lines()[0]
+        self.assertEqual(list(up_line.get_xdata()), list(down_line.get_xdata()))
+        self.assertEqual(list(up_line.get_xdata()), list(int_line.get_xdata()))
+        vlines = [
+            l.get_xdata()[0]
+            for l in lines
+            if l.get_linestyle() == ":" and len(set(l.get_xdata())) == 1
+        ]
+        self.assertEqual(len(vlines), 2)
+        self.assertAlmostEqual(max(vlines), 0.0, places=6)
+        self.assertAlmostEqual(min(vlines), 13.322 - 13.446, places=6)
+
+    def test_pdos_two_fermi_marks_both_spin_levels(self):
+        path = os.path.join(SAMPLES, "postproc_fixmag", "fe_fm.pdos_tot")
+        dialog = PPW.PDOSDialog(None, path)
+        vlines = [
+            l.get_xdata()[0]
+            for l in dialog.ax.get_lines()
+            if l.get_linestyle() == ":" and len(set(l.get_xdata())) == 1
+        ]
+        self.assertEqual(len(vlines), 2)
+        self.assertAlmostEqual(max(vlines), 0.0, places=6)
+        self.assertAlmostEqual(min(vlines), 13.322 - 13.446, places=6)
+
+    def test_zero_fermi_keeps_shifted_axis_label(self):
+        path = os.path.join(SAMPLES, "postproc", "si.dos")
+        dialog = PPW.DosxDialog(None, path)
+        dialog.data["fermi"] = 0.0
+        dialog.update_plot()
+        self.assertEqual(dialog.ax.get_xlabel(), "E - E_F (eV)")
 
 
 if __name__ == "__main__":
