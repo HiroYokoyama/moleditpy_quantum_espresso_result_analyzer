@@ -4,6 +4,34 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 1.2.1 — 2026-12-21
+
+### Wrong results
+
+Each affected 1.2.0 and earlier; recheck fixed-magnetization spin-polarized runs.
+
+- **DOS electron count with inverted spin-channel edges** (`tot_magnetization`
+  fixed and `occupations='fixed'` where one spin's LUMO lies below the other's
+  HOMO, e.g. quintet O₂): `DOSDialog` fell back to `homo + 5σ` for both spins
+  and counted unoccupied states in the lower-LUMO channel (reporting 15 instead
+  of 12 electrons on quintet O₂). Each spin channel now integrates to its own
+  midgap.
+- **dos.x plot with two Fermi energies** (`tot_magnetization` fixed): with
+  "Zero at E_F" checked, spin up and spin down were shifted by different
+  offsets while the total Integrated DOS was shifted by the higher Fermi
+  energy, misaligning the lower-E_F spin curve against the Integrated DOS on
+  the shared x axis. All curves now share one common energy axis with both
+  Fermi energies marked in their channel colours.
+
+### Fixed
+
+- **PDOS and Fat bands with two Fermi energies**: `PDOSDialog` now marks both
+  spin Fermi energies in their channel colours, and `FatBandsDialog` shifts
+  by the selected spin channel's own Fermi energy.
+- **Axis labels when E_F = 0.0 eV**: `PDOSDialog`, `DosxDialog`,
+  `FatBandsDialog` and `BandSymmetryDialog` now show `E - E_F (eV)` whenever
+  "Zero at E_F" is checked, even if the Fermi energy happens to be 0.0 eV.
+
 ## 1.2.0 — 2026-12-18
 
 New analyses, ported from the VASP Result Analyzer and checked against real
