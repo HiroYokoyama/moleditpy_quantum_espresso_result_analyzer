@@ -415,7 +415,8 @@ class TestDosAndFermiRegressions(unittest.TestCase):
 
     def test_dosx_two_fermi_shares_common_x_axis_with_integrated_dos(self):
         path = os.path.join(SAMPLES, "postproc_fixmag", "fe_fm.dos")
-        dialog = PPW.DosxDialog(None, path)
+        with gui_harness.qt_available():
+            dialog = PPW.DosxDialog(None, path)
         lines = dialog.ax.get_lines()
         up_line = next(l for l in lines if l.get_label() == "spin up")
         down_line = next(l for l in lines if l.get_label() == "spin down")
@@ -433,7 +434,8 @@ class TestDosAndFermiRegressions(unittest.TestCase):
 
     def test_pdos_two_fermi_marks_both_spin_levels(self):
         path = os.path.join(SAMPLES, "postproc_fixmag", "fe_fm.pdos_tot")
-        dialog = PPW.PDOSDialog(None, path)
+        with gui_harness.qt_available():
+            dialog = PPW.PDOSDialog(None, path)
         vlines = [
             l.get_xdata()[0]
             for l in dialog.ax.get_lines()
@@ -445,9 +447,10 @@ class TestDosAndFermiRegressions(unittest.TestCase):
 
     def test_zero_fermi_keeps_shifted_axis_label(self):
         path = os.path.join(SAMPLES, "postproc", "si.dos")
-        dialog = PPW.DosxDialog(None, path)
-        dialog.data["fermi"] = 0.0
-        dialog.update_plot()
+        with gui_harness.qt_available():
+            dialog = PPW.DosxDialog(None, path)
+            dialog.data["fermi"] = 0.0
+            dialog.update_plot()
         self.assertEqual(dialog.ax.get_xlabel(), "E - E_F (eV)")
 
 
