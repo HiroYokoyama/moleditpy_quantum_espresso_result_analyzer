@@ -99,6 +99,7 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
             "energies_ry": [],  # every converged ("!") total energy
             "final_energy_ry": None,
             "final_energy_ev": None,
+            "makov_payne_energy_ry": None,  # "Total+Makov-Payne energy" of the last SCF
             "optimized_energy_ry": None,  # "Final energy" / "Final enthalpy"
             "optimized_quantity": None,  # "energy" or "enthalpy"
             "bfgs": None,  # {"scf_cycles", "steps"} when BFGS converged

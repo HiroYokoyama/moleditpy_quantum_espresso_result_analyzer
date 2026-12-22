@@ -37,6 +37,10 @@ Each affected 1.2.1 and earlier.
 
 ### Fixed
 
+- **Makov-Payne correction** (`assume_isolated = 'mp'`): the corrected total
+  energy is listed below the plain one.
+- **Löwdin charges** of an atom without atomic states in its pseudopotential:
+  "no atomic states" instead of a nameless atom with charge 0.
 - The Fermi level is found for PDOS, fat bands and bands.x when the pw.x files
   end in `.log`, `.pwo`, `.pwi` or `.inp`.
 - A relax or MD stopped before its first ionic step shows its type.
@@ -47,7 +51,8 @@ Each affected 1.2.1 and earlier.
   faster; g(r) averages at most 100 steps spread evenly over a long run.
 - **File > New** with a phonon-modes window open no longer brings the old
   structure back; loading a file no longer draws the old one once more.
-- **Attach Unit Cell** keeps the step the Optimization / MD or Forces window shows.
+- **Attach Unit Cell** keeps the step the Optimization / MD or Forces window
+  shows, and the structure of an open phonon-modes window.
 - **Forces**: opens on the final entry for every finished run; Reload from File
   closes the windows of the old data and follows the final step; the threshold
   is labelled on the axis of the graph, and closed graphs are freed.

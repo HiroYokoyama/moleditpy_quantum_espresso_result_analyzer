@@ -959,7 +959,15 @@ class QEResultAnalyzerDialog(QDialog):
         elif self.traj_dlg is not None:
             self.traj_dlg.on_step_changed(self.traj_dlg.slider.value())
         else:
-            self.redraw_structure()
+            modes = [
+                window
+                for window in getattr(self, "postproc_windows", ())
+                if getattr(window, "can_3d", False)
+            ]
+            if modes:
+                modes[-1].show_static()
+            else:
+                self.redraw_structure()
 
     @staticmethod
     def _box_label(whole):

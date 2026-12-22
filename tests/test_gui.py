@@ -94,6 +94,15 @@ class TestStatusAndSummary(unittest.TestCase):
         self.assertTrue(rows["Total energy"].startswith("-15.88483295 Ry"))
         self.assertEqual(rows["Highest occupied level"], "6.1208 eV")
 
+    def test_makov_payne_energy_is_listed_below_the_plain_one(self):
+        data = dict(parsed("si_scf.out").data, makov_payne_energy_ry=-15.5)
+        labels = [label for label, _value in PROPS.property_rows(data)]
+        i = labels.index("Total energy")
+        self.assertEqual(labels[i + 1], "Total energy with Makov-Payne correction")
+        terms = PROPS.energy_rows(data)
+        self.assertEqual(terms[-2][0], "Total energy")
+        self.assertEqual(terms[-1][1], "-15.50000000")
+
     def test_no_bfgs_row_without_bfgs(self):
         rows = dict(PROPS.property_rows(parsed("au_scf.out").data))
         self.assertNotIn("BFGS steps", rows)

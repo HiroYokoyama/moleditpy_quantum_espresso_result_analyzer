@@ -12,7 +12,7 @@ _EXX_LINES = ("- averaged Fock potential", "+ Fock energy")
 
 
 def energy_rows(data):
-    """[term, Ry, eV] rows, with the total energy last; empty when none printed."""
+    """[term, Ry, eV] rows, with the total energy (and its Makov-Payne correction) last; empty when none printed."""
     rows = []
     components = data.get("energy_components") or []
     for c in components:
@@ -24,4 +24,8 @@ def energy_rows(data):
         if all(c["label"].startswith(_EXX_LINES) for c in components):
             label += " (not their sum: the rows are hybrid-functional corrections)"
         rows.append([label, f"{total:.8f}", f"{total * RY_TO_EV:.6f}"])
+        corrected = data.get("makov_payne_energy_ry")
+        if corrected is not None:
+            label = "Total energy with Makov-Payne correction (charged cell)"
+            rows.append([label, f"{corrected:.8f}", f"{corrected * RY_TO_EV:.6f}"])
     return rows

@@ -194,6 +194,13 @@ def summary_lines(path, data):
             e_ev = e_ry * _RY_TO_EV
         lines.append(f"Energy:      {e_ry:.8f} Ry ({e_ev:.6f} eV)")
 
+    corrected = data.get("makov_payne_energy_ry")
+    if corrected is not None:
+        lines.append(
+            f"  with Makov-Payne correction: {corrected:.8f} Ry "
+            f"({corrected * _RY_TO_EV:.6f} eV)"
+        )
+
     opt_e = data.get("optimized_energy_ry")
     if opt_e is not None:
         qty = data.get("optimized_quantity") or "energy"

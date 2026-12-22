@@ -480,6 +480,14 @@ class TestAttachCellKeepsTheStep(_HubCase):
         hub.forces_dlg.on_trajectory_change.assert_called_once_with(1)
         hub.redraw_structure.assert_not_called()
 
+    def test_phonon_modes_window(self):
+        hub = self.hub()
+        modes = MagicMock(can_3d=True)
+        hub.postproc_windows = [modes, MagicMock(can_3d=False)]
+        hub._toggle_attach_cell(False)
+        modes.show_static.assert_called_once_with()
+        hub.redraw_structure.assert_not_called()
+
     def test_hub_alone(self):
         hub = self.hub()
         hub._toggle_attach_cell(False)

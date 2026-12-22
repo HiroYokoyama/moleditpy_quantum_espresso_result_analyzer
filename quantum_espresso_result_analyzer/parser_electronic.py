@@ -33,6 +33,7 @@ _HOMO_LUMO = re.compile(
     rf"highest occupied, lowest unoccupied level \(ev\):\s+({_NUM})\s+({_NUM})"
 )
 _OPT_FINAL = re.compile(rf"^\s*Final (energy|enthalpy)\s+=\s+({_NUM})\s+Ry")
+_MAKOV_PAYNE = re.compile(rf"^!\s*Total\+Makov-Payne energy\s*=\s*({_NUM})\s+Ry")
 _BFGS_DONE = re.compile(r"bfgs converged in\s+(\d+) scf cycles and\s+(\d+) bfgs steps")
 _NSTEP = re.compile(r"^\s*nstep\s*=\s*\d+", re.MULTILINE)
 _FORCE_THRESH = re.compile(rf"^\s*force convergence thresh\.\s*=\s*({_NUM})")
@@ -159,7 +160,8 @@ class _ElectronicParsingMixin:
 
     def parse_energies(self):
         """Final energy, the Fermi level or HOMO/LUMO, and the number of ionic steps."""
-        finals = [energy for _, energy in converged_energy_lines(self.lines)]
+        converged = converged_energy_lines(self.lines)
+        finals = [energy for _, energy in converged]
         fermi, homo, lumo = None, None, None
         for line in self.lines:
             match = _FERMI.search(line)
@@ -180,6 +182,10 @@ class _ElectronicParsingMixin:
         self.data["energies_ry"] = finals
         self.data["final_energy_ry"] = finals[-1] if finals else None
         self.data["final_energy_ev"] = finals[-1] * RY_TO_EV if finals else None
+        for line in self.lines[converged[-1][0] + 1 :] if converged else []:
+            match = _MAKOV_PAYNE.match(line)
+            if match:
+                self.data["makov_payne_energy_ry"] = _f(match.group(1))
         if isinstance(fermi, tuple):
             self.data["fermi_energies_ev"] = list(fermi)
         else:
