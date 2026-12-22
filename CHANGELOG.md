@@ -4,6 +4,54 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 1.2.2 — 2026-12-23
+
+The findings of a scan of the whole plugin (issue #30).
+
+### Wrong results
+
+Each affected 1.2.1 and earlier.
+
+- **Band gap of a run with degenerate spin channels** (non-magnetic or
+  antiferromagnetic, `nspin = 2`): the last printed digit put the VBM and the
+  CBM in different channels, and the gap was called "spin-flip".
+- **Band gap with two Fermi energies** (`tot_magnetization` fixed) and inverted
+  spin edges: called a metal; now "none across spins", with each channel's gap.
+- **Status "Running" of a finished run** when MPI or the compiler's runtime
+  printed more than about 50 lines after "JOB DONE.".
+- **Bands and DOS of an output cut inside its last k point**: the upper bands
+  were lost at every k point, and the Bands window could fail to open.
+- **Site moments of a noncollinear run before its first SCF converged**: the
+  starting guess was shown.
+- **`fildyn` with a directory** (`'./sic.dynG'`): dynmat.x's output was not
+  found from the dynamical matrix, nor its modes after ASR and LO-TO.
+- **PDOS and fat bands by atom**: atom 11 of `Fe` and atom 1 of `Fe1` were
+  added up as "Fe11". The second is now "Fe1#1".
+- **bands.x of spin down with two Fermi energies**: shifted by the higher one.
+- **Phonon frequencies all under 100 cm⁻¹** without the matdyn.x input beside
+  them: opened as a band structure in eV.
+- **k coordinates of 10 or more** (2π/alat) in the eigenvalue listing.
+- **Bands run of a metal**: zeroed at a "valence band maximum" above E_F.
+
+### Fixed
+
+- The Fermi level is found for PDOS, fat bands and bands.x when the pw.x files
+  end in `.log`, `.pwo`, `.pwi` or `.inp`.
+- A relax or MD stopped before its first ionic step shows its type.
+- The VBM row names the top one of touching bands (band 4 of silicon, not 2).
+- Exchange-correlation and SCF threshold of QE 6.5 and older outputs.
+- XSF grids with more than about 1300 atoms are recognised.
+- **RDF / MSD tab**: computed when first shown and once per value entered, much
+  faster; g(r) averages at most 100 steps spread evenly over a long run.
+- **File > New** with a phonon-modes window open no longer brings the old
+  structure back; loading a file no longer draws the old one once more.
+- **Attach Unit Cell** keeps the step the Optimization / MD or Forces window shows.
+- **Forces**: opens on the final entry for every finished run; Reload from File
+  closes the windows of the old data and follows the final step; the threshold
+  is labelled on the axis of the graph, and closed graphs are freed.
+- Opening from MoleditPy reports a structure that cannot be drawn, and any
+  error, instead of passing it on.
+
 ## 1.2.1 — 2026-12-21
 
 ### Wrong results

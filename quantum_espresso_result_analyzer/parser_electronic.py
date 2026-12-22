@@ -215,8 +215,10 @@ class _ElectronicParsingMixin:
                 # Still running: an nscf has not printed its level yet, so
                 # the input beside the output says which it is.
                 kind = self._input_calculation() or "bands"
-        elif kind is None and "Self-consistent Calculation" in text:
-            kind = self._kind_from_header() or "scf"
+        elif kind is None:
+            # A run stopped before its first SCF has only the header to go by.
+            scf = "scf" if "Self-consistent Calculation" in text else None
+            kind = self._kind_from_header() or scf
         self.data["calculation"] = kind
 
     def _input_calculation(self, max_bytes=2_000_000):
@@ -279,14 +281,15 @@ class _ElectronicParsingMixin:
         return "new unit-cell volume" in outside
 
     def _kind_from_header(self):
-        """relax, md or their vc- forms for a run still in its first SCF, else None.
+        """relax, md or their vc- forms for a run with no ionic step yet, else None.
 
         pw.x prints nstep and the force threshold only for ionic runs (md
         zeroes the thresholds); a variable cell adds the pressure threshold.
-        A finished run keeps "scf": its sections say what it did.
+        The run may still be in its first SCF, or have been stopped there by
+        max_seconds or the exit file, which also ends with "JOB DONE.".
         """
         text = self.raw_content
-        if "JOB DONE." in text or not _NSTEP.search(text):
+        if not _NSTEP.search(text):
             return None
         thresh = self._force_threshold()
         if thresh is None:

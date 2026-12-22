@@ -308,29 +308,17 @@ class ConvergenceGraphDialog(QDialog):
             line = plot_result[0]
             lines.append(line)
             labels.append(name)
+            # Before the threshold's tick: setting the scale replaces every tick.
+            ax.set_yscale("symlog", linthresh=1e-6)
 
             # Threshold dashed line and Y-axis triangle marker
             if targets[k] is not None:
                 ax.axhline(
                     y=targets[k], color=color, linestyle="--", linewidth=1.5, alpha=0.8
                 )
-                # Add threshold value to y-ticks
-                try:
-                    yticks = list(ax.get_yticks())
-                    # Filter out ticks that are too close to avoid overlapping labels in log space
-                    yticks = [
-                        t
-                        for t in yticks
-                        if abs(
-                            math.log10(max(1e-10, abs(t)))
-                            - math.log10(max(1e-10, abs(targets[k])))
-                        )
-                        > 0.3
-                    ]
-                    yticks.append(targets[k])
-                    ax.set_yticks(yticks)
-                except (IndexError, TypeError, ValueError) as e:
-                    logging.warning("Failed to add threshold tick: %s", e)
+                # The threshold's value as a minor tick: the major ones stay
+                # matplotlib's own, which follow the zoom.
+                ax.set_yticks([targets[k]], labels=[f"{targets[k]:.2g}"], minor=True)
 
                 # Draw a triangle marker on the side of the Y-axis
                 try:
@@ -342,12 +330,13 @@ class ConvergenceGraphDialog(QDialog):
                     x_axes_val = (
                         axes_x_coords[idx % len(axes_x_coords)] if is_multi else 0.0
                     )
+                    # On the inner side of the axis: the tick labels are outside.
                     if x_axes_val <= 0.0:
-                        marker_shape = ">"
-                        x_marker_val = x_axes_val - 0.015
-                    else:
                         marker_shape = "<"
-                        x_marker_val = x_axes_val + 0.015
+                        x_marker_val = x_axes_val + 0.01
+                    else:
+                        marker_shape = ">"
+                        x_marker_val = x_axes_val - 0.01
 
                     ax.plot(
                         x_marker_val,
@@ -364,8 +353,7 @@ class ConvergenceGraphDialog(QDialog):
                     logging.warning("Failed to draw threshold marker on axis: %s", e)
 
             ax.set_ylabel(name, color=color, fontsize=9)
-            ax.tick_params(axis="y", colors=color, labelsize=8)
-            ax.set_yscale("symlog", linthresh=1e-6)
+            ax.tick_params(axis="y", which="both", colors=color, labelsize=8)
 
             # Set Y-axis spine color to match the metric color
             if is_multi:
@@ -634,30 +622,11 @@ class ForceViewerDialog(QDialog):
             if "Running" in status:
                 is_running = True
 
-        if is_running:
+        # The final entry (the last step in the run's own words), unless the
+        # run stopped before that step had its forces.
+        initial_val = len(self.traj_steps)
+        if is_running or (self.traj_steps and not self.traj_steps[-1].get("gradients")):
             initial_val = self.get_last_force_containing_step_idx()
-        else:
-            initial_val = len(self.traj_steps)
-            if (
-                self.parser
-                and not self.parser.data.get("converged", False)
-                and self.traj_steps
-            ):
-                # Prefer last step that has convergence data
-                found = False
-                for idx in range(len(self.traj_steps) - 1, -1, -1):
-                    step = self.traj_steps[idx]
-                    if step.get("convergence"):
-                        initial_val = idx
-                        found = True
-                        break
-
-                # Fall back to last step with coords (very early in calc)
-                if not found:
-                    for idx in range(len(self.traj_steps) - 1, -1, -1):
-                        if self.traj_steps[idx].get("atoms"):
-                            initial_val = idx
-                            break
 
         self.traj_slider.setValue(initial_val)
         self.traj_slider.blockSignals(False)
@@ -688,12 +657,21 @@ class ForceViewerDialog(QDialog):
 
         # pass current_step_idx so it can draw a vertical line for the current frame
         current_idx = getattr(self, "current_step_idx", None)
-        self.graph_dlg = ConvergenceGraphDialog(
+        graph = ConvergenceGraphDialog(
             self, self.traj_steps, current_idx, step_name=self._step_name()
         )
+        # Freed once closed: Qt would keep it, figure and all, as a child of this window.
+        graph.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        graph.finished.connect(lambda *_a, g=graph: self._forget_graph(g))
+        self.graph_dlg = graph
         self.graph_dlg.show()
         self.graph_dlg.raise_()
         self.graph_dlg.activateWindow()
+
+    def _forget_graph(self, graph):
+        """Drop the threshold graph once closed, unless a newer one took its place."""
+        if self.graph_dlg is graph:
+            self.graph_dlg = None
 
     def _final_step(self):
         """The last computed step: its structure is the one its forces belong to.
@@ -930,7 +908,14 @@ class ForceViewerDialog(QDialog):
             if fresh is None:  # cancelled by the user
                 return
 
-            # Refresh in place — the other dialogs hold this parser object.
+            # The other windows were built for the old contents: closed, as the
+            # hub's own Reload does.
+            close_others = getattr(self.parent_dlg, "close_for_new_data", None)
+            if callable(close_others) and close_others(keep=self) is False:
+                return
+            at_final = self.current_step_idx in (-1, len(self.traj_steps))
+
+            # Refresh in place: the hub holds this parser object too.
             self.parser.data.clear()
             self.parser.data.update(fresh.data)
             self.parser.lines = fresh.lines
@@ -956,10 +941,8 @@ class ForceViewerDialog(QDialog):
                     # Switch to the last force containing frame
                     self.current_step_idx = self.get_last_force_containing_step_idx()
                 else:
-                    # Keep current selection within bounds
-                    if self.current_step_idx < 0 or self.current_step_idx > len(
-                        self.traj_steps
-                    ):
+                    # Keep the step shown; the final entry stays the final one
+                    if at_final or self.current_step_idx > len(self.traj_steps):
                         self.current_step_idx = len(self.traj_steps)
 
                 self.traj_slider.setValue(self.current_step_idx)
@@ -973,6 +956,8 @@ class ForceViewerDialog(QDialog):
             if self.btn_visualize.isChecked():
                 self.update_vectors()
             self._refresh_hub()
+            if self.graph_dlg is not None:
+                self.show_convergence_graph()
 
         # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
         except Exception as e:  # pylint: disable=broad-exception-caught

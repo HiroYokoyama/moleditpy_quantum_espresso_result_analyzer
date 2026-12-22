@@ -102,14 +102,33 @@ class StructurePanel(QWidget):  # pylint: disable=too-many-instance-attributes
         for widget in (self.combo_kind, self.combo_a, self.combo_b):
             widget.currentIndexChanged.connect(self.update_plot)
         for widget in (self.spin_skip, self.spin_rmax, self.spin_dr):
+            # One computation per value entered, not one per key pressed.
+            widget.setKeyboardTracking(False)
             widget.valueChanged.connect(self.update_plot)
-        self.update_plot()
+        # Computed when the tab is first shown, not when the window opens.
+        self.computed = False
+
+    def showEvent(self, event):  # pylint: disable=invalid-name
+        """Compute the first plot when the tab is first shown."""
+        super().showEvent(event)
+        if not self.computed:
+            self.update_plot()
 
     def _is_rdf(self):
         return self.combo_kind.currentText() == RDF
 
     def update_plot(self, *_args):
         """Compute and draw the chosen quantity."""
+        self.computed = True
+        try:
+            self._update_plot()
+        # Qt slot: a failing computation (memory, odd cell) must not crash the window.
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            logger.exception("RDF / MSD failed")
+            self.result = None
+            self.lbl_summary.setText(f"Could not compute: {e}")
+
+    def _update_plot(self):
         rdf = self._is_rdf()
         for widget in (self.combo_b, self.spin_rmax, self.spin_dr):
             widget.setEnabled(rdf)
@@ -146,7 +165,10 @@ class StructurePanel(QWidget):  # pylint: disable=too-many-instance-attributes
         twin.set_ylabel(f"Coordination number n(r): {b} around {a}")
         self._twin = twin
         half = md_structure.max_rdf_radius(self.frames[0][2]) if self.frames else 0
-        text = f"Averaged over {self.result['frames']} steps."
+        text = f"Averaged over {self.result['frames']} steps"
+        if self.result["frames"] >= md_structure.MAX_RDF_FRAMES:
+            text += " (spread evenly over the run)"
+        text += "."
         if self.result["r_max"] > half:
             text += (
                 f" Beyond {half:.2f} Å (half the cell's thinnest width) an atom also "

@@ -179,7 +179,8 @@ class TestBandGapOverlap(unittest.TestCase):
         rows = dict(GAP.gap_rows(data))
         self.assertIn("metal", rows["Band gap"])
 
-    def test_two_fermi_energies_channel_overlap_is_metal(self):
+    def test_two_fermi_energies_channel_overlap_has_no_gap(self):
+        """Each channel is insulating at its own level: no metal, no gap across spins."""
         data = {
             "fermi_energies_ev": [2.2, 1.2],
             "bands": {
@@ -192,7 +193,8 @@ class TestBandGapOverlap(unittest.TestCase):
         }
         res = GAP.band_gap(data)
         self.assertIsNotNone(res)
-        self.assertTrue(res["metal"])
+        self.assertFalse(res["metal"])
+        self.assertTrue(res["inverted"])
         self.assertIsNone(res["gap"])
 
 

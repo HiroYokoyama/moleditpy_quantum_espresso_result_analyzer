@@ -753,6 +753,10 @@ class BandSymmetryDialog(PlotDialog):
         self.rap = postproc.read_rap(rap_path) if os.path.isfile(rap_path) else None
         self.symmetry = postproc.read_bands_symmetry(stdout) if stdout else []
         self.fermi, self.fermi_source = fermi_level(parent, path)
+        both = fermi_spin_levels(parent, path)
+        if both:
+            # The file holds one spin channel: its own level, not the higher.
+            self.fermi = both[postproc.bands_spin(filband)]
         self.ibrav, self.axes = hub_lattice(parent)
         notations = max(
             (len(l[3]) for s in self.symmetry for l in s["levels"]), default=0
@@ -1617,8 +1621,10 @@ class ModesDialog(PlotDialog):
     def closeEvent(self, event):  # pylint: disable=invalid-name
         self.timer.stop()
         self.clear_arrows()
-        if self.can_3d and self._fitted:
-            self.hub.load_structure_3d(fit_camera=True)
+        # Not on File > New, which closes the windows of the old document.
+        suppressed = getattr(self.hub, "_suppress_restore", False) is True
+        if self.can_3d and self._fitted and not suppressed:
+            self.hub.redraw_structure(fit_camera=True)
         # accept() not super().closeEvent(): QDialog.closeEvent calls reject(),
         # which is routed back through close() and would recurse.
         event.accept()

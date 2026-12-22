@@ -43,7 +43,7 @@ def _side(kpoints, values, edge, step, jumps, scale):
         if j < 0 or j >= len(kpoints):
             break
         # A jump lies between point p and p + 1 when p is in *jumps*.
-        if min(i, j) in jumps:
+        if min(i, j) in jumps or not math.isfinite(values[j]):
             break
         gap = _kdist(kpoints[i], kpoints[j], scale)
         if gap < 1e-9:  # a repeated point (end of one segment, start of the next)
@@ -143,6 +143,9 @@ def masses(data, view, jumps=()):
         per_k = view["eigenvalues"].get(edge["channel"])
         if not per_k or edge["k_index"] >= len(per_k):
             return None
-        band = [row[edge["band"]] for row in per_k]
+        # A k point with fewer bands than the others has no value here.
+        band = [
+            row[edge["band"]] if edge["band"] < len(row) else math.nan for row in per_k
+        ]
         out[key] = edge_masses(kpoints, band, edge["k_index"], scale, jumps, hole)
     return out

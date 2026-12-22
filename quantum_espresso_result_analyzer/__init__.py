@@ -1,7 +1,7 @@
 """Plugin entry points and metadata for the Quantum ESPRESSO Result Analyzer plugin."""
 
 PLUGIN_NAME = "Quantum ESPRESSO Result Analyzer"
-PLUGIN_VERSION = "1.2.1"
+PLUGIN_VERSION = "1.2.2"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Analyzer for Quantum ESPRESSO pw.x output files "
@@ -53,33 +53,48 @@ def _open_qe_file(path, context):
     except (OSError, ValueError) as e:
         QMessageBox.critical(mw, "Error Reading File", f"Could not read file:\n{e}")
         return None
+    # Plugin boundary: an older host takes what escapes for "not this plugin's file"
+    except Exception as e:  # pylint: disable=broad-exception-caught
+        logging.error("Parsing %s failed: %s", path, e, exc_info=True)
+        QMessageBox.critical(mw, "Error Reading File", f"Could not parse file:\n{e}")
+        return None
     if parser is None:  # cancelled by the user
         return None
 
     existing = context.get_window("analyzer")
     if existing is not None:
         try:
+            # The new file's structure is drawn next: not the old one once more.
+            existing._suppress_restore = True
             if existing.close() is False:
+                existing._suppress_restore = False
                 return None
         except (RuntimeError, AttributeError) as e:
             logging.warning("Could not close the previous analyzer window: %s", e)
 
-    from .utils import sync_main_window_file
+    try:
+        from .utils import sync_main_window_file
 
-    sync_main_window_file(mw, path, context)
+        sync_main_window_file(mw, path, context)
 
-    from .gui import QEResultAnalyzerDialog
+        from .gui import QEResultAnalyzerDialog
 
-    win = QEResultAnalyzerDialog(mw, parser, path, context)
-    context.register_window("analyzer", win)
+        win = QEResultAnalyzerDialog(mw, parser, path, context)
+        context.register_window("analyzer", win)
 
-    win.show()
-    win.raise_()
-    win.activateWindow()
+        win.show()
+        win.raise_()
+        win.activateWindow()
 
-    QApplication.processEvents()
-    win.load_structure_3d(fit_camera=True)
-    QApplication.processEvents()
+        QApplication.processEvents()
+        if not win.load_structure_3d(fit_camera=True):
+            win.warn_not_drawn()
+        QApplication.processEvents()
+    # Plugin boundary, as above
+    except Exception as e:  # pylint: disable=broad-exception-caught
+        logging.error("Opening the analyzer window for %s failed: %s", path, e, exc_info=True)
+        QMessageBox.critical(mw, "Error", f"Could not open the analyzer window:\n{e}")
+        return None
     return True
 
 

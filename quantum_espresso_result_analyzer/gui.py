@@ -216,6 +216,8 @@ class QEResultAnalyzerDialog(QDialog):
         self.file_path = file_path
         self.context = context
         self._draw_error = ""
+        # True while windows are closed without redrawing the structure behind them.
+        self._suppress_restore = False
         self.scf_dlg = None
         self.traj_dlg = None
         self.forces_dlg = None
@@ -619,11 +621,23 @@ class QEResultAnalyzerDialog(QDialog):
         self.update_file_info_labels()
         self.update_button_states()
 
-    def close_all_sub_dialogs(self):
-        """Close every open analysis window; False if one refused."""
+    def close_for_new_data(self, keep=None):
+        """Close the analysis windows of data being replaced; False if one refused.
+
+        None of them puts the old structure back first: the caller draws the
+        new one. *keep* is a window to leave open.
+        """
+        self._suppress_restore = True
+        try:
+            return self.close_all_sub_dialogs(keep)
+        finally:
+            self._suppress_restore = False
+
+    def close_all_sub_dialogs(self, keep=None):
+        """Close every open analysis window but *keep*; False if one refused."""
         for attr in self.SUB_DIALOGS:
             dlg = getattr(self, attr, None)
-            if dlg is not None:
+            if dlg is not None and dlg is not keep:
                 try:
                     if dlg.close() is False:
                         return False
@@ -722,7 +736,8 @@ class QEResultAnalyzerDialog(QDialog):
                 notify(self, "Loading cancelled", 3000)
                 return
             # Only now: a cancelled or failed load keeps the open file's windows.
-            if not self.close_all_sub_dialogs():
+            if not self.close_for_new_data():
+                self.redraw_structure()  # the file stays: so does its structure
                 return
             self.parser = new_parser
             self.file_path = path
@@ -733,12 +748,7 @@ class QEResultAnalyzerDialog(QDialog):
             if drawn:
                 notify(self, f"Successfully loaded: {os.path.basename(path)}", 5000)
             else:
-                QMessageBox.warning(
-                    self,
-                    "Structure Not Drawn",
-                    f"{os.path.basename(path)} was loaded, but its structure "
-                    f"could not be drawn:\n{self._draw_error}",
-                )
+                self.warn_not_drawn()
         # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
         except Exception as e:  # pylint: disable=broad-exception-caught
             logging.error("Loading %s failed: %s", path, e, exc_info=True)
@@ -913,7 +923,7 @@ class QEResultAnalyzerDialog(QDialog):
             return
         self.load_structure_3d(fit_camera=True, structure=structure)
 
-    def redraw_structure(self):
+    def redraw_structure(self, fit_camera=False):
         """Draw the final structure again as the supercell boxes show it.
 
         Used where the view is redrawn for another reason (the unit-cell
@@ -935,13 +945,21 @@ class QEResultAnalyzerDialog(QDialog):
                 notify(self, f"Supercell not shown: {e}", 8000)
                 for spin in self.supercell_spins:
                     spin.setValue(1)
-        self.load_structure_3d(structure=structure)
+        self.load_structure_3d(structure=structure, fit_camera=fit_camera)
 
     def _toggle_attach_cell(self, checked):
         """Persist the unit-cell option and redraw the structure with it applied."""
         self.attach_cell = bool(checked)
         self._save_structure_settings()
-        self.redraw_structure()
+        if self.traj_dlg is not None:
+            self.traj_dlg.attach_cell = self.attach_cell
+        # A window that steps through the run keeps the step it shows.
+        if self.forces_dlg is not None:
+            self.forces_dlg.on_trajectory_change(self.forces_dlg.current_step_idx)
+        elif self.traj_dlg is not None:
+            self.traj_dlg.on_step_changed(self.traj_dlg.slider.value())
+        else:
+            self.redraw_structure()
 
     @staticmethod
     def _box_label(whole):
@@ -1046,6 +1064,15 @@ class QEResultAnalyzerDialog(QDialog):
             self._draw_error = str(e)
             notify(self, f"Could not draw the structure: {e}", 8000)
             return False
+
+    def warn_not_drawn(self):
+        """Tell the user the loaded structure could not be drawn, and why."""
+        QMessageBox.warning(
+            self,
+            "Structure Not Drawn",
+            f"{os.path.basename(self.file_path)} was loaded, but its structure "
+            f"could not be drawn:\n{self._draw_error}",
+        )
 
     def clear_structure_3d(self):
         """Remove the molecule and the cell box from the main 3D view."""
