@@ -34,6 +34,11 @@ Each affected 1.2.1 and earlier.
 - **Bands run of a metal**: zeroed at a "valence band maximum" above E_F.
 - **Commented-out settings** (`! prefix = 'old'`, `! spin_component = 2`) in the
   inputs beside post-processing files were read as if they were set.
+- **POSCAR of a run with partly fixed atoms (`if_pos`)** in a cell whose vectors
+  are not along x, y and z: VASP takes the flags along the lattice vectors, also
+  in `Cartesian` mode, so other directions were fixed than in the run. The flags
+  are now written for the lattice vectors; where they cannot express the
+  constraint the atom moves in fewer directions, and the export says so.
 
 ### Fixed
 
