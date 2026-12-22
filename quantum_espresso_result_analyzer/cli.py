@@ -7,6 +7,7 @@ No QApplication is created.
 """
 
 import argparse
+import errno
 import json
 import math
 import os
@@ -426,8 +427,11 @@ def main(argv=None):
             # Flush here: a closed pipe found at interpreter exit gives status 120.
             sys.stdout.flush()
             return status
-    except BrokenPipeError:
+    except OSError as exc:
         # The reader went away (``| head``): stop quietly, as other tools do.
+        # Windows reports it as EINVAL.
+        if not isinstance(exc, BrokenPipeError) and exc.errno != errno.EINVAL:
+            raise
         try:
             fd = sys.stdout.fileno()
         except (AttributeError, OSError, ValueError):

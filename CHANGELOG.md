@@ -56,6 +56,7 @@ Each affected 1.2.1 and earlier.
 - **Forces**: opens on the final entry for every finished run; Reload from File
   closes the windows of the old data and follows the final step; the threshold
   is labelled on the axis of the graph, and closed graphs are freed.
+- **Command line** on Windows: no traceback when the reader of a pipe stops early.
 - Opening from MoleditPy reports a structure that cannot be drawn, and any
   error, instead of passing it on.
 
