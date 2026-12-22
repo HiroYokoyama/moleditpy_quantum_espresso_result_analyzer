@@ -84,6 +84,9 @@ class Hub(QWidget):
         self.context = type("Ctx", (), {})()
         self.context.plotter = Plotter()
 
+    def redraw_structure(self, fit_camera=False):
+        self.load_structure_3d(fit_camera=fit_camera)
+
     def load_structure_3d(self, fit_camera=False, structure=None):
         del fit_camera
         if structure is None:

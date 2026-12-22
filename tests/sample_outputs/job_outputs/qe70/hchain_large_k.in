@@ -1,0 +1,27 @@
+&control
+  calculation = 'scf'
+  prefix = 'hchain_large_k'
+  outdir = './tmp_hchain_large_k'
+  pseudo_dir = '.'
+/
+&system
+  nat = 2, ntyp = 1
+  ibrav = 0, celldm(1) = 40.0
+  ecutwfc = 25.0
+  occupations = 'smearing', smearing = 'mp', degauss = 0.01
+  nbnd = 4
+/
+&electrons
+  conv_thr = 1.0d-9
+/
+ATOMIC_SPECIES
+ H 1.008 H-q1.gth
+ATOMIC_POSITIONS bohr
+ H 0.0 0.0 0.0
+ H 0.0 0.0 1.4
+K_POINTS automatic
+ 1 1 16 0 0 0
+CELL_PARAMETERS alat
+ 0.25 0.0 0.0
+ 0.0 0.25 0.0
+ 0.0 0.0 0.0875

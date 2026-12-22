@@ -1,0 +1,6 @@
+&bands
+  prefix = 'fe_fd'
+  outdir = './tmp_fe_fd'
+  filband = 'fe_fd_1.bands'
+  spin_component = 1
+/

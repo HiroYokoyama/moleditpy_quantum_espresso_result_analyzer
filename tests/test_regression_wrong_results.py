@@ -179,7 +179,8 @@ class TestBandGapOverlap(unittest.TestCase):
         rows = dict(GAP.gap_rows(data))
         self.assertIn("metal", rows["Band gap"])
 
-    def test_two_fermi_energies_channel_overlap_is_metal(self):
+    def test_two_fermi_energies_channel_overlap_has_no_gap(self):
+        """Each channel is insulating at its own level: no metal, no gap across spins."""
         data = {
             "fermi_energies_ev": [2.2, 1.2],
             "bands": {
@@ -192,7 +193,8 @@ class TestBandGapOverlap(unittest.TestCase):
         }
         res = GAP.band_gap(data)
         self.assertIsNotNone(res)
-        self.assertTrue(res["metal"])
+        self.assertFalse(res["metal"])
+        self.assertTrue(res["inverted"])
         self.assertIsNone(res["gap"])
 
 
@@ -293,7 +295,7 @@ class TestSocPostprocAndNamelists(unittest.TestCase):
 class TestStructureExportAndFusedColumns(unittest.TestCase):
     """Right-handed CIF/POSCAR export, Selective dynamics axes, fused columns, GIF, MD."""
 
-    def test_structure_export_right_handed_and_partial_if_pos_cartesian(self):
+    def test_structure_export_right_handed_and_partial_if_pos(self):
         lat_lh = [[5.0, 0.0, 0.0], [0.0, 5.0, 0.0], [0.0, 0.0, -5.0]]
         coords = [[0.0, 0.0, 0.0], [1.0, 2.0, 1.5]]
         poscar = SE.to_poscar(["Si", "Si"], coords, lat_lh)
@@ -314,8 +316,28 @@ class TestStructureExportAndFusedColumns(unittest.TestCase):
         )
         hex_lines = poscar_hex.splitlines()
         self.assertEqual(hex_lines[7], "Selective dynamics")
-        self.assertEqual(hex_lines[8], "Cartesian")
+        self.assertEqual(hex_lines[8], "Direct")
         self.assertTrue(hex_lines[10].endswith("T T F"))
+
+    def test_poscar_flags_act_along_the_lattice_vectors(self):
+        """VASP reads the flags along a1, a2, a3 in either coordinate mode."""
+        hexagonal = [[3.0, 0.0, 0.0], [-1.5, 2.598076, 0.0], [0.0, 0.0, 10.0]]
+        turned = [[0.0, 0.0, 4.0], [5.0, 0.0, 0.0], [0.0, 6.0, 0.0]]
+        fcc = [[-2.0, 0.0, 2.0], [0.0, 2.0, 2.0], [-2.0, 2.0, 0.0]]
+        for lattice, free, flags, held in (
+            (hexagonal, [False, False, True], "F F T", []),
+            (hexagonal, [True, False, False], "T F F", []),
+            (hexagonal, [False, True, False], "F F F", [1]),
+            (turned, [False, False, True], "T F F", []),
+            (fcc, [False, False, True], "F F F", [1]),
+            (fcc, [True, True, True], "T T T", []),
+        ):
+            # A second, fixed atom keeps the flags in the file.
+            axes = [free, [False] * 3]
+            text = SE.to_poscar(["Si"] * 2, [[0.0] * 3, [1.0] * 3], lattice, "x", axes)
+            with self.subTest(lattice=lattice, free=free):
+                self.assertTrue(text.splitlines()[9].endswith(flags), text)
+                self.assertEqual(SE.held_more(axes, lattice), held)
 
     def test_fused_negative_forces_and_stress_parse_cleanly(self):
         sample = """

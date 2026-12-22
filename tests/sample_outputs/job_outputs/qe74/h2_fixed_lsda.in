@@ -1,0 +1,24 @@
+&control
+  calculation = 'scf'
+  prefix = 'h2_fixed_lsda'
+  outdir = './tmp_h2_fixed_lsda'
+  pseudo_dir = '.'
+/
+&system
+  nat = 2, ntyp = 1
+  ibrav = 1, celldm(1) = 12.0
+  ecutwfc = 30.0
+  nspin = 2
+  occupations = 'fixed'
+  tot_magnetization = 0
+  nbnd = 4
+/
+&electrons
+  conv_thr = 1.0d-9
+/
+ATOMIC_SPECIES
+ H 1.008 H-q1.gth
+ATOMIC_POSITIONS angstrom
+ H 0.0 0.0 0.0
+ H 0.0 0.0 0.74
+K_POINTS gamma

@@ -1,0 +1,26 @@
+&control
+  calculation = 'relax'
+  prefix = 'h2o_mt_fixed_atom'
+  outdir = './tmp_h2o_mt_fixed_atom'
+  pseudo_dir = '.'
+  forc_conv_thr = 5.0d-4
+/
+&system
+  nat = 3, ntyp = 2
+  ibrav = 1, celldm(1) = 16.0
+  ecutwfc = 30.0
+  assume_isolated = 'mt'
+/
+&electrons
+  conv_thr = 1.0d-9
+/
+&ions
+/
+ATOMIC_SPECIES
+ O 15.999 O-q6.gth
+ H 1.008 H-q1.gth
+ATOMIC_POSITIONS angstrom
+ O 0.0 0.0 0.0 0 0 0
+ H 0.757 0.0 0.587
+ H -0.757 0.0 0.587
+K_POINTS gamma

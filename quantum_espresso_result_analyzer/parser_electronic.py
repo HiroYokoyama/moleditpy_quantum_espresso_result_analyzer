@@ -33,6 +33,7 @@ _HOMO_LUMO = re.compile(
     rf"highest occupied, lowest unoccupied level \(ev\):\s+({_NUM})\s+({_NUM})"
 )
 _OPT_FINAL = re.compile(rf"^\s*Final (energy|enthalpy)\s+=\s+({_NUM})\s+Ry")
+_MAKOV_PAYNE = re.compile(rf"^!\s*Total\+Makov-Payne energy\s*=\s*({_NUM})\s+Ry")
 _BFGS_DONE = re.compile(r"bfgs converged in\s+(\d+) scf cycles and\s+(\d+) bfgs steps")
 _NSTEP = re.compile(r"^\s*nstep\s*=\s*\d+", re.MULTILINE)
 _FORCE_THRESH = re.compile(rf"^\s*force convergence thresh\.\s*=\s*({_NUM})")
@@ -159,7 +160,8 @@ class _ElectronicParsingMixin:
 
     def parse_energies(self):
         """Final energy, the Fermi level or HOMO/LUMO, and the number of ionic steps."""
-        finals = [energy for _, energy in converged_energy_lines(self.lines)]
+        converged = converged_energy_lines(self.lines)
+        finals = [energy for _, energy in converged]
         fermi, homo, lumo = None, None, None
         for line in self.lines:
             match = _FERMI.search(line)
@@ -180,6 +182,10 @@ class _ElectronicParsingMixin:
         self.data["energies_ry"] = finals
         self.data["final_energy_ry"] = finals[-1] if finals else None
         self.data["final_energy_ev"] = finals[-1] * RY_TO_EV if finals else None
+        for line in self.lines[converged[-1][0] + 1 :] if converged else []:
+            match = _MAKOV_PAYNE.match(line)
+            if match:
+                self.data["makov_payne_energy_ry"] = _f(match.group(1))
         if isinstance(fermi, tuple):
             self.data["fermi_energies_ev"] = list(fermi)
         else:
@@ -215,8 +221,10 @@ class _ElectronicParsingMixin:
                 # Still running: an nscf has not printed its level yet, so
                 # the input beside the output says which it is.
                 kind = self._input_calculation() or "bands"
-        elif kind is None and "Self-consistent Calculation" in text:
-            kind = self._kind_from_header() or "scf"
+        elif kind is None:
+            # A run stopped before its first SCF has only the header to go by.
+            scf = "scf" if "Self-consistent Calculation" in text else None
+            kind = self._kind_from_header() or scf
         self.data["calculation"] = kind
 
     def _input_calculation(self, max_bytes=2_000_000):
@@ -279,14 +287,15 @@ class _ElectronicParsingMixin:
         return "new unit-cell volume" in outside
 
     def _kind_from_header(self):
-        """relax, md or their vc- forms for a run still in its first SCF, else None.
+        """relax, md or their vc- forms for a run with no ionic step yet, else None.
 
         pw.x prints nstep and the force threshold only for ionic runs (md
         zeroes the thresholds); a variable cell adds the pressure threshold.
-        A finished run keeps "scf": its sections say what it did.
+        The run may still be in its first SCF, or have been stopped there by
+        max_seconds or the exit file, which also ends with "JOB DONE.".
         """
         text = self.raw_content
-        if "JOB DONE." in text or not _NSTEP.search(text):
+        if not _NSTEP.search(text):
             return None
         thresh = self._force_threshold()
         if thresh is None:

@@ -52,6 +52,14 @@ def property_rows(data):
     energy = data.get("final_energy_ry")
     if energy is not None:
         rows.append(["Total energy", f"{energy:.8f} Ry ({energy * RY_TO_EV:.6f} eV)"])
+    corrected = data.get("makov_payne_energy_ry")
+    if corrected is not None:
+        rows.append(
+            [
+                "Total energy with Makov-Payne correction",
+                f"{corrected:.8f} Ry ({corrected * RY_TO_EV:.6f} eV)",
+            ]
+        )
     if data.get("optimized_energy_ry") is not None:
         label = f"Final {data.get('optimized_quantity') or 'energy'}"
         rows.append([label, f"{data['optimized_energy_ry']:.10f} Ry"])

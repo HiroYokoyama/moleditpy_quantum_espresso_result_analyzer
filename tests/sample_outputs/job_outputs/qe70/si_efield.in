@@ -1,0 +1,32 @@
+&control
+  calculation = 'scf'
+  prefix = 'si_efield'
+  outdir = './tmp_si_efield'
+  pseudo_dir = '.'
+  lelfield = .true., nberrycyc = 3
+  gdir = 3, nppstr = 7
+/
+&system
+  nat = 8, ntyp = 1
+  ibrav = 1, celldm(1) = 10.18
+  ecutwfc = 15.0
+  nosym = .true.
+/
+&electrons
+  conv_thr = 1.0d-7
+  efield = 0.001
+  startingwfc = 'random'
+/
+ATOMIC_SPECIES
+ Si 28.086 Si.bhs
+ATOMIC_POSITIONS alat
+ Si -0.125 -0.125 -0.125
+ Si 0.375 0.375 -0.125
+ Si 0.375 -0.125 0.375
+ Si -0.125 0.375 0.375
+ Si 0.125 0.125 0.125
+ Si 0.625 0.625 0.125
+ Si 0.625 0.125 0.625
+ Si 0.125 0.625 0.625
+K_POINTS automatic
+ 3 3 7 0 0 0

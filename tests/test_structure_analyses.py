@@ -73,11 +73,17 @@ class TestRDF(unittest.TestCase):
         self.steps, self.path = md_steps()
 
     def test_first_shell_of_liquid_si(self):
-        result = MS.rdf(self.steps, r_max=2.7, dr=0.05, skip=100)
+        result = MS.rdf(self.steps, r_max=2.7, dr=0.05, skip=100, max_frames=None)
         self.assertEqual(result["frames"], 500)
         peak = int(np.argmax(result["g"]))
         self.assertAlmostEqual(result["r"][peak], 2.425, places=6)
         self.assertAlmostEqual(result["g"][peak], 2.3903828, places=5)
+
+    def test_a_long_run_is_sampled_evenly(self):
+        few = MS.rdf(self.steps, r_max=2.7, dr=0.05, skip=100)
+        self.assertEqual(few["frames"], 100)
+        every = MS.rdf(self.steps, r_max=2.7, dr=0.05, skip=100, max_frames=None)
+        self.assertLess(abs(few["n"][-1] - every["n"][-1]), 0.05)
 
     def test_coordination_number(self):
         result = MS.rdf(self.steps, skip=100)
@@ -118,7 +124,7 @@ class TestRDF(unittest.TestCase):
         for atoms in frames:
             g += utilities.get_rdf(atoms, 2.7, 54)[0]
         g /= len(frames)
-        ours = MS.rdf(self.steps, r_max=2.7, dr=0.05, skip=100)
+        ours = MS.rdf(self.steps, r_max=2.7, dr=0.05, skip=100, max_frames=None)
         self.assertLess(np.abs(g - ours["g"]).max(), 1e-6)
 
 

@@ -1,0 +1,7 @@
+&projwfc
+  prefix = 'auh_soc'
+  outdir = './tmp_auh_soc'
+  filpdos = 'auh_soc'
+  DeltaE = 0.05
+  degauss = 0.01
+/

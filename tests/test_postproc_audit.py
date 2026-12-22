@@ -310,6 +310,18 @@ class TestSlotErrors(unittest.TestCase):
         dialog.close.assert_called_once_with()
 
 
+class TestLowdinRow(unittest.TestCase):
+    """An atom whose pseudopotential has no atomic states has no charge to show."""
+
+    def test_atom_without_states(self):
+        row = W.lowdin_row(2, "", 0.0, {"s": 0.0}, ["s"])
+        self.assertEqual(row, ["2", "?", "no atomic states", ""])
+
+    def test_atom_with_states(self):
+        row = W.lowdin_row(1, "Au", 19.5465, {"s": 3.6808}, ["s", "p"])
+        self.assertEqual(row, ["1", "Au", "19.5465", "3.6808", ""])
+
+
 if __name__ == "__main__":
     unittest.main()
 

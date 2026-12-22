@@ -225,9 +225,9 @@ class TestOpenerTellsTheHost(unittest.TestCase):
         self.ctx.get_window = MagicMock(return_value=None)
         self.ctx.register_window = MagicMock()
 
-    def run_opener(self, load):
+    def run_opener(self, load, gui=None):
         loading = types.SimpleNamespace(load_qe_parser=load, LoadBusy=_LoadBusy)
-        gui = types.SimpleNamespace(QEResultAnalyzerDialog=MagicMock())
+        gui = gui or types.SimpleNamespace(QEResultAnalyzerDialog=MagicMock())
         utils = types.SimpleNamespace(sync_main_window_file=MagicMock())
         pkg = M.__package__
         modules = {f"{pkg}.loading": loading, f"{pkg}.gui": gui, f"{pkg}.utils": utils}
@@ -260,6 +260,43 @@ class TestOpenerTellsTheHost(unittest.TestCase):
         result, box, _gui = self.run_opener(fail)
         self.assertIsNone(result)
         box.critical.assert_called_once()
+
+    def test_parser_error_is_reported_not_raised(self):
+        """An older host takes an exception for "offer the file to the next opener"."""
+
+        def fail(path, parent):
+            raise MemoryError("too large")
+
+        with self.assertLogs(level="ERROR"):
+            result, box, _gui = self.run_opener(fail)
+        self.assertIsNone(result)
+        self.assertIn("too large", box.critical.call_args[0][2])
+
+    def test_window_error_is_reported_not_raised(self):
+        gui = types.SimpleNamespace(
+            QEResultAnalyzerDialog=MagicMock(side_effect=RuntimeError("no display"))
+        )
+        with self.assertLogs(level="ERROR"):
+            result, box, _gui = self.run_opener(lambda path, parent: MagicMock(), gui)
+        self.assertIsNone(result)
+        self.assertIn("no display", box.critical.call_args[0][2])
+
+    def test_structure_not_drawn_is_reported(self):
+        for drawn in (True, False):
+            with self.subTest(drawn=drawn):
+                gui = types.SimpleNamespace(QEResultAnalyzerDialog=MagicMock())
+                window = gui.QEResultAnalyzerDialog.return_value
+                window.load_structure_3d.return_value = drawn
+                result, _box, _gui = self.run_opener(lambda path, parent: MagicMock(), gui)
+                self.assertIs(result, True)
+                self.assertEqual(window.warn_not_drawn.call_count, 0 if drawn else 1)
+
+    def test_previous_window_does_not_redraw_its_structure(self):
+        previous = MagicMock()
+        self.ctx.get_window = lambda key: previous
+        self.run_opener(lambda path, parent: MagicMock())
+        self.assertIs(previous._suppress_restore, True)
+        previous.close.assert_called_once_with()
 
     def test_opened_file(self):
         result, _box, gui = self.run_opener(lambda path, parent: MagicMock())

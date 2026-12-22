@@ -7,6 +7,7 @@ No QApplication is created.
 """
 
 import argparse
+import errno
 import json
 import math
 import os
@@ -193,6 +194,13 @@ def summary_lines(path, data):
         if e_ev is None:
             e_ev = e_ry * _RY_TO_EV
         lines.append(f"Energy:      {e_ry:.8f} Ry ({e_ev:.6f} eV)")
+
+    corrected = data.get("makov_payne_energy_ry")
+    if corrected is not None:
+        lines.append(
+            f"  with Makov-Payne correction: {corrected:.8f} Ry "
+            f"({corrected * _RY_TO_EV:.6f} eV)"
+        )
 
     opt_e = data.get("optimized_energy_ry")
     if opt_e is not None:
@@ -419,8 +427,11 @@ def main(argv=None):
             # Flush here: a closed pipe found at interpreter exit gives status 120.
             sys.stdout.flush()
             return status
-    except BrokenPipeError:
+    except OSError as exc:
         # The reader went away (``| head``): stop quietly, as other tools do.
+        # Windows reports it as EINVAL.
+        if not isinstance(exc, BrokenPipeError) and exc.errno != errno.EINVAL:
+            raise
         try:
             fd = sys.stdout.fileno()
         except (AttributeError, OSError, ValueError):

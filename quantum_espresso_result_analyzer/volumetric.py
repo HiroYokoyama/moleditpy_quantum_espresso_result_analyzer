@@ -17,6 +17,7 @@ Files are written back in pp.x's units (e/bohr^3, Ry), so a difference of
 charge densities opens in any program that reads pp.x cube files.
 """
 
+import itertools
 import os
 import re
 
@@ -27,6 +28,7 @@ except ImportError:  # the window is not offered without numpy
 
 from .constants import BOHR_TO_ANGSTROM, RY_TO_EV
 from .elements import SYMBOLS, atomic_number
+from .klabels import strip_comments
 
 CHARGE = "charge"
 POTENTIAL = "potential"
@@ -67,6 +69,8 @@ _SCALE = {
 _CUBE_EXT = (".cube", ".cub")
 _XSF_EXT = (".xsf",)
 _MAX_BYTES = 500_000_000
+#: How far into an XSF file its grid is looked for.
+_XSF_HEAD_LINES = 200_000
 
 
 def is_cube(path):
@@ -80,10 +84,13 @@ def is_xsf_grid(path):
         return False
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
-            head = f.read(65536)
+            # The structure comes first, a line per atom.
+            for line in itertools.islice(f, _XSF_HEAD_LINES):
+                if "BEGIN_DATAGRID_3D" in line or "BEGIN_BLOCK_DATAGRID_3D" in line:
+                    return True
     except OSError:
-        return False
-    return "BEGIN_DATAGRID_3D" in head or "BEGIN_BLOCK_DATAGRID_3D" in head
+        pass
+    return False
 
 
 def _cube_header_ok(path):
@@ -112,7 +119,9 @@ _NAMELIST_VALUE = r"\s*=\s*(?:'([^']*)'|\"([^\"]*)\"|([^\s,/]+))"
 
 
 def _value(text, key):
-    match = re.search(r"\b" + re.escape(key) + _NAMELIST_VALUE, text, re.IGNORECASE)
+    match = re.search(
+        r"\b" + re.escape(key) + _NAMELIST_VALUE, strip_comments(text), re.IGNORECASE
+    )
     if not match:
         return None
     found = next(g for g in match.groups() if g is not None).strip()

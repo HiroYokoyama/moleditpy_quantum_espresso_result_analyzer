@@ -217,8 +217,10 @@ class BandsDialog(QDialog):
         is_path = data.get("calculation") == "bands"
         self.references, self.reference_name = reference_levels(data)
         self.gap = bandgap.band_gap(data)
-        if not self.references and self.gap and self.gap.get("vbm"):
-            # A bands run prints no Fermi energy; its top valence band can serve.
+        gap = self.gap or {}
+        if not self.references and gap.get("vbm") and not gap.get("metal"):
+            # A bands run prints no Fermi energy; its top valence band can serve
+            # (a metal has none: the top of band N/2 lies above E_F).
             vbm = self.gap["vbm"]["energy"]
             self.references = {"none": vbm, "up": vbm, "down": vbm}
             self.reference_name = "valence band maximum"

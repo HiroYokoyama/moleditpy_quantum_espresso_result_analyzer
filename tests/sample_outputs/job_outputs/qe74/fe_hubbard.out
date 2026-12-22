@@ -1,0 +1,496 @@
+
+
+     Program PWSCF v.7.4.1 starts on 23Dec2026 at  6: 4:24 
+
+     This program is part of the open-source Quantum ESPRESSO suite
+     for quantum simulation of materials; please cite
+         "P. Giannozzi et al., J. Phys.:Condens. Matter 21 395502 (2009);
+         "P. Giannozzi et al., J. Phys.:Condens. Matter 29 465901 (2017);
+         "P. Giannozzi et al., J. Chem. Phys. 152 154105 (2020);
+          URL http://www.quantum-espresso.org", 
+     in publications or presentations arising from this work. More details at
+     http://www.quantum-espresso.org/quote
+
+     Parallel version (MPI), running on     4 processors
+
+     MPI processes distributed on     1 nodes
+     100096 MiB available memory on the printing compute node when the environment starts
+
+     Reading input from fe_hubbard.in
+
+     Current dimensions of program PWSCF are:
+     Max number of different atomic species (ntypx) = 10
+     Max number of k-points (npk) =  40000
+     Max angular momentum in pseudopotentials (lmaxx) =  4
+
+     R & G space division:  proc/nbgrp/npool/nimage =       4
+     Subspace diagonalization in iterative solution of the eigenvalue problem:
+     a serial algorithm will be used
+
+
+     Parallelization info
+     --------------------
+     sticks:   dense  smooth     PW     G-vecs:    dense   smooth      PW
+     Min          72      72     24                  787      787     156
+     Max          73      73     25                  788      788     157
+     Sum         291     291     99                 3151     3151     627
+
+     Using Slab Decomposition
+
+
+
+     bravais-lattice index     =            3
+     lattice parameter (alat)  =       5.4200  a.u.
+     unit-cell volume          =      79.6100 (a.u.)^3
+     number of atoms/cell      =            1
+     number of atomic types    =            1
+     number of electrons       =         8.00
+     number of Kohn-Sham states=            8
+     kinetic-energy cutoff     =      45.0000  Ry
+     charge density cutoff     =     180.0000  Ry
+     scf convergence threshold =      1.0E-07
+     mixing beta               =       0.3000
+     number of iterations used =            8  plain     mixing
+     Exchange-correlation= LDA
+                           (   1   1   0   0   0   0   0)
+     Hubbard projectors: ortho-atomic
+     Hubbard parameters of DFT+U (Dudarev formulation) in eV:
+     U(Fe-3d) =  3.0000
+
+     Internal variables: lda_plus_u =T, lda_plus_u_kind = 0
+
+     celldm(1)=   5.420000  celldm(2)=   0.000000  celldm(3)=   0.000000
+     celldm(4)=   0.000000  celldm(5)=   0.000000  celldm(6)=   0.000000
+
+     crystal axes: (cart. coord. in units of alat)
+               a(1) = (   0.500000   0.500000   0.500000 )  
+               a(2) = (  -0.500000   0.500000   0.500000 )  
+               a(3) = (  -0.500000  -0.500000   0.500000 )  
+
+     reciprocal axes: (cart. coord. in units 2 pi/alat)
+               b(1) = (  1.000000  0.000000  1.000000 )  
+               b(2) = ( -1.000000  1.000000  0.000000 )  
+               b(3) = (  0.000000 -1.000000  1.000000 )  
+
+
+     PseudoPot. # 1 for Fe read from file:
+     ./Fe.pz-n-nc.UPF
+     MD5 check sum: b53d05d746dd35482e835e46ea0c6b54
+     Pseudo is Norm-conserving + core correction, Zval =  8.0
+     Generated using "atomic" code by A. Dal Corso  v.5.0.99 svn rev. 10869
+     Using radial grid of 1191 points,  2 beta functions with: 
+                l(1) =   1
+                l(2) =   2
+
+     atomic species   valence    mass     pseudopotential
+     Fe                8.00    55.84500     Fe( 1.00)
+
+     Starting magnetic structure 
+     atomic species   magnetization
+     Fe              0.500
+
+     48 Sym. Ops., with inversion, found
+
+
+
+   Cartesian axes
+
+     site n.     atom                  positions (alat units)
+         1        Fe     tau(   1) = (   0.0000000   0.0000000   0.0000000  )
+
+     number of k points=    10  Marzari-Vanderbilt smearing, width (Ry)=  0.0200
+                       cart. coord. in units 2pi/alat
+        k(    1) = (   0.0000000   0.0000000   0.0000000), wk =   0.0080000
+        k(    2) = (   0.0000000  -0.2000000   0.2000000), wk =   0.0960000
+        k(    3) = (   0.0000000  -0.4000000   0.4000000), wk =   0.0960000
+        k(    4) = (  -0.2000000  -0.2000000   0.4000000), wk =   0.1920000
+        k(    5) = (  -0.2000000   0.6000000  -0.4000000), wk =   0.1920000
+        k(    6) = (   0.0000000   0.0000000   0.4000000), wk =   0.0480000
+        k(    7) = (   0.0000000  -0.2000000   0.6000000), wk =   0.1920000
+        k(    8) = (  -0.2000000   0.8000000  -0.2000000), wk =   0.0640000
+        k(    9) = (   0.6000000  -0.6000000   0.4000000), wk =   0.0640000
+        k(   10) = (   0.0000000   0.0000000   0.8000000), wk =   0.0480000
+
+     Dense  grid:     3151 G-vectors     FFT dimensions: (  20,  20,  20)
+
+     Estimated max dynamical RAM per process >       1.43 MB
+
+     Estimated total dynamical RAM >       5.72 MB
+
+     Check: negative core charge=   -0.000018
+     Generating pointlists ...
+     new r_m :   0.3572 (alat units)  1.9362 (a.u.) for type    1
+
+     Initial potential from superposition of free atoms
+
+     starting charge       7.9997, renormalised to       8.0000
+
+     STARTING HUBBARD OCCUPATIONS:
+
+     =================== HUBBARD OCCUPATIONS ===================
+     ------------------------ ATOM    1 ------------------------
+     Tr[ns(  1)] (up, down, total) =   5.00000  1.00000  6.00000
+     Atomic magnetic moment for atom   1 =   4.00000
+     SPIN  1
+     eigenvalues:
+       1.000  1.000  1.000  1.000  1.000
+     eigenvectors (columns):
+       1.000  0.000  0.000  0.000  0.000
+       0.000  1.000  0.000  0.000  0.000
+       0.000  0.000  1.000  0.000  0.000
+       0.000  0.000  0.000  1.000  0.000
+       0.000  0.000  0.000  0.000  1.000
+     occupation matrix ns (before diag.):
+       1.000  0.000  0.000  0.000  0.000
+       0.000  1.000  0.000  0.000  0.000
+       0.000  0.000  1.000  0.000  0.000
+       0.000  0.000  0.000  1.000  0.000
+       0.000  0.000  0.000  0.000  1.000
+     SPIN  2
+     eigenvalues:
+       0.200  0.200  0.200  0.200  0.200
+     eigenvectors (columns):
+       1.000  0.000  0.000  0.000  0.000
+       0.000  1.000  0.000  0.000  0.000
+       0.000  0.000  1.000  0.000  0.000
+       0.000  0.000  0.000  1.000  0.000
+       0.000  0.000  0.000  0.000  1.000
+     occupation matrix ns (before diag.):
+       0.200  0.000  0.000  0.000  0.000
+       0.000  0.200  0.000  0.000  0.000
+       0.000  0.000  0.200  0.000  0.000
+       0.000  0.000  0.000  0.200  0.000
+       0.000  0.000  0.000  0.000  0.200
+
+     Number of occupied Hubbard levels =    6.0000
+
+     Atomic wfc used for Hubbard projectors are orthogonalized
+
+     Starting wfcs are    9 randomized atomic wfcs
+
+     total cpu time spent up to now is        0.2 secs
+
+     Self-consistent Calculation
+
+     iteration #  1     ecut=    45.00 Ry     beta= 0.30
+     Davidson diagonalization with overlap
+     ethr =  1.00E-02,  avg # of iterations =  3.0
+
+     =================== HUBBARD OCCUPATIONS ===================
+     ------------------------ ATOM    1 ------------------------
+     Tr[ns(  1)] (up, down, total) =   4.81789  1.67144  6.48932
+     Atomic magnetic moment for atom   1 =   3.14645
+     SPIN  1
+     eigenvalues:
+       0.958  0.958  0.958  0.972  0.972
+     eigenvectors (columns):
+      -0.000 -0.000  0.000 -0.496  0.868
+      -0.335  0.179  0.925 -0.000 -0.000
+      -0.581  0.734 -0.353 -0.000 -0.000
+       0.000  0.000 -0.000 -0.868 -0.496
+       0.742  0.655  0.142  0.000  0.000
+     occupation matrix ns (before diag.):
+       0.972 -0.000 -0.000 -0.000  0.000
+      -0.000  0.958 -0.000  0.000  0.000
+      -0.000 -0.000  0.958  0.000  0.000
+      -0.000  0.000  0.000  0.972 -0.000
+       0.000  0.000  0.000 -0.000  0.958
+     SPIN  2
+     eigenvalues:
+       0.297  0.297  0.359  0.359  0.359
+     eigenvectors (columns):
+      -0.320  0.948 -0.000 -0.000  0.000
+       0.000  0.000  0.365 -0.364 -0.857
+       0.000  0.000  0.573 -0.638  0.514
+      -0.948 -0.320  0.000  0.000 -0.000
+      -0.000 -0.000 -0.734 -0.679 -0.024
+     occupation matrix ns (before diag.):
+       0.297 -0.000 -0.000 -0.000  0.000
+      -0.000  0.359 -0.000  0.000  0.000
+      -0.000 -0.000  0.359  0.000  0.000
+      -0.000  0.000  0.000  0.297 -0.000
+       0.000  0.000  0.000 -0.000  0.359
+
+     Number of occupied Hubbard levels =    6.4893
+
+     Threshold (ethr) on eigenvalues was too large:
+     Diagonalizing with lowered threshold
+
+     Davidson diagonalization with overlap
+     ethr =  1.79E-04,  avg # of iterations =  2.0
+
+     total cpu time spent up to now is        0.3 secs
+
+     total energy              =     -54.37127277 Ry
+     estimated scf accuracy    <       0.01586032 Ry
+
+     total magnetization       =     3.12 Bohr mag/cell
+     absolute magnetization    =     3.13 Bohr mag/cell
+
+     iteration #  2     ecut=    45.00 Ry     beta= 0.30
+     Davidson diagonalization with overlap
+     ethr =  1.98E-04,  avg # of iterations =  1.2
+
+     total cpu time spent up to now is        0.3 secs
+
+     total energy              =     -54.38685419 Ry
+     estimated scf accuracy    <       0.00645923 Ry
+
+     total magnetization       =     2.88 Bohr mag/cell
+     absolute magnetization    =     2.90 Bohr mag/cell
+
+     iteration #  3     ecut=    45.00 Ry     beta= 0.30
+     Davidson diagonalization with overlap
+     ethr =  8.07E-05,  avg # of iterations =  1.1
+
+     negative rho (up, down):  1.978E-06 0.000E+00
+
+     total cpu time spent up to now is        0.3 secs
+
+     total energy              =     -54.39831218 Ry
+     estimated scf accuracy    <       0.00358812 Ry
+
+     total magnetization       =     2.88 Bohr mag/cell
+     absolute magnetization    =     2.92 Bohr mag/cell
+
+     iteration #  4     ecut=    45.00 Ry     beta= 0.30
+     Davidson diagonalization with overlap
+     ethr =  4.49E-05,  avg # of iterations =  2.3
+
+     total cpu time spent up to now is        0.4 secs
+
+     total energy              =     -54.40023210 Ry
+     estimated scf accuracy    <       0.00032030 Ry
+
+     total magnetization       =     2.88 Bohr mag/cell
+     absolute magnetization    =     3.00 Bohr mag/cell
+
+     iteration #  5     ecut=    45.00 Ry     beta= 0.30
+     Davidson diagonalization with overlap
+     ethr =  4.00E-06,  avg # of iterations =  2.1
+
+     total cpu time spent up to now is        0.4 secs
+
+     total energy              =     -54.40036916 Ry
+     estimated scf accuracy    <       0.00018610 Ry
+
+     total magnetization       =     2.88 Bohr mag/cell
+     absolute magnetization    =     3.00 Bohr mag/cell
+
+     iteration #  6     ecut=    45.00 Ry     beta= 0.30
+     Davidson diagonalization with overlap
+     ethr =  2.33E-06,  avg # of iterations =  1.6
+
+     total cpu time spent up to now is        0.4 secs
+
+     total energy              =     -54.40042662 Ry
+     estimated scf accuracy    <       0.00000088 Ry
+
+     total magnetization       =     2.88 Bohr mag/cell
+     absolute magnetization    =     3.01 Bohr mag/cell
+
+     iteration #  7     ecut=    45.00 Ry     beta= 0.30
+     Davidson diagonalization with overlap
+     ethr =  1.10E-08,  avg # of iterations =  2.2
+
+     Magnetic moment per site  (integrated on atomic sphere of radius R)
+     atom   1 (R=0.357)  charge=  6.4673  magn=  2.9281
+
+     total cpu time spent up to now is        0.5 secs
+
+     End of self-consistent calculation
+
+     =================== HUBBARD OCCUPATIONS ===================
+     ------------------------ ATOM    1 ------------------------
+     Tr[ns(  1)] (up, down, total) =   4.82929  1.75652  6.58580
+     Atomic magnetic moment for atom   1 =   3.07277
+     SPIN  1
+     eigenvalues:
+       0.965  0.965  0.965  0.966  0.966
+     eigenvectors (columns):
+      -0.000 -0.000  0.000  0.258 -0.966
+      -0.347  0.412  0.842  0.000  0.000
+      -0.541  0.646 -0.539  0.000  0.000
+       0.000  0.000 -0.000  0.966  0.258
+       0.766  0.642  0.001 -0.000 -0.000
+     occupation matrix ns (before diag.):
+       0.966 -0.000 -0.000 -0.000  0.000
+      -0.000  0.965 -0.000  0.000  0.000
+      -0.000 -0.000  0.965  0.000  0.000
+      -0.000  0.000  0.000  0.966 -0.000
+       0.000  0.000  0.000 -0.000  0.965
+     SPIN  2
+     eigenvalues:
+       0.265  0.265  0.409  0.409  0.409
+     eigenvectors (columns):
+      -0.166 -0.986 -0.000 -0.000 -0.000
+       0.000 -0.000  0.345 -0.306  0.887
+       0.000 -0.000  0.568 -0.685 -0.457
+      -0.986  0.166  0.000  0.000  0.000
+      -0.000  0.000 -0.748 -0.661  0.062
+     occupation matrix ns (before diag.):
+       0.265 -0.000 -0.000 -0.000  0.000
+      -0.000  0.409 -0.000  0.000  0.000
+      -0.000 -0.000  0.409  0.000  0.000
+      -0.000  0.000  0.000  0.265 -0.000
+       0.000  0.000  0.000 -0.000  0.409
+
+     Number of occupied Hubbard levels =    6.5858
+
+ ------ SPIN UP ------------
+
+
+          k = 0.0000 0.0000 0.0000 (   381 PWs)   bands (ev):
+
+     4.5610   9.6941   9.6941   9.6941  10.8786  10.8786  39.1375  39.1375
+
+          k = 0.0000-0.2000 0.2000 (   396 PWs)   bands (ev):
+
+     6.0368   9.2840   9.4908  10.3565  10.6162  10.9075  32.1739  36.0709
+
+          k = 0.0000-0.4000 0.4000 (   402 PWs)   bands (ev):
+
+     7.2449   8.7111  10.7846  11.0462  11.7849  11.9339  22.6419  32.1726
+
+          k =-0.2000-0.2000 0.4000 (   401 PWs)   bands (ev):
+
+     7.8019   8.8234   9.2283  10.6743  11.1400  12.5058  27.7236  27.8299
+
+          k =-0.2000 0.6000-0.4000 (   408 PWs)   bands (ev):
+
+     7.8342   8.6522   9.7328  10.8758  11.2989  16.5992  20.6048  25.9103
+
+          k = 0.0000 0.0000 0.4000 (   402 PWs)   bands (ev):
+
+     7.2318   9.5308   9.7028   9.7028  10.3407  11.6528  33.1861  33.1861
+
+          k = 0.0000-0.2000 0.6000 (   413 PWs)   bands (ev):
+
+     7.8834   8.8606   9.4257  10.3747  11.6920  14.7467  23.4679  28.8539
+
+          k =-0.2000 0.8000-0.2000 (   406 PWs)   bands (ev):
+
+     8.2213   8.2213   9.4672  11.3763  11.3763  20.6374  20.6374  22.4438
+
+          k = 0.6000-0.6000 0.4000 (   402 PWs)   bands (ev):
+
+     8.5813   8.5813   8.9787  11.1037  11.1037  17.0774  24.5849  24.5855
+
+          k = 0.0000 0.0000 0.8000 (   406 PWs)   bands (ev):
+
+     7.6032   7.6259  11.2892  11.2892  11.6373  18.9504  24.2069  24.2069
+
+ ------ SPIN DOWN ----------
+
+
+          k = 0.0000 0.0000 0.0000 (   381 PWs)   bands (ev):
+
+     5.0095  14.0391  14.0391  14.0391  16.0402  16.0402  39.2050  39.2050
+
+          k = 0.0000-0.2000 0.2000 (   396 PWs)   bands (ev):
+
+     6.5669  13.5410  13.6806  14.7850  15.6552  16.0813  33.0365  36.4594
+
+          k = 0.0000-0.4000 0.4000 (   402 PWs)   bands (ev):
+
+     9.9050  12.8478  13.3902  15.7803  16.2733  16.4271  24.2686  32.5141
+
+          k =-0.2000-0.2000 0.4000 (   401 PWs)   bands (ev):
+
+     9.2039  12.9001  13.0752  15.6094  16.1826  16.5429  28.8490  28.8556
+
+          k =-0.2000 0.6000-0.4000 (   408 PWs)   bands (ev):
+
+    11.2947  12.6367  12.8166  15.8174  16.2255  18.8780  22.4907  26.9594
+
+          k = 0.0000 0.0000 0.4000 (   402 PWs)   bands (ev):
+
+     7.9967  13.9529  13.9529  14.3273  14.7840  16.5746  34.1998  34.1998
+
+          k = 0.0000-0.2000 0.6000 (   413 PWs)   bands (ev):
+
+    10.8810  12.7558  13.6213  14.8897  16.3136  17.5032  24.9000  29.8295
+
+          k =-0.2000 0.8000-0.2000 (   406 PWs)   bands (ev):
+
+    12.1693  12.1693  13.4734  15.9145  15.9145  22.1950  22.1950  23.6978
+
+          k = 0.6000-0.6000 0.4000 (   402 PWs)   bands (ev):
+
+    11.6443  12.3271  12.3271  16.3159  16.3159  19.5285  25.8509  25.8513
+
+          k = 0.0000 0.0000 0.8000 (   406 PWs)   bands (ev):
+
+    11.5656  11.9605  15.7056  15.7056  16.2631  20.2087  25.0493  25.0493
+
+     the Fermi energy is    13.5754 ev
+
+!    total energy              =     -54.40042729 Ry
+     estimated scf accuracy    <       0.00000005 Ry
+     smearing contrib. (-TS)   =      -0.00069550 Ry
+     internal energy E=F+TS    =     -54.39973179 Ry
+
+     The total energy is F=E-TS. E is the sum of the following terms:
+     one-electron contribution =       8.92709894 Ry
+     hartree contribution      =       5.55740918 Ry
+     xc contribution           =     -26.05280714 Ry
+     ewald contribution        =     -42.97249836 Ry
+     Hubbard energy            =       0.14106559 Ry
+
+     total magnetization       =     2.88 Bohr mag/cell
+     absolute magnetization    =     3.01 Bohr mag/cell
+
+     convergence has been achieved in   7 iterations
+
+     Writing all to output data dir ./tmp_fe_hubbard/fe_hubbard.save/ :
+     XML data file, charge density, pseudopotentials, collected wavefunctions
+
+     init_run     :      0.13s CPU      0.14s WALL (       1 calls)
+     electrons    :      0.31s CPU      0.34s WALL (       1 calls)
+
+     Called by init_run:
+     wfcinit      :      0.05s CPU      0.06s WALL (       1 calls)
+     potinit      :      0.00s CPU      0.01s WALL (       1 calls)
+     hinit0       :      0.07s CPU      0.07s WALL (       1 calls)
+
+     Called by electrons:
+     c_bands      :      0.25s CPU      0.27s WALL (       8 calls)
+     sum_band     :      0.05s CPU      0.06s WALL (       8 calls)
+     v_of_rho     :      0.00s CPU      0.00s WALL (       8 calls)
+     mix_rho      :      0.00s CPU      0.01s WALL (       8 calls)
+
+     Called by c_bands:
+     init_us_2    :      0.01s CPU      0.01s WALL (     360 calls)
+     cegterg      :      0.23s CPU      0.25s WALL (     160 calls)
+
+     Called by *egterg:
+     cdiaghg      :      0.02s CPU      0.02s WALL (     449 calls)
+     h_psi        :      0.21s CPU      0.23s WALL (     489 calls)
+     g_psi        :      0.00s CPU      0.00s WALL (     309 calls)
+
+     Called by h_psi:
+     h_psi:calbec :      0.01s CPU      0.01s WALL (     489 calls)
+     vloc_psi     :      0.18s CPU      0.20s WALL (     489 calls)
+     add_vuspsi   :      0.00s CPU      0.01s WALL (     489 calls)
+     vhpsi        :      0.01s CPU      0.01s WALL (     489 calls)
+
+     General routines
+     calbec       :      0.02s CPU      0.02s WALL (    1158 calls)
+     fft          :      0.06s CPU      0.06s WALL (      40 calls)
+     ffts         :      0.00s CPU      0.00s WALL (      16 calls)
+     fftw         :      0.19s CPU      0.20s WALL (    7514 calls)
+
+     Parallel routines
+
+     Hubbard U routines
+     new_ns       :      0.00s CPU      0.00s WALL (       8 calls)
+     vhpsi        :      0.01s CPU      0.01s WALL (     489 calls)
+
+     PWSCF        :      0.46s CPU      0.49s WALL
+
+
+   This run was terminated on:   6: 4:25  23Dec2026            
+
+=------------------------------------------------------------------------------=
+   JOB DONE.
+=------------------------------------------------------------------------------=

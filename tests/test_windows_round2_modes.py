@@ -77,7 +77,7 @@ class TestModesEscape(unittest.TestCase):
         dialog.reject()  # what QDialog does on Esc
         dialog.timer.stop.assert_called_once_with()
         dialog.clear_arrows.assert_called_once_with()
-        dialog.hub.load_structure_3d.assert_called_once_with(fit_camera=True)
+        dialog.hub.redraw_structure.assert_called_once_with(fit_camera=True)
         self.assertFalse(dialog._visible)
 
     def test_close_button_still_closes(self):

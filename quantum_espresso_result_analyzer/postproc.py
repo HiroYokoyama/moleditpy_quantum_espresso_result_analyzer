@@ -187,7 +187,8 @@ def _plot_writer(path):
 def _is_phonon_plot(path, head):
     """A ``&plot`` file of matdyn.x (cm^-1) rather than bands.x (eV).
 
-    The inputs beside it decide when one names the file; otherwise the name
+    The inputs beside it decide when one names the file; otherwise the name,
+    the q line (matdyn.x 7.x adds the path length to the three coordinates)
     and the size of the values (phonons reach beyond 100 cm^-1).
     """
     writer = _plot_writer(path)
@@ -198,7 +199,10 @@ def _is_phonon_plot(path, head):
         return True
     if os.path.exists(path + ".rap"):
         return False
-    values = [v for line in head.splitlines()[1:] for v in (_plot_floats(line) or [])]
+    rows = [_plot_floats(line) or [] for line in head.splitlines()[1:]]
+    if rows and len(rows[0]) == 4:
+        return True
+    values = [v for row in rows for v in row]
     return bool(values) and max(abs(v) for v in values) > 100.0
 
 
@@ -388,6 +392,15 @@ def read_pdos(path):
     return out
 
 
+def atom_label(species, atom):
+    """The name of one atom: "Fe11", or "Fe1#1" for atom 1 of a species "Fe1".
+
+    Without the mark, atom 1 of "Fe1" and atom 11 of "Fe" share a name.
+    """
+    mark = "#" if species[-1:].isdigit() else ""
+    return f"{species}{mark}{atom}"
+
+
 def group_pdos(pdos, by):
     """{label: {channel: [..]}} summed by "element", "atom", "element_l" or "atom_l"."""
     groups = {}
@@ -396,11 +409,11 @@ def group_pdos(pdos, by):
         if by == "element":
             label = p["element"]
         elif by == "atom":
-            label = f"{p['element']}{p['atom']}"
+            label = atom_label(p["element"], p["atom"])
         elif by == "element_l":
             label = f"{p['element']} {p['l']}"
         else:
-            label = f"{p['element']}{p['atom']} {p['l']}"
+            label = f"{atom_label(p['element'], p['atom'])} {p['l']}"
         if p["j"] is not None and by in ("element_l", "atom_l"):
             label += f" j={p['j']:g}"
         target = groups.setdefault(
@@ -558,6 +571,12 @@ def _bands_inputs(directory):
     }
 
 
+def _filband_of_output(output, inputs):
+    """The filband named by the input with *output*'s stem, or None."""
+    stem = os.path.normpath(os.path.splitext(output)[0])
+    return next((inputs[stem + e] for e in _INPUT_EXT if stem + e in inputs), None)
+
+
 def bands_companion(path):
     """(filband path, bands.x output path) of a bands.x run, from either.
 
@@ -568,9 +587,9 @@ def bands_companion(path):
     inputs = _bands_inputs(directory)
     if _program(_head(path)) == "BANDS":
         stdout = path
-        stem_input = os.path.normpath(os.path.splitext(path)[0] + ".in")
-        if stem_input in inputs:
-            candidates = [os.path.join(directory, inputs[stem_input])]
+        written = _filband_of_output(path, inputs)
+        if written is not None:
+            candidates = [os.path.join(directory, written)]
         else:
             match = re.search(r"filband\s*=\s*['\"]?([^'\"\s,]+)", _read(path))
             candidates = [os.path.join(directory, match.group(1))] if match else []
@@ -599,14 +618,14 @@ def bands_companion(path):
         return filband, stdout
     name = os.path.basename(path)
     for inp, filband in inputs.items():
-        out = os.path.splitext(inp)[0] + ".out"
-        if filband == name and os.path.isfile(out) and _program(_head(out)) == "BANDS":
+        out = _output_of(inp) if filband == name else None
+        if out and _program(_head(out)) == "BANDS":
             return path, out
     named, unnamed = [], []
     for kind, candidate in find_files(directory):
         if kind != "filband" or _program(_head(candidate)) != "BANDS":
             continue
-        written = inputs.get(os.path.normpath(os.path.splitext(candidate)[0] + ".in"))
+        written = _filband_of_output(candidate, inputs)
         if written == name:
             named.append(candidate)
         elif written is None:
@@ -711,9 +730,9 @@ def fat_weights(proj, by):
         l_name = l_names[l_value] if l_value < 4 else str(l_value)
         labels[n] = {
             "element": element,
-            "atom": f"{element}{atom}",
+            "atom": atom_label(element, atom),
             "element_l": f"{element} {l_name}",
-            "atom_l": f"{element}{atom} {l_name}",
+            "atom_l": f"{atom_label(element, atom)} {l_name}",
         }[by]
     out = {
         label: [[0.0] * len(per_k) for per_k in proj["weights"]]
@@ -778,7 +797,7 @@ def convert_phonon_dos(dos_per_cm1, unit):
 def _namelist_value(text, key):
     match = re.search(
         r"\b" + key + r"\s*=\s*(?:'([^']*)'|\"([^\"]*)\"|([^\s,/]+))",
-        text,
+        klabels.strip_comments(text),
         re.IGNORECASE,
     )
     if not match:
@@ -829,7 +848,9 @@ def _namelist_end(lines):
 
 def _qpath(text, n_qpoints):
     """{"labels", "jumps"} of the q list after a matdyn namelist (``q_in_band_form``), or None."""
-    if not text or not re.search(r"q_in_band_form\s*=\s*\.t", text, re.IGNORECASE):
+    if not text or not re.search(
+        r"q_in_band_form\s*=\s*\.t", klabels.strip_comments(text), re.IGNORECASE
+    ):
         return None
     lines = text.splitlines()
     end = _namelist_end(lines)
@@ -1026,7 +1047,9 @@ def phdos_beside(freq_path):
     target = os.path.basename(freq_path)
     preferred, foreign = [], set()
     for _candidate, other in _matdyn_inputs(directory):
-        if not re.search(r"\bdos\s*=\s*\.t", other, re.IGNORECASE):
+        if not re.search(
+            r"\bdos\s*=\s*\.t", klabels.strip_comments(other), re.IGNORECASE
+        ):
             continue
         fldos = _file_value(other, "fldos", "matdyn.dos")
         if (flfrc and _file_value(other, "flfrc") == flfrc) or _file_value(
@@ -1318,6 +1341,14 @@ def read_dynmat_out(path):
     return {"fildyn": match.group(1) if match else None, "modes": modes}
 
 
+def _names_file(value, name):
+    """Whether *value*, a file as a program printed it, is the file *name* here.
+
+    The input may give it with a directory ("./sic.dynG").
+    """
+    return bool(value) and os.path.basename(value) == name
+
+
 def dyn_companion(path):
     """(dyn file, dynmat.x output) for a Gamma-point run, from either one or dynmat.x's filout."""
     directory = os.path.dirname(path)
@@ -1333,7 +1364,7 @@ def dyn_companion(path):
         for kind, candidate in find_files(directory):
             if kind == "dyn" and _program(_head(candidate)) == "DYNMAT":
                 try:
-                    if read_dynmat_out(candidate)["fildyn"] == named:
+                    if _names_file(read_dynmat_out(candidate)["fildyn"], named):
                         return fildyn, candidate
                 except ValueError:
                     continue
@@ -1341,7 +1372,7 @@ def dyn_companion(path):
     for kind, candidate in find_files(directory):
         if kind == "dyn" and _program(_head(candidate)) == "DYNMAT":
             try:
-                if read_dynmat_out(candidate)["fildyn"] == target:
+                if _names_file(read_dynmat_out(candidate)["fildyn"], target):
                     return path, candidate
             except ValueError:
                 continue
@@ -1389,7 +1420,7 @@ def dynmat_modes(dynmat_path, rows):
     names = [
         _file_value(text, "filout", "dynmat.out")
         for text in _inputs(directory).values()
-        if _is_dynmat_input(text) and _file_value(text, "fildyn") == fildyn
+        if _is_dynmat_input(text) and _names_file(fildyn, _file_value(text, "fildyn"))
     ]
     candidates = [dynmat_path] + [
         os.path.join(directory, name) for name in names + ["dynmat.out"] if name
@@ -1409,10 +1440,19 @@ def dynmat_modes(dynmat_path, rows):
     return None, None
 
 
+#: The names a pw.x run's files go by: its inputs, and its outputs as the
+#: openers take them (ASE writes espresso.pwi and espresso.pwo).
+_INPUT_EXT = (".in", ".pwi", ".inp")
+_OUTPUT_EXT = (".out", ".pwo", ".log")
+
+
 def _inputs(directory):
-    """{input path: text} of the small text inputs (``*.in``) in *directory*."""
+    """{input path: text} of the small text inputs in *directory*."""
     out = {}
-    for candidate in sorted(glob.glob(os.path.join(glob.escape(directory), "*.in"))):
+    names = []
+    for ext in _INPUT_EXT:
+        names += sorted(glob.glob(os.path.join(glob.escape(directory), f"*{ext}")))
+    for candidate in names:
         if os.path.isfile(candidate) and os.path.getsize(candidate) < 1_000_000:
             out[os.path.normpath(candidate)] = _head(candidate, 200_000)
     return out
@@ -1435,11 +1475,11 @@ def run_for(path):
     """
     directory, name = os.path.split(path)
     inputs = _inputs(directory)
-    stem_input = os.path.normpath(os.path.splitext(path)[0] + ".in")
-    if stem_input in inputs:
-        found = _prefix_of(inputs[stem_input])
+    for ext in _INPUT_EXT:
+        text = inputs.get(os.path.normpath(os.path.splitext(path)[0] + ext))
+        found = _prefix_of(text) if text is not None else None
         if found:
-            return found, _outdir_of(inputs[stem_input], directory)
+            return found, _outdir_of(text, directory)
     pdos = pdos_prefix(path)
     target = os.path.basename(pdos) if pdos else name
     for text in inputs.values():
@@ -1507,6 +1547,22 @@ def fermi_for(directory, prefix, outdir=None):
     return _fermi_of_inputs(directory, prefix, inputs)
 
 
+def bands_spin(filband):
+    """"up" or "down": the channel bands.x wrote to *filband* (``spin_component``)."""
+    directory, name = os.path.split(filband)
+    for text in _inputs(directory).values():
+        if "&bands" in text.lower() and _file_value(text, "filband", "bands.out") == name:
+            value = _namelist_value(text, "spin_component") or "1"
+            return "down" if value.strip() == "2" else "up"
+    return "up"
+
+
+def _output_of(input_path):
+    """The pw.x output beside *input_path* with its stem, or None."""
+    stem = os.path.splitext(input_path)[0]
+    return next((stem + e for e in _OUTPUT_EXT if os.path.isfile(stem + e)), None)
+
+
 def _fermi_of_inputs(directory, prefix, inputs):
     """fermi_for over the given {input path: text} only."""
     for path, text in inputs.items():
@@ -1526,12 +1582,10 @@ def _fermi_of_inputs(directory, prefix, inputs):
             continue
         calc = (_namelist_value(text, "calculation") or "scf").lower()
         if calc in ("nscf", "scf", "relax", "vc-relax"):
-            runs.append(
-                (0 if calc == "nscf" else 1, os.path.splitext(path)[0] + ".out")
-            )
+            out = _output_of(path)
+            if out:
+                runs.append((0 if calc == "nscf" else 1, out))
     for _order, out in sorted(runs):
-        if not os.path.isfile(out):
-            continue
         text = _read(out)
         for pattern in _FERMI:
             found = pattern.findall(text)
@@ -1546,7 +1600,7 @@ def _fermi_of_inputs(directory, prefix, inputs):
 def spin_fermi_levels(source):
     """{"up", "down"} Fermi energies in eV that *source* (dos.x or pw.x) gives, or None."""
     try:
-        if not source.endswith(".out"):
+        if not source.endswith(_OUTPUT_EXT):
             return read_dosx(source)["fermi_spin"]
         found = _SPIN_FERMI.findall(_read(source))
     except (OSError, ValueError) as exc:

@@ -240,6 +240,18 @@ class TestEnergyTermsAreAdditive(unittest.TestCase):
         self.assertFalse(any(l.startswith("->") for l in labels))
         self.assertNotIn("total all-electron energy", labels)
 
+    def test_makov_payne_energy_is_kept_apart(self):
+        si = read("si_scf.out")
+        corrected = "\n!    Total+Makov-Payne energy  =     -15.50382666 Ry"
+        end = si.index("\n", si.index("!    total energy"))
+        d = parse(si[:end] + "\n" + corrected + si[end:])
+        self.assertEqual(d["makov_payne_energy_ry"], -15.50382666)
+        self.assertEqual(d["final_energy_ry"], parse(si)["final_energy_ry"])
+        # One printed before the last converged SCF belongs to an older step.
+        start = si.index("!    total energy")
+        d = parse(si[:start] + corrected[1:] + "\n" + si[start:])
+        self.assertIsNone(d["makov_payne_energy_ry"])
+
     def test_bfgs_lines_after_the_energy_are_not_terms(self):
         d = parse(si_with_exx(EXX_BFGS))
         labels = [t["label"] for t in d["energy_components"]]

@@ -1,0 +1,7 @@
+&dos
+  prefix = 'o2_two_fermi'
+  outdir = './tmp_o2_two_fermi'
+  fildos = 'o2_two_fermi.dos'
+  DeltaE = 0.05
+  degauss = 0.01
+/

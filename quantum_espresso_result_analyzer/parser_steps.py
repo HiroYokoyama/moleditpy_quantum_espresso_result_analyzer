@@ -101,6 +101,11 @@ _SERIAL_THREADS = re.compile(
     r"Serial multi-threaded version, running on\s+(\d+) processor cores"
 )
 _THREAD_LABEL = "OpenMP threads per MPI process"
+#: "Exchange-correlation= PBE"; QE 6.5 and older put spaces before the "=" and
+#: the functional's index numbers "( 1  1  0  0 0 0)" after the name.
+_FUNCTIONAL = re.compile(
+    r"^\s*Exchange-correlation\s*=\s*(.*?)\s*(?:\([\s\d]*\)\s*)?$"
+)
 _NKS = re.compile(r"number of k points=\s*(\d+)")
 _KLIST = re.compile(
     rf"k\(\s*(?:\d+|\*+)\)\s*=\s*\(\s*({_NUM})\s*({_NUM})\s*({_NUM})\s*\),\s*wk\s*=\s*({_NUM})"
@@ -123,6 +128,7 @@ _SETTINGS = (
     ("Kinetic-energy cutoff", "kinetic-energy cutoff"),
     ("Charge-density cutoff", "charge density cutoff"),
     ("SCF convergence threshold", "scf convergence threshold"),
+    ("SCF convergence threshold", "convergence threshold"),  # QE 6.5 and older
     ("Mixing beta", "mixing beta"),
 )
 _NOT_TERMS = (
@@ -150,6 +156,7 @@ _TERMS_END = (
 _TERMS_HEADER = "sum of the following terms"
 #: Width of one eigenvalue field: pw.x prints the rows as ('  ',8f9.4).
 _EIGEN_WIDTH = 9
+_K_WIDTH = 7
 
 
 def _f(text):
@@ -164,6 +171,24 @@ def _atom_index(text, following):
 def _value(text):
     """A number of the eigenvalue listing; NaN for one that overflowed its field."""
     return math.nan if text.startswith("*") else _f(text)
+
+
+def _k_coordinates(line):
+    """The coordinates on a "k =" line of the eigenvalue listing.
+
+    pw.x writes them as 3f7.4, so one of 10 or more touches its neighbour
+    ("-1.500010.2500"); an overflowed field is seven asterisks. A line without
+    that layout is read number by number.
+    """
+    body = line.split("k =", 1)[1]
+    fields = [body[n : n + _K_WIDTH].strip() for n in range(0, 3 * _K_WIDTH, _K_WIDTH)]
+    if all(re.fullmatch(r"\*+|-?\d*\.\d{4}", field) for field in fields):
+        return [_value(field) for field in fields]
+    coords = []
+    for v in _FLOAT.findall(_KPOINT.match(line).group(1)):
+        count = max(1, len(v) // _K_WIDTH) if v.startswith("*") else 1
+        coords.extend([_value(v)] * count)
+    return coords
 
 
 def _eigen_row(row):
@@ -626,8 +651,9 @@ class _StepsParsingMixin:
                 values[label] = right.strip()
                 if label == "Unit-cell volume":
                     volume_line = n
-            if "Exchange-correlation=" in line:
-                values["Exchange-correlation"] = line.split("=", 1)[1].strip()
+            match = _FUNCTIONAL.match(line)
+            if match:
+                values["Exchange-correlation"] = match.group(1)
             if "number of k points=" in line:
                 values["k points"] = line.split("=", 1)[1].strip()
             _parallel_rows(line, values)
@@ -654,7 +680,11 @@ class _StepsParsingMixin:
         moments = []
         vector = None
         nc_site = None
+        # A noncollinear run reports its starting guess before the first SCF;
+        # an nscf or bands run has no SCF, and reports the density it read.
+        computed = "Self-consistent Calculation" not in self.raw_content
         for line in self.lines:
+            computed = computed or "Self-consistent Calculation" in line
             match = _MAGNET.match(line)
             if match:
                 magnet[match.group(1)] = _f(match.group(2))
@@ -681,7 +711,7 @@ class _StepsParsingMixin:
                     }
                 )
                 continue
-            match = _NC_ATOM.match(line)
+            match = _NC_ATOM.match(line) if computed else None
             if match:
                 index = _atom_index(
                     match.group(1), moments[-1]["atom_idx"] + 1 if moments else 0
@@ -814,10 +844,7 @@ class _StepsParsingMixin:
             elif "SPIN DOWN" in line:
                 channel = "down"
             elif _KPOINT.match(line):
-                coords = []
-                for v in _FLOAT.findall(_KPOINT.match(line).group(1)):
-                    count = max(1, len(v) // 7) if v.startswith("*") else 1
-                    coords.extend([_value(v)] * count)
+                coords = _k_coordinates(line)
                 values = []
                 j = i + 1
                 while j < len(lines):
@@ -832,6 +859,10 @@ class _StepsParsingMixin:
                     fields = _eigen_row(lines[j])
                     values.extend(fields if fields is not None else _regex_row(row))
                     j += 1
+                if values and j >= len(lines):
+                    # The text ends inside this k point's rows (a blank line
+                    # follows a finished one): bands may still be missing.
+                    break
                 if values:
                     if len(coords) != 3:
                         # Kept in place: the other spin's points and the k-point list count on it.

@@ -1,0 +1,6 @@
+&bands
+  prefix = 'o2b'
+  outdir = './tmp_o2b'
+  filband = 'o2_1.bands'
+  spin_component = 1
+/

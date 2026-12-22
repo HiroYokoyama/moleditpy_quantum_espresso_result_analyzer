@@ -522,6 +522,15 @@ class DosxDialog(PlotDialog):
 # projwfc.x standard output: fat bands and Lowdin charges
 
 
+def lowdin_row(atom, element, total, charges, orbitals):
+    """Table texts of one atom; one with no states in the file has no charge to show."""
+    if not element:
+        return [str(atom), "?", "no atomic states"] + [""] * len(orbitals)
+    return [str(atom), element, f"{total:.4f}"] + [
+        f"{charges[o]:.4f}" if o in charges else "" for o in orbitals
+    ]
+
+
 class FatBandsDialog(PlotDialog):
     """Bands drawn with markers sized by each group's projection."""
 
@@ -609,9 +618,7 @@ class FatBandsDialog(PlotDialog):
         table = QTableWidget(len(rows), 3 + len(orbitals))
         table.setHorizontalHeaderLabels(["Atom", "Element", "Total"] + orbitals)
         for r, (atom, element, total, charges) in enumerate(rows):
-            values = [str(atom), element, f"{total:.4f}"] + [
-                f"{charges[o]:.4f}" if o in charges else "" for o in orbitals
-            ]
+            values = lowdin_row(atom, element, total, charges, orbitals)
             for c, text in enumerate(values):
                 item = QTableWidgetItem(text)
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
@@ -753,6 +760,10 @@ class BandSymmetryDialog(PlotDialog):
         self.rap = postproc.read_rap(rap_path) if os.path.isfile(rap_path) else None
         self.symmetry = postproc.read_bands_symmetry(stdout) if stdout else []
         self.fermi, self.fermi_source = fermi_level(parent, path)
+        both = fermi_spin_levels(parent, path)
+        if both:
+            # The file holds one spin channel: its own level, not the higher.
+            self.fermi = both[postproc.bands_spin(filband)]
         self.ibrav, self.axes = hub_lattice(parent)
         notations = max(
             (len(l[3]) for s in self.symmetry for l in s["levels"]), default=0
@@ -1617,8 +1628,10 @@ class ModesDialog(PlotDialog):
     def closeEvent(self, event):  # pylint: disable=invalid-name
         self.timer.stop()
         self.clear_arrows()
-        if self.can_3d and self._fitted:
-            self.hub.load_structure_3d(fit_camera=True)
+        # Not on File > New, which closes the windows of the old document.
+        suppressed = getattr(self.hub, "_suppress_restore", False) is True
+        if self.can_3d and self._fitted and not suppressed:
+            self.hub.redraw_structure(fit_camera=True)
         # accept() not super().closeEvent(): QDialog.closeEvent calls reject(),
         # which is routed back through close() and would recurse.
         event.accept()

@@ -66,6 +66,13 @@ def _heights(lattice):
 #: Default range of g(r), Angstrom: the first few shells of most solids and liquids.
 DEFAULT_RDF_RADIUS = 6.0
 
+#: g(r) averages at most this many steps, evenly spaced over the run: more
+#: add little to a converged average and cost time in the window.
+MAX_RDF_FRAMES = 100
+
+#: Distances computed at once (A atoms x B atoms x images), bounding memory.
+_RDF_CHUNK = 2_000_000
+
 
 def max_rdf_radius(lattice):
     """Half the smallest face-to-face distance of the cell.
@@ -77,14 +84,6 @@ def max_rdf_radius(lattice):
     return 0.5 * float(np.min(_heights(np.asarray(lattice, dtype=float))))
 
 
-def _translations(lattice, r_max):
-    """Integer cell translations that can bring an atom within *r_max* of another."""
-    reach = np.ceil(r_max / _heights(lattice)).astype(int)
-    ranges = [np.arange(-n, n + 1) for n in reach]
-    grid = np.array(np.meshgrid(*ranges, indexing="ij")).reshape(3, -1).T
-    return grid @ lattice
-
-
 def _species_mask(atoms, species):
     if species in (None, "", "All"):
         return np.ones(len(atoms), dtype=bool)
@@ -92,16 +91,28 @@ def _species_mask(atoms, species):
 
 
 # pylint: disable-next=too-many-arguments,too-many-positional-arguments,too-many-locals
-def rdf(steps, species_a="All", species_b="All", r_max=None, dr=0.02, skip=0):
+def rdf(
+    steps,
+    species_a="All",
+    species_b="All",
+    r_max=None,
+    dr=0.02,
+    skip=0,
+    max_frames=MAX_RDF_FRAMES,
+):
     """g(r) between two species, averaged over the MD steps after *skip*.
 
     Returns {"r": centres of the bins (Angstrom), "g": g(r), "n": the running
     coordination number (atoms of B within r of an A atom), "frames": number
-    of steps averaged, "r_max"}; None when there is nothing to average.
+    of steps averaged, "r_max"}. At most *max_frames* steps, spread evenly
+    over the run, are averaged (None: all); None when there is nothing to average.
     """
     frames = md_frames(steps)[skip:]
     if not frames:
         return None
+    if max_frames and len(frames) > max_frames:
+        picks = np.linspace(0, len(frames) - 1, max_frames).round().astype(int)
+        frames = [frames[i] for i in sorted(set(picks))]
     atoms0 = frames[0][0]
     if r_max is None:
         r_max = DEFAULT_RDF_RADIUS
@@ -115,21 +126,26 @@ def rdf(steps, species_a="All", species_b="All", r_max=None, dr=0.02, skip=0):
     counts = np.zeros(n_bins)
     density_b = 0.0
     for _atoms, coords, lattice, _t in frames:
-        shifts = _translations(lattice, edges[-1])
-        # pw.x prints MD positions as they move, not folded back into the
-        # cell: fold them first, or an atom some cells away from its
-        # neighbours finds no image of them within r_max.
-        frac = coords @ np.linalg.inv(lattice)
-        folded = (frac - np.floor(frac)) @ lattice
-        a = folded[mask_a]
-        b = folded[mask_b]
-        # (A, B, images, 3): every image of every B atom around every A atom.
-        diff = b[None, :, None, :] + shifts[None, None, :, :] - a[:, None, None, :]
-        dist = np.linalg.norm(diff, axis=-1).ravel()
-        dist = dist[
-            (dist > 1e-8) & (dist < edges[-1])
-        ]  # an atom is not its own neighbour
-        counts += np.histogram(dist, bins=edges)[0]
+        inv = np.linalg.inv(lattice)
+        fa = coords[mask_a] @ inv
+        fb = coords[mask_b] @ inv
+        # Each pair's difference folded into [-0.5, 0.5) of the cell: a copy
+        # n cells away along a vector is then at least (|n| - 0.5) face-to-face
+        # widths off, so only the copies that can still fall within r_max are added.
+        reach = np.maximum(np.ceil(edges[-1] / _heights(lattice) + 0.5) - 1, 0)
+        ranges = [np.arange(-n, n + 1) for n in reach.astype(int)]
+        shifts = np.array(np.meshgrid(*ranges, indexing="ij")).reshape(3, -1).T
+        per_a_atom = max(1, len(fb) * len(shifts))
+        chunk = max(1, _RDF_CHUNK // per_a_atom)
+        for start in range(0, len(fa), chunk):
+            d = fb[None, :, :] - fa[start : start + chunk, None, :]
+            d -= np.round(d)
+            # (A, B, copies, 3) in Cartesian
+            diff = (d[:, :, None, :] + shifts[None, None, :, :]) @ lattice
+            dist = np.linalg.norm(diff, axis=-1).ravel()
+            # an atom is not its own neighbour
+            dist = dist[(dist > 1e-8) & (dist < edges[-1])]
+            counts += np.histogram(dist, bins=edges)[0]
         density_b += n_b / abs(np.linalg.det(lattice))
     n_frames = len(frames)
     density_b /= n_frames
@@ -157,6 +173,29 @@ def unwrapped(frames):
     return np.array(out)
 
 
+def _msd_per_atom(pos):
+    """(T, N): mean over time origins of |r(t0 + lag) - r(t0)|^2, per lag and atom."""
+    n_steps = len(pos)
+    pos = pos - pos[0]  # MSD ignores a constant shift; keeps the sums small
+    r2 = (pos * pos).sum(axis=-1)  # (T, N)
+    # sum_t0 |r(t0+k)|^2 + |r(t0)|^2, by running sums from both ends
+    total = 2.0 * r2.sum(axis=0)
+    s1 = np.empty_like(r2)
+    left = total.copy()
+    for k in range(n_steps):
+        if k:
+            left -= r2[k - 1] + r2[n_steps - k]
+        s1[k] = left
+    # sum_t0 r(t0+k).r(t0): autocorrelation through a zero-padded FFT
+    size = 2 * n_steps
+    f = np.fft.rfft(pos, n=size, axis=0)
+    s2 = np.fft.irfft(f * f.conj(), n=size, axis=0)[:n_steps].sum(axis=-1)
+    counts = (n_steps - np.arange(n_steps))[:, None]
+    out = (s1 - 2.0 * s2) / counts
+    out[0] = 0.0
+    return np.maximum(out, 0.0)
+
+
 def msd(steps, skip=0):
     """Mean squared displacement against the lag time, per species and for all atoms.
 
@@ -170,11 +209,7 @@ def msd(steps, skip=0):
     pos = unwrapped(frames)
     times = np.array([f[3] for f in frames])
     atoms = frames[0][0]
-    n_steps = len(frames)
-    sq = np.zeros((n_steps, pos.shape[1]))
-    for lag in range(1, n_steps):
-        d = pos[lag:] - pos[:-lag]
-        sq[lag] = (d * d).sum(axis=-1).mean(axis=0)
+    sq = _msd_per_atom(pos)
     out = {"All": sq.mean(axis=1)}
     for species in dict.fromkeys(atoms):
         mask = _species_mask(atoms, species)

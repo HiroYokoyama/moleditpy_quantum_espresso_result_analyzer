@@ -1,0 +1,28 @@
+&control
+  calculation = 'nscf'
+  prefix = 'fe_afm'
+  outdir = './tmp_fe_afm'
+  pseudo_dir = '.'
+/
+&system
+  nat = 2, ntyp = 2
+  ibrav = 1, celldm(1) = 5.42
+  ecutwfc = 45.0
+  occupations = 'smearing', smearing = 'mv', degauss = 0.02
+  nspin = 2
+  starting_magnetization(1) = 0.5, starting_magnetization(2) = -0.5
+  nbnd = 24
+/
+&electrons
+  conv_thr = 1.0d-7
+  mixing_beta = 0.3
+  electron_maxstep = 150
+/
+ATOMIC_SPECIES
+ Fe1 55.845 Fe.pz-n-nc.UPF
+ Fe2 55.845 Fe.pz-n-nc.UPF
+ATOMIC_POSITIONS alat
+ Fe1 0.0 0.0 0.0
+ Fe2 0.5 0.5 0.5
+K_POINTS automatic
+ 6 6 6 0 0 0

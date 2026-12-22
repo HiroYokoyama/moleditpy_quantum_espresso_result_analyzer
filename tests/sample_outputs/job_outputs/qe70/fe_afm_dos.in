@@ -1,0 +1,6 @@
+&dos
+  prefix = 'fe_afm'
+  outdir = './tmp_fe_afm'
+  fildos = 'fe_afm.dos'
+  DeltaE = 0.05
+/

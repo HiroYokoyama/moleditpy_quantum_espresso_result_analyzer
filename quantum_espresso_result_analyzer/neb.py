@@ -30,6 +30,7 @@ import os
 import re
 
 from .constants import BOHR_TO_ANGSTROM, RY_TO_EV
+from .klabels import strip_comments
 
 #: Hartree in eV.
 HARTREE_TO_EV = 2.0 * RY_TO_EV
@@ -98,7 +99,7 @@ def _prefix_of_output(output):
     for candidate in candidates:
         source = _read(candidate, 200_000)
         if source:
-            found = _PREFIX.search(source)
+            found = _PREFIX.search(strip_comments(source))
             return found.group(1) if found else "pwscf"
     return None
 

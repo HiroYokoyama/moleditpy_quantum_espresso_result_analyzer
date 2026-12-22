@@ -1,0 +1,24 @@
+&control
+  calculation = 'scf'
+  prefix = 'mos2'
+  outdir = './tmp_mos2'
+  pseudo_dir = '.'
+  tprnfor = .true.
+/
+&system
+  nat = 3, ntyp = 2
+  ibrav = 4, celldm(1) = 6.01, celldm(3) = 5.0
+  ecutwfc = 40.0
+/
+&electrons
+  conv_thr = 1.0d-8
+/
+ATOMIC_SPECIES
+ Mo 95.95 Mo-PBE.upf
+ S 32.06 S-PBE.upf
+ATOMIC_POSITIONS angstrom
+ Mo 0.0 1.836138 7.951
+ S 1.590143 0.918069 9.515
+ S 1.590143 0.918069 6.387
+K_POINTS automatic
+ 6 6 1 0 0 0

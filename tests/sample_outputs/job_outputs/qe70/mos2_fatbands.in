@@ -1,0 +1,7 @@
+&projwfc
+  prefix = 'mos2'
+  outdir = './tmp_mos2'
+  filpdos = 'mos2_fat'
+  filproj = 'mos2_fat'
+  lsym = .false.
+/

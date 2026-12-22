@@ -35,16 +35,27 @@ def _right_handed(lattice):
     return lattice
 
 
-def _is_axis_aligned(lattice, tol=1e-8):
-    """Whether a1, a2, a3 lie along the global Cartesian x, y, z axes."""
-    if not lattice or len(lattice) != 3:
-        return False
-    return all(
-        abs(lattice[i][j]) <= tol
-        for i in range(3)
-        for j in range(3)
-        if i != j
-    )
+def _lattice_flags(axes, lattice, tol=1e-4):
+    """Which lattice vectors lie wholly in the directions left free by *axes* (x, y, z).
+
+    Selective dynamics flags act along the lattice vectors in Direct and in
+    Cartesian mode, while if_pos acts along x, y and z.
+    """
+    return [
+        all(free or abs(v) <= tol for free, v in zip(axes, vector))
+        for vector in lattice
+    ]
+
+
+def held_more(free_axes, lattice):
+    """Atom numbers whose if_pos no Selective dynamics flags can express in *lattice*."""
+    if not free_axes or not lattice or len(lattice) != 3:
+        return []
+    return [
+        n
+        for n, axes in enumerate(free_axes, 1)
+        if sum(_lattice_flags(axes, lattice)) < sum(map(bool, axes))
+    ]
 
 
 def _check(atoms, coords, lattice):
@@ -99,7 +110,8 @@ def to_poscar(atoms, coords, lattice, title="structure", free_axes=None):
 
     POSCAR needs each element's atoms together, so the atoms are reordered,
     keeping their order within each element. With *free_axes* (per atom,
-    which of x, y, z may move) the file has Selective dynamics flags.
+    which of x, y, z may move) the file has Selective dynamics flags; an atom
+    of ``held_more`` moves only along the lattice vectors its if_pos allows.
     """
     frac, lattice = _check(atoms, coords, lattice)
     order = []
@@ -108,10 +120,6 @@ def to_poscar(atoms, coords, lattice, title="structure", free_axes=None):
             order.append(element)
     indices = [i for element in order for i, a in enumerate(atoms) if a == element]
     fixed = free_axes and any(not all(axes) for axes in free_axes)
-    partial_fixed = fixed and any(
-        any(axes) and not all(axes) for axes in free_axes
-    )
-    use_cartesian = partial_fixed and not _is_axis_aligned(lattice)
     lines = [title.replace("\n", " ") or "structure", "1.0"]
     for vector in lattice:
         lines.append("  " + " ".join(f"{v:16.10f}" for v in vector))
@@ -119,13 +127,12 @@ def to_poscar(atoms, coords, lattice, title="structure", free_axes=None):
     lines.append("  " + " ".join(f"{atoms.count(e):>4}" for e in order))
     if fixed:
         lines.append("Selective dynamics")
-    lines.append("Cartesian" if use_cartesian else "Direct")
-    positions = coords if use_cartesian else frac
+    lines.append("Direct")
     for i in indices:
-        row = "  " + " ".join(f"{v:16.10f}" for v in positions[i])
+        row = "  " + " ".join(f"{v:16.10f}" for v in frac[i])
         if fixed:
             axes = free_axes[i] if i < len(free_axes) else [True, True, True]
-            row += "   " + " ".join("T" if free else "F" for free in axes)
+            row += "   " + " ".join("T" if free else "F" for free in _lattice_flags(axes, lattice))
         lines.append(row)
     return "\n".join(lines) + "\n"
 
@@ -195,5 +202,15 @@ def ask_and_save(parent, base_path, structure, title, free_axes=None, suffix="_f
     except (OSError, ValueError) as e:
         QMessageBox.critical(parent, "Export Error", str(e))
         return None
+    held = held_more(free_axes, structure.get("lattice")) if fmt == "poscar" else []
+    if held:
+        QMessageBox.warning(
+            parent,
+            "Fixed Atoms",
+            "VASP fixes atoms along the lattice vectors, Quantum ESPRESSO along "
+            "x, y and z. In this cell the two differ, so these atoms can move in "
+            f"fewer directions in the POSCAR than in the run: "
+            f"{', '.join(map(str, held[:20]))}{' ...' if len(held) > 20 else ''}",
+        )
     notify(parent, f"Saved {path} ({'CIF' if fmt == 'cif' else 'POSCAR'})")
     return path

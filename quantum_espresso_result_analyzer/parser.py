@@ -44,7 +44,7 @@ _ERROR_ROUTINE = re.compile(r"Error in routine\s+(\S+)\s*\((-?\d+)\):")
 _NUM_TEXT = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
 #: conv_thr as pw.x prints it at the start, and as a relax tightens it.
 _SCF_THRESHOLD = re.compile(
-    rf"^\s*(?:scf convergence threshold|new conv_thr)\s*=\s*({_NUM_TEXT})"
+    rf"^\s*(?:(?:scf )?convergence threshold|new conv_thr)\s*=\s*({_NUM_TEXT})"
 )
 _SCF_ACCURACY = re.compile(rf"^\s*estimated scf accuracy\s+<\s+({_NUM_TEXT})\s+Ry")
 
@@ -99,6 +99,7 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
             "energies_ry": [],  # every converged ("!") total energy
             "final_energy_ry": None,
             "final_energy_ev": None,
+            "makov_payne_energy_ry": None,  # "Total+Makov-Payne energy" of the last SCF
             "optimized_energy_ry": None,  # "Final energy" / "Final enthalpy"
             "optimized_quantity": None,  # "energy" or "enthalpy"
             "bfgs": None,  # {"scf_cycles", "steps"} when BFGS converged
@@ -213,7 +214,9 @@ class QEParser(_StructureParsingMixin, _ElectronicParsingMixin, _StepsParsingMix
             self.data["termination_status"] = stopped
         elif self._last_scf_unconverged():
             self.data["termination_status"] = "SCF not converged"
-        elif any(line.strip() == "JOB DONE." for line in self.lines[-50:]):
+        elif any(line.strip() == "JOB DONE." for line in reversed(self.lines)):
+            # Anywhere in the run: MPI and the compiler's runtime can print a
+            # line per process after it.
             missed, count = self._scf_missed_threshold()
             self.data["unconverged_scf"] = missed
             if missed and missed[-1] == count:

@@ -76,13 +76,31 @@ class TestStructurePanel(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.p = PANEL.StructurePanel(self.steps, output_path=self.path)
+        self.assertIsNone(self.p.result)  # nothing computed until it is shown
+        self.p.showEvent(None)
 
     def test_rdf_first(self):
         self.assertEqual(self.p.combo_kind.currentText(), PANEL.RDF)
-        self.assertEqual(self.p.result["frames"], 120)
-        self.assertIn("Averaged over 120 steps", self.p.lbl_summary.text())
+        self.assertEqual(self.p.result["frames"], 100)
+        self.assertIn(
+            "Averaged over 100 steps (spread evenly over the run)",
+            self.p.lbl_summary.text(),
+        )
         # r max 6 A is beyond half the 5.43 A cell: the note says so.
         self.assertIn("periodic copies", self.p.lbl_summary.text())
+
+    def test_computed_once_when_shown(self):
+        with patch.object(PANEL.md_structure, "rdf") as rdf:
+            self.p.showEvent(None)  # the tab is shown a second time
+        rdf.assert_not_called()
+
+    def test_failure_is_reported(self):
+        with patch.object(
+            PANEL.md_structure, "rdf", side_effect=MemoryError("too big")
+        ), self.assertLogs(level="ERROR"):
+            self.p.update_plot()
+        self.assertIn("too big", self.p.lbl_summary.text())
+        self.assertIsNone(self.p.result)
 
     def test_skip_and_rmax(self):
         self.p.spin_skip.setValue(20)
