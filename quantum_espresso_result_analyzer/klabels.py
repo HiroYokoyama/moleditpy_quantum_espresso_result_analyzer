@@ -53,6 +53,14 @@ LIST_PRECISION = 5e-8
 _MAX_ANGLE_TOL = 0.35
 
 
+_QUOTED_OR_COMMENT = re.compile(r"('[^'\n]*'|\"[^\"\n]*\")|!.*")
+
+
+def strip_comments(text):
+    """*text* of an input without its Fortran ``!`` comments (a quoted ! stays)."""
+    return _QUOTED_OR_COMMENT.sub(lambda m: m.group(1) or "", text)
+
+
 def _finite(k):
     return len(k) == 3 and all(math.isfinite(v) for v in k)
 

@@ -32,6 +32,8 @@ Each affected 1.2.1 and earlier.
   them: opened as a band structure in eV.
 - **k coordinates of 10 or more** (2π/alat) in the eigenvalue listing.
 - **Bands run of a metal**: zeroed at a "valence band maximum" above E_F.
+- **Commented-out settings** (`! prefix = 'old'`, `! spin_component = 2`) in the
+  inputs beside post-processing files were read as if they were set.
 
 ### Fixed
 

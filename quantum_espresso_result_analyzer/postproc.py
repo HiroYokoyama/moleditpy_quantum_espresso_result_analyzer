@@ -571,6 +571,12 @@ def _bands_inputs(directory):
     }
 
 
+def _filband_of_output(output, inputs):
+    """The filband named by the input with *output*'s stem, or None."""
+    stem = os.path.normpath(os.path.splitext(output)[0])
+    return next((inputs[stem + e] for e in _INPUT_EXT if stem + e in inputs), None)
+
+
 def bands_companion(path):
     """(filband path, bands.x output path) of a bands.x run, from either.
 
@@ -581,9 +587,9 @@ def bands_companion(path):
     inputs = _bands_inputs(directory)
     if _program(_head(path)) == "BANDS":
         stdout = path
-        stem_input = os.path.normpath(os.path.splitext(path)[0] + ".in")
-        if stem_input in inputs:
-            candidates = [os.path.join(directory, inputs[stem_input])]
+        written = _filband_of_output(path, inputs)
+        if written is not None:
+            candidates = [os.path.join(directory, written)]
         else:
             match = re.search(r"filband\s*=\s*['\"]?([^'\"\s,]+)", _read(path))
             candidates = [os.path.join(directory, match.group(1))] if match else []
@@ -612,14 +618,14 @@ def bands_companion(path):
         return filband, stdout
     name = os.path.basename(path)
     for inp, filband in inputs.items():
-        out = os.path.splitext(inp)[0] + ".out"
-        if filband == name and os.path.isfile(out) and _program(_head(out)) == "BANDS":
+        out = _output_of(inp) if filband == name else None
+        if out and _program(_head(out)) == "BANDS":
             return path, out
     named, unnamed = [], []
     for kind, candidate in find_files(directory):
         if kind != "filband" or _program(_head(candidate)) != "BANDS":
             continue
-        written = inputs.get(os.path.normpath(os.path.splitext(candidate)[0] + ".in"))
+        written = _filband_of_output(candidate, inputs)
         if written == name:
             named.append(candidate)
         elif written is None:
@@ -791,7 +797,7 @@ def convert_phonon_dos(dos_per_cm1, unit):
 def _namelist_value(text, key):
     match = re.search(
         r"\b" + key + r"\s*=\s*(?:'([^']*)'|\"([^\"]*)\"|([^\s,/]+))",
-        text,
+        klabels.strip_comments(text),
         re.IGNORECASE,
     )
     if not match:
@@ -842,7 +848,9 @@ def _namelist_end(lines):
 
 def _qpath(text, n_qpoints):
     """{"labels", "jumps"} of the q list after a matdyn namelist (``q_in_band_form``), or None."""
-    if not text or not re.search(r"q_in_band_form\s*=\s*\.t", text, re.IGNORECASE):
+    if not text or not re.search(
+        r"q_in_band_form\s*=\s*\.t", klabels.strip_comments(text), re.IGNORECASE
+    ):
         return None
     lines = text.splitlines()
     end = _namelist_end(lines)
@@ -1039,7 +1047,9 @@ def phdos_beside(freq_path):
     target = os.path.basename(freq_path)
     preferred, foreign = [], set()
     for _candidate, other in _matdyn_inputs(directory):
-        if not re.search(r"\bdos\s*=\s*\.t", other, re.IGNORECASE):
+        if not re.search(
+            r"\bdos\s*=\s*\.t", klabels.strip_comments(other), re.IGNORECASE
+        ):
             continue
         fldos = _file_value(other, "fldos", "matdyn.dos")
         if (flfrc and _file_value(other, "flfrc") == flfrc) or _file_value(

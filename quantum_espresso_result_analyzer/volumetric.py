@@ -28,6 +28,7 @@ except ImportError:  # the window is not offered without numpy
 
 from .constants import BOHR_TO_ANGSTROM, RY_TO_EV
 from .elements import SYMBOLS, atomic_number
+from .klabels import strip_comments
 
 CHARGE = "charge"
 POTENTIAL = "potential"
@@ -118,7 +119,9 @@ _NAMELIST_VALUE = r"\s*=\s*(?:'([^']*)'|\"([^\"]*)\"|([^\s,/]+))"
 
 
 def _value(text, key):
-    match = re.search(r"\b" + re.escape(key) + _NAMELIST_VALUE, text, re.IGNORECASE)
+    match = re.search(
+        r"\b" + re.escape(key) + _NAMELIST_VALUE, strip_comments(text), re.IGNORECASE
+    )
     if not match:
         return None
     found = next(g for g in match.groups() if g is not None).strip()

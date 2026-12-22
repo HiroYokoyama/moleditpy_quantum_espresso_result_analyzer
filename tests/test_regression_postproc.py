@@ -229,6 +229,15 @@ class TestCompanions(Folder):
         _filband, stdout = P.bands_companion(os.path.join(self.dir, "a.bands"))
         self.assertEqual(os.path.basename(stdout), "a_bandsx.out")
 
+    def test_bands_input_and_output_of_other_extensions(self):
+        self.copy("si.bands")
+        out = self.copy("si_bandsx.out", "si_bandsx.log")
+        self.write("si_bandsx.inp", "&bands\n  filband = 'si.bands'\n/\n")
+        for path in (out, os.path.join(self.dir, "si.bands")):
+            filband, stdout = P.bands_companion(path)
+            self.assertEqual(os.path.basename(filband or ""), "si.bands")
+            self.assertEqual(os.path.basename(stdout or ""), "si_bandsx.log")
+
     def test_phdos_of_the_same_force_constants(self):
         freq = self.copy("si.freq")
         self.copy("si_matdyn.in")
@@ -310,6 +319,23 @@ class TestInputs(Folder):
         )
         out = self.write("scf.out", "     the Fermi energy is     6.5000 ev\n")
         self.assertEqual(P.fermi_for(self.dir, "pwscf"), (6.5, out))
+
+    def test_commented_out_settings_are_ignored(self):
+        """A setting after ``!`` is not one; a ``!`` in quotes is no comment."""
+        self.write(
+            "b.in",
+            "&bands\n ! prefix='old', filband='si.bands'\n prefix='a!b' ! don't\n"
+            " filband='si.bands'\n !spin_component = 1\n spin_component = 2\n/\n",
+        )
+        filband = self.copy("si.bands")
+        self.assertEqual(P.prefix_for(filband), "a!b")
+        self.assertEqual(P.bands_spin(filband), "down")
+        cube = self.write("rho.cube", "")
+        self.write(
+            "pp.in",
+            "&inputpp\n ! plot_num = 11\n plot_num = 0\n/\n&plot\n fileout='rho.cube'\n/\n",
+        )
+        self.assertEqual(P.volumetric.pp_source(cube)["plot_num"], 0)
 
 
 if __name__ == "__main__":
