@@ -1,0 +1,27 @@
+&control
+  calculation = 'md'
+  prefix = 'h2o_md_andersen'
+  outdir = './tmp_h2o_md_andersen'
+  pseudo_dir = '.'
+  dt = 20.0, nstep = 12
+/
+&system
+  nat = 3, ntyp = 2
+  ibrav = 1, celldm(1) = 14.0
+  ecutwfc = 25.0
+  nosym = .true.
+/
+&electrons
+  conv_thr = 1.0d-9
+/
+&ions
+  ion_temperature = 'andersen', tempw = 300.0, nraise = 5
+/
+ATOMIC_SPECIES
+ O 15.999 O-q6.gth
+ H 1.008 H-q1.gth
+ATOMIC_POSITIONS angstrom
+ O 0.0 0.0 0.0 
+ H 0.757 0.0 0.587
+ H -0.757 0.0 0.587
+K_POINTS gamma

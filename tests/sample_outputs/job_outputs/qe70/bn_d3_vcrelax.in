@@ -1,0 +1,32 @@
+&control
+  calculation = 'vc-relax'
+  prefix = 'bn_d3_vcrelax'
+  outdir = './tmp_bn_d3_vcrelax'
+  pseudo_dir = '.'
+  forc_conv_thr = 1.0d-3
+/
+&system
+  nat = 4, ntyp = 2
+  ibrav = 4, celldm(1) = 4.75, celldm(3) = 2.66
+  ecutwfc = 35.0
+  vdw_corr = 'grimme-d3', dftd3_version = 4
+/
+&electrons
+  conv_thr = 1.0d-9
+/
+&ions
+/
+&cell
+  cell_dofree = 'z'
+  press_conv_thr = 0.5
+/
+ATOMIC_SPECIES
+ B 10.81 B-PBE.upf
+ N 14.007 N-PBE.upf
+ATOMIC_POSITIONS crystal
+ B 0.3333333 0.6666667 0.25
+ N 0.6666667 0.3333333 0.25
+ N 0.3333333 0.6666667 0.75
+ B 0.6666667 0.3333333 0.75
+K_POINTS automatic
+ 5 5 2 0 0 0

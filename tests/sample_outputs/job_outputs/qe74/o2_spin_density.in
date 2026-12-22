@@ -1,0 +1,11 @@
+&inputpp
+  prefix = 'o2_two_fermi'
+  outdir = './tmp_o2_two_fermi'
+  filplot = 'o2.spin'
+  plot_num = 6
+/
+&plot
+  iflag = 3
+  output_format = 6
+  fileout = 'o2_spin.cube'
+/

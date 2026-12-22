@@ -1,0 +1,7 @@
+&input
+  fildyn = './cbn.dynG', asr = 'crystal'
+  q(1) = 1.0, q(2) = 0.0, q(3) = 0.0
+  filout = 'cbn.modes'
+  filmol = 'cbn.mold'
+  filxsf = 'cbn.axsf'
+/

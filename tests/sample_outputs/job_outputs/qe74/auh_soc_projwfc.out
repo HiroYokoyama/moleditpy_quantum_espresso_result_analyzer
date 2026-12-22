@@ -1,0 +1,181 @@
+
+
+     Program PROJWFC v.7.4.1 starts on 23Dec2026 at  6: 8:49 
+
+     This program is part of the open-source Quantum ESPRESSO suite
+     for quantum simulation of materials; please cite
+         "P. Giannozzi et al., J. Phys.:Condens. Matter 21 395502 (2009);
+         "P. Giannozzi et al., J. Phys.:Condens. Matter 29 465901 (2017);
+         "P. Giannozzi et al., J. Chem. Phys. 152 154105 (2020);
+          URL http://www.quantum-espresso.org", 
+     in publications or presentations arising from this work. More details at
+     http://www.quantum-espresso.org/quote
+
+     Parallel version (MPI), running on     4 processors
+
+     MPI processes distributed on     1 nodes
+     R & G space division:  proc/nbgrp/npool/nimage =       4
+     101568 MiB available memory on the printing compute node when the environment starts
+
+
+     Reading xml data from directory:
+
+     ./tmp_auh_soc/auh_soc.save/
+
+     IMPORTANT: XC functional enforced from input :
+     Exchange-correlation= PBE
+                           (   1   4   3   4   0   0   0)
+     Any further DFT definition will be discarded
+     Please, verify this is what you really want
+
+
+     Parallelization info
+     --------------------
+     sticks:   dense  smooth     PW     G-vecs:    dense   smooth      PW
+     Min         535     535    136                18721    18721    2358
+     Max         537     537    137                18725    18725    2361
+     Sum        2145    2145    545                74893    74893    9435
+
+     Using Slab Decomposition
+
+
+     Gaussian broadening (read from input): ngauss,degauss=   0    0.010000
+
+
+     Calling projwave .... 
+     Subspace diagonalization in iterative solution of the eigenvalue problem:
+     a serial algorithm will be used
+
+
+  Problem Sizes 
+  natomwfc =           20
+  nbnd     =           24
+  nkstot   =            1
+  npwx     =         2361
+  nkb      =           48
+
+
+     Atomic states used for projection
+     (read from pseudopotential files):
+
+     state #   1: atom   1 (Au ), wfc  1 (l=0 j=0.5 m_j=-0.5)
+     state #   2: atom   1 (Au ), wfc  1 (l=0 j=0.5 m_j= 0.5)
+     state #   3: atom   1 (Au ), wfc  2 (l=1 j=1.5 m_j=-1.5)
+     state #   4: atom   1 (Au ), wfc  2 (l=1 j=1.5 m_j=-0.5)
+     state #   5: atom   1 (Au ), wfc  2 (l=1 j=1.5 m_j= 0.5)
+     state #   6: atom   1 (Au ), wfc  2 (l=1 j=1.5 m_j= 1.5)
+     state #   7: atom   1 (Au ), wfc  3 (l=1 j=0.5 m_j=-0.5)
+     state #   8: atom   1 (Au ), wfc  3 (l=1 j=0.5 m_j= 0.5)
+     state #   9: atom   1 (Au ), wfc  4 (l=2 j=2.5 m_j=-2.5)
+     state #  10: atom   1 (Au ), wfc  4 (l=2 j=2.5 m_j=-1.5)
+     state #  11: atom   1 (Au ), wfc  4 (l=2 j=2.5 m_j=-0.5)
+     state #  12: atom   1 (Au ), wfc  4 (l=2 j=2.5 m_j= 0.5)
+     state #  13: atom   1 (Au ), wfc  4 (l=2 j=2.5 m_j= 1.5)
+     state #  14: atom   1 (Au ), wfc  4 (l=2 j=2.5 m_j= 2.5)
+     state #  15: atom   1 (Au ), wfc  5 (l=2 j=1.5 m_j=-1.5)
+     state #  16: atom   1 (Au ), wfc  5 (l=2 j=1.5 m_j=-0.5)
+     state #  17: atom   1 (Au ), wfc  5 (l=2 j=1.5 m_j= 0.5)
+     state #  18: atom   1 (Au ), wfc  5 (l=2 j=1.5 m_j= 1.5)
+     state #  19: atom   1 (Au ), wfc  6 (l=0 j=0.5 m_j=-0.5)
+     state #  20: atom   1 (Au ), wfc  6 (l=0 j=0.5 m_j= 0.5)
+
+ k =   0.0000000000  0.0000000000  0.0000000000
+==== e(   1) =  -107.31514 eV ==== 
+     psi = 0.500*[#   1]+0.500*[#   2]
+    |psi|^2 = 1.000
+==== e(   2) =  -107.31514 eV ==== 
+     psi = 0.500*[#   1]+0.500*[#   2]
+    |psi|^2 = 1.000
+==== e(   3) =   -71.61002 eV ==== 
+     psi = 0.500*[#   7]+0.500*[#   8]
+    |psi|^2 = 1.000
+==== e(   4) =   -71.61002 eV ==== 
+     psi = 0.500*[#   7]+0.500*[#   8]
+    |psi|^2 = 1.000
+==== e(   5) =   -55.19735 eV ==== 
+     psi = 0.500*[#   4]+0.500*[#   5]
+    |psi|^2 = 1.000
+==== e(   6) =   -55.19735 eV ==== 
+     psi = 0.500*[#   4]+0.500*[#   5]
+    |psi|^2 = 1.000
+==== e(   7) =   -54.77359 eV ==== 
+     psi = 0.500*[#   3]+0.500*[#   6]
+    |psi|^2 = 1.000
+==== e(   8) =   -54.77359 eV ==== 
+     psi = 0.500*[#   3]+0.500*[#   6]
+    |psi|^2 = 1.000
+==== e(   9) =    -9.52238 eV ==== 
+     psi = 0.206*[#  16]+0.206*[#  17]+0.122*[#  11]+0.122*[#  12]+0.090*[#  19]
+          +0.090*[#  20]
+    |psi|^2 = 0.837
+==== e(  10) =    -9.52238 eV ==== 
+     psi = 0.206*[#  16]+0.206*[#  17]+0.122*[#  11]+0.122*[#  12]+0.090*[#  19]
+          +0.090*[#  20]
+    |psi|^2 = 0.837
+==== e(  11) =    -7.03199 eV ==== 
+     psi = 0.484*[#  15]+0.484*[#  18]+0.016*[#  10]+0.016*[#  13]
+    |psi|^2 = 1.000
+==== e(  12) =    -7.03199 eV ==== 
+     psi = 0.484*[#  15]+0.484*[#  18]+0.016*[#  10]+0.016*[#  13]
+    |psi|^2 = 1.000
+==== e(  13) =    -6.86850 eV ==== 
+     psi = 0.274*[#  16]+0.274*[#  17]+0.174*[#  11]+0.174*[#  12]+0.037*[#  19]
+          +0.037*[#  20]
+    |psi|^2 = 0.971
+==== e(  14) =    -6.86850 eV ==== 
+     psi = 0.274*[#  16]+0.274*[#  17]+0.174*[#  11]+0.174*[#  12]+0.037*[#  19]
+          +0.037*[#  20]
+    |psi|^2 = 0.971
+==== e(  15) =    -5.75952 eV ==== 
+     psi = 0.484*[#  10]+0.484*[#  13]+0.016*[#  15]+0.016*[#  18]
+    |psi|^2 = 1.000
+==== e(  16) =    -5.75952 eV ==== 
+     psi = 0.484*[#  10]+0.484*[#  13]+0.016*[#  15]+0.016*[#  18]
+    |psi|^2 = 1.000
+==== e(  17) =    -5.34283 eV ==== 
+     psi = 0.500*[#   9]+0.500*[#  14]
+    |psi|^2 = 1.000
+==== e(  18) =    -5.34283 eV ==== 
+     psi = 0.500*[#   9]+0.500*[#  14]
+    |psi|^2 = 1.000
+==== e(  19) =    -5.07112 eV ==== 
+     psi = 0.293*[#  19]+0.293*[#  20]+0.178*[#  11]+0.178*[#  12]+0.012*[#  16]
+          +0.012*[#  17]
+    |psi|^2 = 0.967
+==== e(  20) =    -5.07112 eV ==== 
+     psi = 0.293*[#  19]+0.293*[#  20]+0.178*[#  11]+0.178*[#  12]+0.012*[#  16]
+          +0.012*[#  17]
+    |psi|^2 = 0.967
+==== e(  21) =    -1.85140 eV ==== 
+     psi = 0.068*[#  19]+0.068*[#  20]+0.019*[#  11]+0.019*[#  12]+0.005*[#  16]
+          +0.005*[#  17]
+    |psi|^2 = 0.184
+==== e(  22) =    -1.85140 eV ==== 
+     psi = 0.068*[#  19]+0.068*[#  20]+0.019*[#  11]+0.019*[#  12]+0.005*[#  16]
+          +0.005*[#  17]
+    |psi|^2 = 0.184
+==== e(  23) =     0.63387 eV ==== 
+
+    |psi|^2 = 0.002
+==== e(  24) =     0.63405 eV ==== 
+
+    |psi|^2 = 0.002
+
+Lowdin Charges: 
+
+     Atom #   1: total charge =  19.5465, s =  3.6808, 
+     Atom #   1: total charge =  19.5465, p =  5.9997, 
+     Atom #   1: total charge =  19.5465, d =  9.8659, 
+     Atom #   2: total charge =   0.0000, s =  0.0000, 
+     Atom #   2: total charge =   0.0000, p =  0.0000, 
+     Atom #   2: total charge =   0.0000, d =  0.0000, 
+     Spilling Parameter:   0.0227
+
+     PROJWFC      :      0.19s CPU      0.20s WALL
+
+
+   This run was terminated on:   6: 8:49  23Dec2026            
+
+=------------------------------------------------------------------------------=
+   JOB DONE.
+=------------------------------------------------------------------------------=

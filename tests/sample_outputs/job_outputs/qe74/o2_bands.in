@@ -1,0 +1,27 @@
+&control
+  calculation = 'bands'
+  prefix = 'o2b'
+  outdir = './tmp_o2b'
+  pseudo_dir = '.'
+/
+&system
+  nat = 2, ntyp = 1
+  ibrav = 1, celldm(1) = 12.0
+  ecutwfc = 25.0
+  nspin = 2, starting_magnetization(1) = 0.5
+  occupations = 'smearing', smearing = 'gauss', degauss = 0.002
+  tot_magnetization = 2.0
+  nbnd = 10
+/
+&electrons
+  conv_thr = 1.0d-9
+/
+ATOMIC_SPECIES
+ O 15.999 O-q6.gth
+ATOMIC_POSITIONS angstrom
+ O 0.0 0.0 0.0
+ O 0.0 0.0 1.21
+K_POINTS tpiba_b
+ 2
+ 0.0 0.0 0.0 6
+ 0.5 0.0 0.0 1

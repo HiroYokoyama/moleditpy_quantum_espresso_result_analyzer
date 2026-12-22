@@ -1,0 +1,26 @@
+&control
+  calculation = 'scf'
+  prefix = 'auh_soc'
+  outdir = './tmp_auh_soc'
+  pseudo_dir = '.'
+/
+&system
+  nat = 2, ntyp = 2
+  ibrav = 1, celldm(1) = 13.0
+  ecutwfc = 40.0
+  noncolin = .true., lspinorb = .true.
+  occupations = 'fixed'
+  nbnd = 24
+/
+&electrons
+  conv_thr = 1.0d-7
+  mixing_beta = 0.3
+/
+ATOMIC_SPECIES
+ Au 196.967 Au_ONCV_PBE_FR_.upf
+ H 1.008 H-q1.gth
+ATOMIC_POSITIONS angstrom
+ Au 0.0 0.0 0.0
+ H 0.0 0.0 1.52
+K_POINTS automatic
+ 1 1 1 0 0 0

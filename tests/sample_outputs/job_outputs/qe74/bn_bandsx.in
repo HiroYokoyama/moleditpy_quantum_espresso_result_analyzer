@@ -1,0 +1,6 @@
+&bands
+  prefix = 'bn'
+  outdir = './tmp_bn'
+  filband = 'bn.bands'
+  lsym = .true.
+/

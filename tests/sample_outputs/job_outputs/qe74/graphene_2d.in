@@ -1,0 +1,25 @@
+&control
+  calculation = 'scf'
+  prefix = 'graphene_2d'
+  outdir = './tmp_graphene_2d'
+  pseudo_dir = '.'
+  tprnfor = .true.
+/
+&system
+  nat = 2, ntyp = 1
+  ibrav = 4, celldm(1) = 4.65, celldm(3) = 6.0
+  ecutwfc = 30.0
+  occupations = 'smearing', smearing = 'mv', degauss = 0.005
+  assume_isolated = '2D'
+  nbnd = 8
+/
+&electrons
+  conv_thr = 1.0d-9
+/
+ATOMIC_SPECIES
+ C 12.011 C.UPF
+ATOMIC_POSITIONS crystal
+ C 0.3333333 0.6666667 0.0
+ C 0.6666667 0.3333333 0.0
+K_POINTS automatic
+ 9 9 1 0 0 0

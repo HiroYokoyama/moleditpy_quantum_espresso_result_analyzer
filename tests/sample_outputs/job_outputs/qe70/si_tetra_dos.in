@@ -1,0 +1,6 @@
+&dos
+  prefix = 'si_tetra'
+  outdir = './tmp_si_tetra'
+  fildos = 'si_tetra.dos'
+  DeltaE = 0.05
+/

@@ -1,0 +1,8 @@
+&projwfc
+  prefix = 'bn'
+  outdir = './tmp_bn'
+  filpdos = 'bn_fat'
+  filproj = 'bn_fat'
+  lsym = .false.
+  kresolveddos = .false.
+/
