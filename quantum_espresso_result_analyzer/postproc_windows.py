@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (
 from . import klabels, postproc
 from .arrow_style import ArrowStyle
 from .gif_export import HAS_PIL, Image, encode_frames_to_gif
+from .constants import BOHR_TO_ANGSTROM
 from .bands_analysis import path_distances, reference_level, split_at_jumps
 from .utils import get_default_export_path, notify
 
@@ -1642,13 +1643,43 @@ class ModesDialog(PlotDialog):
 
 
 class EpsilonDialog(PlotDialog):
-    """Real and imaginary dielectric function, EELS, per component or averaged."""
+    """The dielectric function, EELS and the optical constants, per component or averaged."""
 
     export_suffix = "_epsilon"
+
+    # quantity: ((key of postproc.optical_constants, curve label), ...), y label, title
+    DERIVED = {
+        "nk": ((("n", "n"), ("k", "k")), "n, k", "Complex refractive index"),
+        "alpha": ((("alpha", "α"),), "α (cm⁻¹)", "Absorption coefficient"),
+        "refl": ((("reflectivity", "R"),), "R", "Reflectivity at normal incidence"),
+    }
+    COLOURS = {
+        "epsr": "#1f77b4",
+        "epsi": "#d62728",
+        "eels": "#2ca02c",
+        "ieps": "#9467bd",
+        "n": "#1f77b4",
+        "k": "#d62728",
+        "alpha": "#ff7f0e",
+        "reflectivity": "#17becf",
+    }
 
     def __init__(self, parent, path):
         super().__init__(parent, path, "Dielectric function (epsilon.x)")
         self.data = postproc.read_epsilon(path)
+        quantities = [("Dielectric function", "eps")]
+        if postproc.has_optical_constants(self.data):
+            quantities += [
+                ("Refractive index n, k", "nk"),
+                ("Absorption coefficient", "alpha"),
+                ("Reflectivity", "refl"),
+            ]
+        self.combo_quantity = self.combo("Show:", quantities, self.update_plot)
+        self.combo_quantity.setToolTip(
+            "n + ik = √ε, the absorption coefficient α = 2ωk/c and the reflectivity at "
+            "normal incidence are calculated from Re ε and Im ε. The average is that of "
+            "ε over x, y and z."
+        )
         self.checks = {}
         for key, title in postproc.EPS_FILES:
             if key in self.data:
@@ -1666,6 +1697,135 @@ class EpsilonDialog(PlotDialog):
             ),
             self.update_plot,
         )
+        self.combo_x = self.combo(
+            "Axis:", (("Energy", "ev"), ("Wavelength", "nm")), self.update_plot
+        )
+        self.controls.addStretch()
+        self.ax = self.figure.add_subplot(111)
+        self.update_plot()
+
+    @staticmethod
+    def _series(comps, comp):
+        """{suffix: values} of the chosen component(s) of one quantity."""
+        if comp == "avg":
+            return {"": [sum(v) / len(v) for v in zip(*comps.values())]}
+        if comp == "all":
+            return comps
+        return {comp: comps[comp]} if comps.get(comp) else {}
+
+    def _curves(self, quantity, comp):
+        """[(key, title, axis, energies, values)] to draw."""
+        out = []
+        if quantity == "eps":
+            for key, title in postproc.EPS_FILES:
+                if key in self.data and self.checks[key].isChecked():
+                    entry = self.data[key]
+                    for axis, ys in self._series(entry["components"], comp).items():
+                        out.append((key, title, axis, entry["energies"], ys))
+            return out
+        energies = self.data["epsr"]["energies"]
+        real = self._series(self.data["epsr"]["components"], comp)
+        imag = self._series(self.data["epsi"]["components"], comp)
+        constants = {
+            axis: postproc.optical_constants(energies, real[axis], imag[axis])
+            for axis in real
+            if axis in imag
+        }
+        for key, title in self.DERIVED[quantity][0]:
+            for axis, values in constants.items():
+                out.append((key, title, axis, energies, values[key]))
+        return out
+
+    def update_plot(self, *_args):
+        ax = self.ax
+        ax.clear()
+        quantity = self.combo_quantity.currentData()
+        wavelength = self.combo_x.currentData() == "nm"
+        for box in self.checks.values():
+            box.setEnabled(quantity == "eps")
+        x_name, unit = ("Wavelength", "nm") if wavelength else ("Energy", "eV")
+        headers, columns = [], []
+        styles = {"x": "-", "y": "--", "z": ":"}
+        for key, title, axis, xs, ys in self._curves(
+            quantity, self.combo_comp.currentData()
+        ):
+            if wavelength:
+                pairs = [(postproc.NM_PER_EV / x, y) for x, y in zip(xs, ys) if x > 0]
+                xs = [p[0] for p in pairs]
+                ys = [p[1] for p in pairs]
+            if not headers:
+                headers.append(f"{x_name} ({unit})")
+                columns.append(xs)
+                shared = xs
+            elif xs != shared:
+                # Files of different lengths: each keeps its own energies in the CSV.
+                headers.append(f"{x_name} for {title} ({unit})")
+                columns.append(xs)
+                shared = xs
+            label = f"{title} {axis}".strip()
+            ax.plot(
+                xs,
+                ys,
+                color=self.COLOURS[key],
+                linestyle=styles.get(axis, "-"),
+                linewidth=1.2,
+                label=label,
+            )
+            headers.append(label)
+            columns.append(ys)
+        if quantity == "eps":
+            y_label, title = "ε", "Dielectric function"
+        else:
+            _curves, y_label, title = self.DERIVED[quantity]
+        ax.axhline(0, color="#444444", linewidth=0.8)
+        ax.set_xlabel(f"{x_name} ({unit})")
+        ax.set_ylabel(y_label)
+        ax.set_title(f"{title} (epsilon.x, independent particles)")
+        ax.grid(True, linestyle="--", alpha=0.4)
+        if headers:
+            ax.legend(loc="best", fontsize=8)
+            if wavelength and columns[0]:
+                # 1/E stretches the last points over tens of micrometres.
+                ax.set_xlim(0, min(max(columns[0]), 1000.0))
+        self.table = (headers, columns)
+        self.figure.tight_layout()
+        self.canvas.draw()
+
+
+# --------------------------------------------------------------------------
+# ph.x with fpol
+
+
+class PolarizabilityDialog(PlotDialog):
+    """The polarizability at the imaginary frequencies of a ph.x ``fpol`` run."""
+
+    export_suffix = "_polarizability"
+
+    COMPONENTS = (
+        ("xx", 0, 0),
+        ("yy", 1, 1),
+        ("zz", 2, 2),
+        ("xy", 0, 1),
+        ("xz", 0, 2),
+        ("yz", 1, 2),
+    )
+
+    def __init__(self, parent, path):
+        super().__init__(parent, path, "Frequency-dependent polarizability (ph.x)")
+        self.points = postproc.read_fpol(path)
+        self.lbl_info.setText(
+            f"{len(self.points)} imaginary frequencies iω; values as ph.x prints them."
+        )
+        self.combo_unit = self.combo(
+            "Polarizability:", (("bohr³", "bohr"), ("Å³", "ang")), self.update_plot
+        )
+        self.combo_x = self.combo(
+            "Frequency:", (("Ry", "ry"), ("eV", "ev")), self.update_plot
+        )
+        self.checks = {"avg": self.check("Average", True, self.update_plot)}
+        for name, i, j in self.COMPONENTS:
+            present = any(p["alpha"][i][j] for p in self.points)
+            self.checks[name] = self.check(name, present, self.update_plot)
         self.controls.addStretch()
         self.ax = self.figure.add_subplot(111)
         self.update_plot()
@@ -1673,56 +1833,32 @@ class EpsilonDialog(PlotDialog):
     def update_plot(self, *_args):
         ax = self.ax
         ax.clear()
-        comp = self.combo_comp.currentData()
-        headers, columns = [], []
-        colours = {
-            "epsr": "#1f77b4",
-            "epsi": "#d62728",
-            "eels": "#2ca02c",
-            "ieps": "#9467bd",
-        }
-        styles = {"x": "-", "y": "--", "z": ":"}
-        for key, title in postproc.EPS_FILES:
-            if key not in self.data or not self.checks[key].isChecked():
+        in_ev = self.combo_x.currentData() == "ev"
+        angstrom = self.combo_unit.currentData() == "ang"
+        scale = BOHR_TO_ANGSTROM**3 if angstrom else 1.0
+        x_label = f"Imaginary frequency ({'eV' if in_ev else 'Ry'})"
+        xs = [
+            p["frequency"] * (postproc.EV_PER_RY if in_ev else 1.0) for p in self.points
+        ]
+        curves = [("avg", "Average", lambda a: (a[0][0] + a[1][1] + a[2][2]) / 3.0)]
+        curves += [
+            (name, name, lambda a, i=i, j=j: a[i][j]) for name, i, j in self.COMPONENTS
+        ]
+        headers, columns = [x_label], [xs]
+        for n, (key, label, value) in enumerate(curves):
+            if not self.checks[key].isChecked():
                 continue
-            entry = self.data[key]
-            xs = entry["energies"]
-            comps = entry["components"]
-            if not headers:
-                headers.append("Energy (eV)")
-                columns.append(xs)
-            elif xs != columns[0]:
-                # Files of different lengths: each keeps its own energies in the CSV.
-                headers.append(f"Energy for {title} (eV)")
-                columns.append(xs)
-            if comp == "avg":
-                series = {"": [sum(v) / len(v) for v in zip(*comps.values())]}
-            elif comp == "all":
-                series = comps
-            else:
-                series = {comp: comps.get(comp, [])}
-            for axis, ys in series.items():
-                if not ys:
-                    continue
-                label = f"{title} {axis}".strip()
-                ax.plot(
-                    xs,
-                    ys,
-                    color=colours[key],
-                    linestyle=styles.get(axis, "-"),
-                    linewidth=1.2,
-                    label=label,
-                )
-                headers.append(label)
-                columns.append(ys)
-        ax.axhline(0, color="#444444", linewidth=0.8)
-        ax.set_xlabel("Energy (eV)")
-        ax.set_ylabel("ε")
-        ax.set_title("Dielectric function (epsilon.x, independent particles)")
+            ys = [value(p["alpha"]) * scale for p in self.points]
+            ax.plot(xs, ys, "o-", color=COLOURS[n], linewidth=1.2, label=label)
+            headers.append(label)
+            columns.append(ys)
+        ax.set_xlabel(x_label)
+        ax.set_ylabel(f"α ({'Å³' if angstrom else 'bohr³'})")
+        ax.set_title("Polarizability at imaginary frequencies (ph.x)")
         ax.grid(True, linestyle="--", alpha=0.4)
-        if headers:
+        if len(headers) > 1:
             ax.legend(loc="best", fontsize=8)
-        self.table = (headers, columns)
+        self.table = (headers, columns) if len(headers) > 1 else ([], [])
         self.figure.tight_layout()
         self.canvas.draw()
 
@@ -1741,6 +1877,7 @@ WINDOWS = {
     "dyn": ModesDialog,
     "modes": ModesDialog,
     "eps": EpsilonDialog,
+    "fpol": PolarizabilityDialog,
 }
 
 
@@ -1753,7 +1890,8 @@ def open_postproc_file(hub, path):
             "Post-processing",
             f"{os.path.basename(path)} is not a file this analyzer reads.\n\n"
             "Supported: projwfc.x (PDOS files, output), dos.x, bands.x, matdyn.x "
-            "(frequencies, DOS, modes), ph.x dyn files with dynmat.x output, epsilon.x, "
+            "(frequencies, DOS, modes), ph.x dyn files with dynmat.x output, "
+            "ph.x output with fpol, epsilon.x, "
             "pp.x cube / XSF files and neb.x runs.",
         )
         return False

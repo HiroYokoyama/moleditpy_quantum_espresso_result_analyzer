@@ -1,0 +1,9 @@
+n2
+&INPUTPH
+ prefix='n2tilt', outdir='./out', epsil=.true., trans=.false., zeu=.false., fpol=.true., tr2_ph=1d-14, fildyn='n2tilt.dyn'
+/
+0 0 0
+FREQUENCIES
+2
+0.0
+0.2

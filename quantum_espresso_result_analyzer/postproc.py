@@ -15,6 +15,7 @@ matdyn.x           ``fldos`` (phonon DOS, per atom)            ``phdos``
 matdyn.x           ``flvec`` / ``fleig`` (modes at each q)     ``modes``
 ph.x / dynmat.x    ``fildyn`` at Gamma, dynmat.x output        ``dyn``
 epsilon.x          ``epsr_*.dat``, ``epsi_*.dat``, ...         ``eps``
+ph.x               its standard output, with ``fpol``          ``fpol``
 pp.x               cube / XSF grid (``output_format`` 6 / 5)   ``volumetric``
 neb.x              its standard output, ``prefix.path``        ``neb``
 =================  ==========================================  ============
@@ -35,6 +36,9 @@ from .constants import BOHR_TO_ANGSTROM
 
 CM1_PER_THZ = 33.35641
 MEV_PER_CM1 = 0.12398419843
+NM_PER_EV = 1239.841984
+EV_PER_RY = 13.605693123
+_HBAR_C_EV_CM = 1.973269804e-5
 
 _MAX_BYTES = 200_000_000
 _FLOAT = r"[-+]?\d*\.\d+(?:[EeDd][-+]?\d+)?|[-+]?\d+"
@@ -49,6 +53,7 @@ KIND_TITLES = {
     "dyn": "Gamma-point modes, IR / Raman (ph.x, dynmat.x)",
     "modes": "Phonon modes along the q path (matdyn.x flvec / fleig)",
     "eps": "Dielectric function (epsilon.x)",
+    "fpol": "Frequency-dependent polarizability (ph.x fpol)",
     "volumetric": "Volumetric data, work function (pp.x cube / XSF)",
     "neb": "Nudged elastic band (neb.x)",
 }
@@ -129,6 +134,8 @@ def detect_kind(path):
         return "dyn"
     if program == "NEB":
         return "neb"
+    if program == "PHONON":
+        return "fpol" if _holds(path, _POLARIZABILITY) else None
     stripped = head.lstrip()
     if stripped.startswith("Dynamical matrix file"):
         return "dyn"
@@ -143,6 +150,18 @@ def detect_kind(path):
             return None
         return "freq" if _is_phonon_plot(path, head) else "filband"
     return None
+
+
+_POLARIZABILITY = "Polarizability in cartesian axis at frequency"
+
+
+def _holds(path, text):
+    """True when a line of the file at *path* contains *text*."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return any(text in line for line in f)
+    except OSError:
+        return False
 
 
 def _is_sigma_file(path):
@@ -1664,3 +1683,69 @@ def read_epsilon(path):
     if not out:
         raise ValueError("No epsilon.x data found")
     return out
+
+
+OPTICAL = ("n", "k", "alpha", "reflectivity")
+
+
+def has_optical_constants(data):
+    """True when *data* (read_epsilon) has Re and Im epsilon at the same energies."""
+    if "epsr" not in data or "epsi" not in data:
+        return False
+    a, b = data["epsr"]["energies"], data["epsi"]["energies"]
+    return len(a) == len(b) and not any(abs(x - y) > 1e-6 for x, y in zip(a, b))
+
+
+def optical_constants(energies, eps_real, eps_imag):
+    """The optical constants of one dielectric function (energies in eV).
+
+    Returns {"n", "k", "alpha", "reflectivity"}: the complex refractive index
+    n + ik = sqrt(eps), the absorption coefficient 2 omega k / c in cm^-1 and
+    the reflectivity at normal incidence from vacuum.
+    """
+    out = {key: [] for key in OPTICAL}
+    for energy, real, imag in zip(energies, eps_real, eps_imag):
+        size = math.hypot(real, imag)
+        n = math.sqrt(max((size + real) / 2.0, 0.0))
+        k = math.sqrt(max((size - real) / 2.0, 0.0))
+        out["n"].append(n)
+        out["k"].append(k)
+        out["alpha"].append(2.0 * energy * k / _HBAR_C_EV_CM)
+        out["reflectivity"].append(((n - 1) ** 2 + k**2) / ((n + 1) ** 2 + k**2))
+    return out
+
+
+# --------------------------------------------------------------------------
+# ph.x with fpol
+
+
+def read_fpol(path):
+    """[{"frequency", "alpha"}] of a ph.x output with ``fpol``, as printed.
+
+    ``frequency`` is the imaginary frequency in Ry and ``alpha`` the 3x3
+    polarizability in bohr^3; sorted by frequency.
+    """
+    lines = _read(path).splitlines()
+    starts = [i for i, line in enumerate(lines) if _POLARIZABILITY in line]
+    points = {}
+    for i, end in zip(starts, starts[1:] + [len(lines)]):
+        rows = []
+        for line in lines[i + 1 : i + 8]:
+            match = re.fullmatch(r"\s*\((.*)\)\s*", line)
+            values = _plot_floats(match.group(1)) if match else None
+            if values and len(values) == 3:
+                rows.append(values)
+        if len(rows) < 3:
+            continue
+        # The heading rounds the frequency to two decimals; the next one does not.
+        frequency = _floats(lines[i].rsplit("frequency", 1)[1])
+        for line in lines[i + 1 : min(end, i + 14)]:
+            match = re.search(r"Frequency\s+(" + _FLOAT + r")i Ry", line)
+            if match:
+                frequency = [float(match.group(1))]
+                break
+        if frequency:
+            points[frequency[0]] = rows[:3]
+    if not points:
+        raise ValueError("No frequency-dependent polarizability in this ph.x output")
+    return [{"frequency": f, "alpha": points[f]} for f in sorted(points)]

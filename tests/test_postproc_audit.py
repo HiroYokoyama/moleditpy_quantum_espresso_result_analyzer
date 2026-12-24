@@ -247,6 +247,8 @@ class TestOverflowedRows(Folder):
             k: MagicMock(isChecked=MagicMock(return_value=True)) for k in dialog.data
         }
         dialog.combo_comp = MagicMock(currentData=MagicMock(return_value="x"))
+        dialog.combo_quantity = MagicMock(currentData=MagicMock(return_value="eps"))
+        dialog.combo_x = MagicMock(currentData=MagicMock(return_value="ev"))
         dialog.ax = MagicMock()
         dialog.figure = MagicMock()
         dialog.canvas = MagicMock()
@@ -256,6 +258,67 @@ class TestOverflowedRows(Folder):
             headers, ["Energy (eV)", "Re ε x", "Energy for Im ε (eV)", "Im ε x"]
         )
         self.assertEqual(columns[2], [0.0, 2.0])
+
+
+class TestEpsilonWindow(unittest.TestCase):
+    """The curves and CSV columns of the epsilon.x window."""
+
+    def draw(self, quantity, comp="x", axis="ev", data=None):
+        dialog = object.__new__(W.EpsilonDialog)
+        dialog.data = data or {
+            "epsr": {
+                "energies": [0.0, 1.0, 2.0],
+                "components": {"x": [4.0, 4.0, 3.0], "y": [9.0, 9.0, 9.0]},
+            },
+            "epsi": {
+                "energies": [0.0, 1.0, 2.0],
+                "components": {"x": [0.0, 0.0, 4.0], "y": [0.0, 0.0, 0.0]},
+            },
+        }
+        dialog.checks = {
+            k: MagicMock(isChecked=MagicMock(return_value=True)) for k in dialog.data
+        }
+        for name, value in (
+            ("combo_quantity", quantity),
+            ("combo_comp", comp),
+            ("combo_x", axis),
+        ):
+            setattr(
+                dialog, name, MagicMock(currentData=MagicMock(return_value=value))
+            )
+        dialog.ax, dialog.figure, dialog.canvas = MagicMock(), MagicMock(), MagicMock()
+        dialog.update_plot()
+        return dialog
+
+    def test_refractive_index(self):
+        headers, columns = self.draw("nk").table
+        self.assertEqual(headers, ["Energy (eV)", "n x", "k x"])
+        # sqrt(3 + 4i) = 2 + i
+        self.assertAlmostEqual(columns[1][2], 2.0)
+        self.assertAlmostEqual(columns[2][2], 1.0)
+        self.assertEqual(columns[1][:2], [2.0, 2.0])
+
+    def test_the_average_is_taken_over_epsilon(self):
+        _headers, columns = self.draw("nk", comp="avg").table
+        self.assertAlmostEqual(columns[1][0], 6.5**0.5)
+
+    def test_each_component(self):
+        headers, _columns = self.draw("alpha", comp="all").table
+        self.assertEqual(headers, ["Energy (eV)", "α x", "α y"])
+        self.assertEqual(self.draw("nk", comp="z").table, ([], []))
+
+    def test_wavelength_leaves_out_zero_energy(self):
+        dialog = self.draw("refl", axis="nm")
+        headers, columns = dialog.table
+        self.assertEqual(headers, ["Wavelength (nm)", "R x"])
+        self.assertEqual(len(columns[0]), 2)
+        self.assertAlmostEqual(columns[0][0], 1239.841984)
+        self.assertAlmostEqual(columns[1][0], 1 / 9)
+        dialog.ax.set_xlim.assert_called_once_with(0, 1000.0)
+
+    def test_the_checks_belong_to_the_dielectric_function(self):
+        self.draw("nk").checks["epsr"].setEnabled.assert_called_with(False)
+        self.draw("eps").checks["epsr"].setEnabled.assert_called_with(True)
 
 
 class TestSlotErrors(unittest.TestCase):
