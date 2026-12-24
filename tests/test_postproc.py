@@ -1,6 +1,7 @@
 """Readers for the post-processing programs' files, on real QE 7.4.1 output."""
 
 import importlib.util
+import math
 import os
 import sys
 import tempfile
@@ -363,6 +364,72 @@ class TestEpsilon(unittest.TestCase):
         self.assertAlmostEqual(eps["epsr"]["components"]["x"][0], 20.796297230)
         with self.assertRaises(ValueError):
             P.read_epsilon(path("si.dos"))
+
+
+class TestOpticalConstants(unittest.TestCase):
+    def test_known_values(self):
+        out = P.optical_constants([2.0], [3.0], [4.0])
+        self.assertAlmostEqual(out["n"][0], 2.0)
+        self.assertAlmostEqual(out["k"][0], 1.0)
+        # 4 pi k / lambda with lambda = 619.92 nm
+        self.assertAlmostEqual(
+            out["alpha"][0], 4 * math.pi / (1239.841984e-7 / 2.0), delta=0.01
+        )
+        self.assertAlmostEqual(out["reflectivity"][0], 2.0 / 10.0)
+
+    def test_the_square_of_n_plus_ik_is_epsilon(self):
+        eps = P.read_epsilon(path("epsr_si.dat"))
+        self.assertTrue(P.has_optical_constants(eps))
+        real = eps["epsr"]["components"]["x"]
+        imag = eps["epsi"]["components"]["x"]
+        out = P.optical_constants(eps["epsr"]["energies"], real, imag)
+        for n, k, a, b, r in zip(out["n"], out["k"], real, imag, out["reflectivity"]):
+            square = complex(n, k) ** 2
+            self.assertAlmostEqual(square.real, a, places=8)
+            self.assertAlmostEqual(square.imag, b, places=8)
+            self.assertTrue(0.0 <= r <= 1.0)
+        self.assertAlmostEqual(out["n"][0], 20.796297230**0.5, places=6)
+
+    def test_unreadable_values_stay_unreadable(self):
+        out = P.optical_constants([1.0], [math.nan], [1.0])
+        self.assertTrue(all(math.isnan(v[0]) for v in out.values()))
+
+    def test_both_parts_at_the_same_energies_are_needed(self):
+        part = {"energies": [0.0, 1.0], "components": {"x": [1.0, 1.0]}}
+        other = {"energies": [0.0, 2.0], "components": {"x": [1.0, 1.0]}}
+        self.assertFalse(P.has_optical_constants({"epsr": part}))
+        self.assertFalse(P.has_optical_constants({"epsr": part, "epsi": other}))
+        self.assertTrue(P.has_optical_constants({"epsr": part, "epsi": part}))
+
+
+class TestFpol(unittest.TestCase):
+    """ph.x with fpol: N2 along (1,1,0), Quantum ESPRESSO 7.6."""
+
+    def test_the_values_are_those_ph_x_prints(self):
+        points = P.read_fpol(path("n2_fpol.out"))
+        self.assertEqual([p["frequency"] for p in points], [0.0, 0.2])
+        static = points[0]["alpha"]
+        self.assertAlmostEqual(static[0][0], 12.927776112)
+        self.assertAlmostEqual(static[2][2], 10.590830243)
+        self.assertAlmostEqual(static[0][1], -322.017862003)
+        self.assertAlmostEqual(points[1]["alpha"][1][0], -322.229025184)
+
+    def test_only_an_output_with_fpol_is_listed(self):
+        self.assertEqual(P.detect_kind(path("n2_fpol.out")), "fpol")
+        self.assertIsNone(P.detect_kind(path("sic_ph.out")))
+        with self.assertRaises(ValueError):
+            P.read_fpol(path("sic_ph.out"))
+
+    def test_close_frequencies_are_told_apart(self):
+        with open(path("n2_fpol.out"), encoding="utf-8") as f:
+            text = f.read()
+        text = text.replace("Frequency    0.20000i", "Frequency    0.00100i")
+        with tempfile.TemporaryDirectory() as folder:
+            name = os.path.join(folder, "ph.out")
+            with open(name, "w", encoding="utf-8") as f:
+                f.write(text)
+            points = P.read_fpol(name)
+        self.assertEqual([p["frequency"] for p in points], [0.0, 0.001])
 
 
 class TestBravaisLattices(unittest.TestCase):

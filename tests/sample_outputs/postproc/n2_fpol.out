@@ -1,0 +1,311 @@
+
+
+     Program PHONON v.7.6 starts on 24Dec2026 at  9:40:39 
+
+     This program is part of the open-source Quantum ESPRESSO suite
+     for quantum simulation of materials; please cite
+         "P. Giannozzi et al., J. Phys.:Condens. Matter 21 395502 (2009);
+         "P. Giannozzi et al., J. Phys.:Condens. Matter 29 465901 (2017);
+         "P. Giannozzi et al., J. Chem. Phys. 152 154105 (2020);
+          URL http://www.quantum-espresso.org", 
+     in publications or presentations arising from this work. More details at
+     http://www.quantum-espresso.org/quote
+
+     Parallel version (MPI), running on     2 processors
+
+     MPI processes distributed on     1 nodes
+     101670 MiB available memory on the printing compute node when the environment starts
+
+     Reading input from ph.in
+
+     Reading xml data from directory:
+
+     ./out/n2tilt.save/
+
+     R & G space division:  proc/nbgrp/npool/nimage =       2
+     Subspace diagonalization in iterative solution of the eigenvalue problem:
+     a serial algorithm will be used
+
+
+     IMPORTANT: XC functional enforced from input :
+     Exchange-correlation= PBE
+                           (   1   4   3   4   0   0   0)
+     Any further DFT definition will be discarded
+     Please, verify this is what you really want
+
+
+     Parallelization info
+     --------------------
+     sticks:   dense  smooth     PW     G-vecs:    dense   smooth      PW
+     Min        1562    1562    388                65576    65576    8186
+     Max        1563    1563    389                65579    65579    8189
+     Sum        3125    3125    777               131155   131155   16375
+
+     Using Slab Decomposition
+
+
+     Check: negative core charge=   -0.000001
+     Reading collected, re-writing distributed wavefunctions in ./out/
+
+     Number and degeneracy of irreps per q-point
+       N         xq(1)         xq(2)         xq(3)   N irreps
+       1   0.000000000   0.000000000   0.000000000       6
+     No degeneracy
+
+     Calculation of q =    0.0000000   0.0000000   0.0000000
+
+     n2                                                                         
+
+     bravais-lattice index     =            1
+     lattice parameter (alat)  =      14.0000  a.u.
+     unit-cell volume          =    2744.0000 (a.u.)^3
+     number of atoms/cell      =            2
+     number of atomic types    =            1
+     kinetic-energy cut-off    =      50.0000  Ry
+     charge density cut-off    =     200.0000  Ry
+     convergence threshold     =      1.0E-14
+     beta                      =       0.7000
+     number of iterations used =            4
+     Exchange-correlation= PBE
+                           (   1   4   3   4   0   0   0)
+
+
+     celldm(1)=   14.00000  celldm(2)=    0.00000  celldm(3)=    0.00000
+     celldm(4)=    0.00000  celldm(5)=    0.00000  celldm(6)=    0.00000
+
+     crystal axes: (cart. coord. in units of alat)
+               a(1) = (  1.0000  0.0000  0.0000 )  
+               a(2) = (  0.0000  1.0000  0.0000 )  
+               a(3) = (  0.0000  0.0000  1.0000 )  
+
+     reciprocal axes: (cart. coord. in units 2 pi/alat)
+               b(1) = (  1.0000  0.0000  0.0000 )  
+               b(2) = (  0.0000  1.0000  0.0000 )  
+               b(3) = (  0.0000  0.0000  1.0000 )  
+
+
+     Atoms inside the unit cell: 
+
+     Cartesian axes
+
+     site n.  atom      mass           positions (alat units)
+        1  N      14.0070   tau(    1) = (    0.05240    0.05240    0.00000  )
+        2  N      14.0070   tau(    2) = (   -0.05240   -0.05240    0.00000  )
+
+     Computing dynamical matrix for 
+                    q = (   0.0000000   0.0000000   0.0000000 )
+
+      9 Sym.Ops. (with q -> -q+G )
+
+
+     G cutoff =  992.9476  (  65576 G-vectors)     FFT grid: ( 64, 64, 64)
+     number of k points=     1
+                       cart. coord. in units 2pi/alat
+        k(    1) = (   0.0000000   0.0000000   0.0000000), wk =   2.0000000
+
+     PseudoPot. # 1 for N  read from file:
+     ./N-PBE.upf
+     MD5 check sum: ff7f9f91e4136e6855b4906c31c1cc72
+     Pseudo is Norm-conserving + core correction, Zval =  5.0
+     Generated using ONCVPSP code by D. R. Hamann
+     Using radial grid of 1058 points,  4 beta functions with: 
+                l(1) =   0
+                l(2) =   0
+                l(3) =   1
+                l(4) =   1
+
+     Mode symmetry, D_2h (mmm)  point group:
+
+     k=gamma and q=gamma tricks are used
+
+
+     Electric field:
+     Dielectric constant and polarizability
+     Frequency Dependent Polarizability at (Ry) 
+        0.2000i   0.0000i
+
+
+     Atomic displacements:
+     There are    6 irreducible representations
+
+     Representation     1      1 modes -  To be done
+
+     Representation     2      1 modes -  To be done
+
+     Representation     3      1 modes -  To be done
+
+     Representation     4      1 modes - Calculated using symmetry
+
+     Representation     5      1 modes - Calculated using symmetry
+
+     Representation     6      1 modes - Calculated using symmetry
+
+
+     PHONON       :      0.26s CPU      0.30s WALL
+
+
+     Frequency Dependent Polarizability Calculation
+
+
+      iter #   1 total cpu time :    11.0 secs   av.it.:  51.3
+      thresh= 1.000E-02 alpha_mix =  0.700 |ddv_scf|^2 =  2.433E-08
+
+      iter #   2 total cpu time :    39.7 secs   av.it.: 155.3
+      thresh= 1.560E-05 alpha_mix =  0.700 |ddv_scf|^2 =  3.920E-08
+
+      iter #   3 total cpu time :    63.8 secs   av.it.: 134.3
+      thresh= 1.980E-05 alpha_mix =  0.700 |ddv_scf|^2 =  2.758E-09
+
+      iter #   4 total cpu time :    87.8 secs   av.it.: 132.0
+      thresh= 5.252E-06 alpha_mix =  0.700 |ddv_scf|^2 =  6.604E-11
+
+      iter #   5 total cpu time :   113.8 secs   av.it.: 142.0
+      thresh= 8.127E-07 alpha_mix =  0.700 |ddv_scf|^2 =  1.442E-12
+
+      iter #   6 total cpu time :   138.0 secs   av.it.: 133.0
+      thresh= 1.201E-07 alpha_mix =  0.700 |ddv_scf|^2 =  1.142E-14
+
+      iter #   7 total cpu time :   161.6 secs   av.it.: 133.7
+      thresh= 1.069E-08 alpha_mix =  0.700 |ddv_scf|^2 =  1.570E-15
+
+          Polarizability in cartesian axis at frequency  0.20
+
+          (      12.575801771    -322.229025184       0.000000000 )
+          (    -322.229025184      12.575801771       0.000000000 )
+          (       0.000000000       0.000000000      10.323214449 )
+
+
+                               Frequency    0.20000i Ry
+
+
+                               Cartesian axis 
+
+     Polarizability (a.u.)^3                    Polarizability (A^3)
+     12.58   -322.23      0.00             1.8635      -47.7494        0.0000
+   -322.23     12.58      0.00           -47.7494        1.8635        0.0000
+      0.00      0.00     10.32             0.0000        0.0000        1.5297
+
+      iter #   1 total cpu time :   163.0 secs   av.it.:   7.3
+      thresh= 1.000E-02 alpha_mix =  0.700 |ddv_scf|^2 =  2.600E-08
+
+      iter #   2 total cpu time :   166.9 secs   av.it.:  23.0
+      thresh= 1.612E-05 alpha_mix =  0.700 |ddv_scf|^2 =  4.698E-08
+
+      iter #   3 total cpu time :   170.5 secs   av.it.:  20.0
+      thresh= 2.167E-05 alpha_mix =  0.700 |ddv_scf|^2 =  3.390E-09
+
+      iter #   4 total cpu time :   173.5 secs   av.it.:  21.3
+      thresh= 5.822E-06 alpha_mix =  0.700 |ddv_scf|^2 =  8.641E-11
+
+      iter #   5 total cpu time :   176.1 secs   av.it.:  21.3
+      thresh= 9.296E-07 alpha_mix =  0.700 |ddv_scf|^2 =  2.839E-12
+
+      iter #   6 total cpu time :   178.7 secs   av.it.:  21.0
+      thresh= 1.685E-07 alpha_mix =  0.700 |ddv_scf|^2 =  2.662E-14
+
+      iter #   7 total cpu time :   181.2 secs   av.it.:  20.7
+      thresh= 1.631E-08 alpha_mix =  0.700 |ddv_scf|^2 =  1.667E-15
+
+          Polarizability in cartesian axis at frequency  0.00
+
+          (      12.927776112    -322.017862003       0.000000000 )
+          (    -322.017862003      12.927776112       0.000000000 )
+          (       0.000000000       0.000000000      10.590830243 )
+
+
+                               Frequency    0.00000i Ry
+
+
+                               Cartesian axis 
+
+     Polarizability (a.u.)^3                    Polarizability (A^3)
+     12.93   -322.02      0.00             1.9157      -47.7181        0.0000
+   -322.02     12.93      0.00           -47.7181        1.9157        0.0000
+      0.00      0.00     10.59             0.0000        0.0000        1.5694
+
+     End of Frequency Dependent Polarizability Calculation
+
+     Electric Fields Calculation
+
+      iter #   1 total cpu time :   181.5 secs   av.it.:   6.7
+      thresh= 1.000E-02 alpha_mix =  0.700 |ddv_scf|^2 =  2.746E-08
+
+      iter #   2 total cpu time :   181.9 secs   av.it.:  12.3
+      thresh= 1.657E-05 alpha_mix =  0.700 |ddv_scf|^2 =  5.122E-08
+
+      iter #   3 total cpu time :   182.2 secs   av.it.:  11.0
+      thresh= 1.657E-05 alpha_mix =  0.700 |ddv_scf|^2 =  3.331E-09
+
+      iter #   4 total cpu time :   182.5 secs   av.it.:  11.3
+      thresh= 5.771E-06 alpha_mix =  0.700 |ddv_scf|^2 =  8.261E-11
+
+      iter #   5 total cpu time :   182.8 secs   av.it.:  12.3
+      thresh= 9.089E-07 alpha_mix =  0.700 |ddv_scf|^2 =  1.858E-12
+
+      iter #   6 total cpu time :   183.2 secs   av.it.:  11.3
+      thresh= 1.363E-07 alpha_mix =  0.700 |ddv_scf|^2 =  1.125E-14
+
+      iter #   7 total cpu time :   183.4 secs   av.it.:  11.0
+      thresh= 1.061E-08 alpha_mix =  0.700 |ddv_scf|^2 =  2.041E-15
+
+     End of electric fields calculation
+
+          Dielectric constant in cartesian axis 
+
+          (       1.060397301       0.011306436       0.000000000 )
+          (       0.011306436       1.060397301       0.000000000 )
+          (       0.000000000       0.000000000       1.049298418 )
+
+     Polarizability (a.u.)^3                    Polarizability (A^3)
+     12.93      2.47      0.00             1.9157        0.3659        0.0000
+      2.47     12.93      0.00             0.3659        1.9157        0.0000
+      0.00      0.00     10.59             0.0000        0.0000        1.5694
+
+     PHONON       :   2m56.92s CPU   3m 3.45s WALL
+
+     INITIALIZATION: 
+     phq_setup    :      0.07s CPU      0.09s WALL (       1 calls)
+     phq_init     :      0.01s CPU      0.01s WALL (       1 calls)
+
+     phq_init     :      0.01s CPU      0.01s WALL (       1 calls)
+     set_drhoc    :      0.00s CPU      0.00s WALL (       1 calls)
+     init_vloc    :      0.00s CPU      0.00s WALL (       1 calls)
+     init_us_1    :      0.00s CPU      0.00s WALL (       1 calls)
+     init_us_2    :      0.02s CPU      0.03s WALL (      25 calls)
+
+     DIELECTRIC CONSTANT AND EFFECTIVE CHARGES:
+     solve_e      :    176.65s CPU    183.14s WALL (       3 calls)
+     dielec       :      0.00s CPU      0.00s WALL (       1 calls)
+     psymdvscf    :      0.88s CPU      0.98s WALL (      14 calls)
+
+
+     add_vuspsi   :     14.93s CPU     15.51s WALL (   76259 calls)
+
+
+      General routines
+     calbec       :     35.31s CPU     36.54s WALL (  152213 calls)
+     fft          :      0.78s CPU      0.85s WALL (     707 calls)
+     fftw         :     67.61s CPU     70.47s WALL (  156014 calls)
+     davcio       :      0.04s CPU      0.32s WALL (     371 calls)
+     write_rec    :      0.00s CPU      0.05s WALL (       7 calls)
+
+      Additional routines
+     ch_psi       :    164.07s CPU    169.81s WALL (   76259 calls)
+     last         :     24.05s CPU     24.71s WALL (   76259 calls)
+     Hesh         :      0.02s CPU      0.02s WALL (     354 calls)
+     ch_psi_all_k :      0.13s CPU      0.13s WALL (     354 calls)
+     h_psi_bgrp   :    138.52s CPU    143.57s WALL (   76259 calls)
+     h_psi        :    138.45s CPU    143.49s WALL (   76259 calls)
+     h_psi:pot    :    136.82s CPU    141.85s WALL (   76259 calls)
+     h_psi:calbec :     23.53s CPU     24.48s WALL (   76259 calls)
+     s_psi_bgrp   :      1.32s CPU      1.37s WALL (  152584 calls)
+
+
+     PHONON       :   2m56.92s CPU   3m 3.45s WALL
+
+
+   This run was terminated on:   9:43:43  24Dec2026            
+
+=------------------------------------------------------------------------------=
+   JOB DONE.
+=------------------------------------------------------------------------------=

@@ -4,6 +4,15 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 1.3.0 — 2026-12-24
+
+- **epsilon.x window:** the refractive index n and k, the absorption
+  coefficient (cm⁻¹) and the reflectivity at normal incidence, calculated from
+  Re ε and Im ε, and a wavelength axis. All of them export to CSV.
+- **Frequency-dependent polarizability:** the output of a ph.x run with
+  `fpol = .true.` opens from the post-processing files. Every component is
+  drawn against the imaginary frequency as ph.x prints it, in bohr³ or Å³.
+
 ## 1.2.3 — 2026-12-23
 
 - The unit-cell box and the supercells use moleditpy-periodic-shared 1.6.0
