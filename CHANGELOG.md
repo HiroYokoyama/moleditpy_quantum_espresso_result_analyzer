@@ -4,6 +4,12 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 1.3.1 — 2026-12-25
+
+- Trajectory window: the box shown for the point under the mouse was cut off at the right
+  and top edges of the graph. It now opens on the side where it fits.
+- The box stayed open after the mouse had left the graph.
+
 ## 1.3.0 — 2026-12-24
 
 - **epsilon.x window:** the refractive index n and k, the absorption
