@@ -2,6 +2,7 @@
 
 import importlib.util
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -336,6 +337,61 @@ class TestInputs(Folder):
             "&inputpp\n ! plot_num = 11\n plot_num = 0\n/\n&plot\n fileout='rho.cube'\n/\n",
         )
         self.assertEqual(P.volumetric.pp_source(cube)["plot_num"], 0)
+
+
+class RunOfAPostProcessingFile(Folder):
+    def test_the_scf_level_comes_before_a_relaxations(self):
+        with open(self.copy("fe_pdos_scf.in"), encoding="utf-8") as f:
+            pw_input = f.read()
+        with open(self.copy("fe_pdos_scf.out"), encoding="utf-8") as f:
+            output = f.read()
+        self.assertIn("'scf'", pw_input)
+        self.write("fe_1relax.in", pw_input.replace("'scf'", "'vc-relax'"))
+        self.write(
+            "fe_1relax.out",
+            re.sub(r"(the Fermi energy is\s+)\S+", r"\g<1>17.0000", output),
+        )
+        prefix = P.prefix_for(self.copy("fe_projwfc.in"))
+        level, source = P.fermi_for(self.dir, prefix)
+        self.assertEqual((level, os.path.basename(source)), (13.3699, "fe_pdos_scf.out"))
+        # With nothing else, the relaxation's own level.
+        os.remove(source)
+        self.assertEqual(P.fermi_for(self.dir, prefix)[0], 17.0)
+
+    def test_the_lattice_is_that_of_the_files_own_run(self):
+        ibrav, axes = P.pw_lattice(os.path.join(D, "si_fatbands.out"))
+        self.assertEqual(ibrav, 2)
+        self.assertEqual(axes, [[-0.5, 0.0, 0.5], [0.0, 0.5, 0.5], [-0.5, 0.5, 0.0]])
+        self.assertEqual(P.pw_lattice(os.path.join(D, "si.bands"))[0], 2)
+
+    def test_no_run_gives_no_lattice(self):
+        self.copy("si_fatbands.in")
+        self.assertEqual(P.pw_lattice(self.copy("si_fatbands.out")), (None, None))
+
+
+class DynmatCorrections(Folder):
+    BLANK = os.path.join(D, "..", "postproc_dynmat_blank", "sic_dynmat_blank.out")
+
+    def test_no_direction_for_q(self):
+        self.assertEqual(
+            P.dynmat_corrections(self.BLANK, True),
+            "acoustic sum rule applied, no LO-TO term",
+        )
+
+    def test_no_sum_rule(self):
+        with open(self.BLANK, encoding="utf-8") as f:
+            lines = [l for l in f if "Acoustic Sum Rule" not in l]
+        path = self.write("dynmat.out", "".join(lines))
+        self.assertIn("sum rule not applied", P.dynmat_corrections(path, True))
+
+    def test_both(self):
+        path = os.path.join(D, "..", "postproc_dynmat", "sic_dynmat_lo.out")
+        self.assertEqual(
+            P.dynmat_corrections(path, True),
+            "acoustic sum rule applied, LO-TO term applied",
+        )
+        self.assertNotIn("LO-TO", P.dynmat_corrections(path, False))
+
 
 
 if __name__ == "__main__":

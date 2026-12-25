@@ -178,8 +178,18 @@ def path_axis(kpoints, input_jumps=None):
     return path_distances(kpoints, jumps), jumps
 
 
-def hub_lattice(hub):
-    """(ibrav, axes in alat) of the hub's pw.x run, for the cubic names."""
+def lattice_for(hub, path):
+    """(ibrav, axes in alat) of *path*'s own pw.x run, for the cubic names.
+
+    With no prefix to go by, that of the hub's output when it is in the same
+    folder: another material's lattice gives wrong names.
+    """
+    ibrav, axes = postproc.pw_lattice(path)
+    hub_path = getattr(hub, "file_path", "") or ""
+    if axes is not None or postproc.prefix_for(path) is not None:
+        return ibrav, axes
+    if not hub_path or os.path.dirname(hub_path) != os.path.dirname(path):
+        return None, None
     data = hub_data(hub)
     return klabels.bravais_index(data), klabels.axes_in_alat(data)
 
@@ -542,7 +552,7 @@ class FatBandsDialog(PlotDialog):
         self.proj = postproc.read_projwfc(path)
         self.fermi, self.fermi_source = fermi_level(parent, path)
         self.fermi_spin = fermi_spin_levels(parent, path)
-        self.ibrav, self.axes = hub_lattice(parent)
+        self.ibrav, self.axes = lattice_for(parent, path)
         self.combo_group = self.combo("Group by:", GROUPINGS, self.regroup)
         channels = (
             [("Spin up", 0), ("Spin down", 1)] if self.proj["spin"] else [("All", 0)]
@@ -765,7 +775,7 @@ class BandSymmetryDialog(PlotDialog):
         if both:
             # The file holds one spin channel: its own level, not the higher.
             self.fermi = both[postproc.bands_spin(filband)]
-        self.ibrav, self.axes = hub_lattice(parent)
+        self.ibrav, self.axes = lattice_for(parent, path)
         notations = max(
             (len(l[3]) for s in self.symmetry for l in s["levels"]), default=0
         )
@@ -886,7 +896,7 @@ class PhononDialog(PlotDialog):
             self.input_jumps = postproc.matdyn_jumps(path, len(self.freq["qpoints"]))
             self.ibrav, self.axes = postproc.matdyn_lattice(path)
             if self.axes is None:
-                self.ibrav, self.axes = hub_lattice(parent)
+                self.ibrav, self.axes = lattice_for(parent, path)
         self.combo_unit = self.combo("Unit:", UNITS, self.update_plot)
         self.chk_dos = self.check(
             "Phonon DOS", True, self.update_plot, enabled=self.phdos is not None
@@ -1084,10 +1094,15 @@ class ModesDialog(PlotDialog):
                     "modes": source["modes"] if source else [],
                 }
             ]
+            corrections = (
+                postproc.dynmat_corrections(dynmat_path, bool(dyn and dyn.get("epsilon")))
+                if dynmat_path
+                else ""
+            )
             if own:
                 info.append(
-                    f"modes from {os.path.basename(own_path)} "
-                    "(dynmat.x: acoustic sum rule and LO-TO term applied)"
+                    f"modes from {os.path.basename(own_path)} (dynmat.x"
+                    + (f": {corrections})" if corrections else ")")
                 )
             elif dyn:
                 info.append(
@@ -1101,7 +1116,7 @@ class ModesDialog(PlotDialog):
             if dynmat_path:
                 info.append(
                     f"frequencies, IR and Raman from {os.path.basename(dynmat_path)} "
-                    "(acoustic sum rule applied)"
+                    f"({corrections})"
                 )
             if dyn and dyn.get("epsilon"):
                 eps = dyn["epsilon"]
@@ -1547,7 +1562,7 @@ class ModesDialog(PlotDialog):
 
     def save_gif(self):
         """One period of the selected mode, captured from the 3D view, as a GIF."""
-        if not HAS_PIL or not self.can_3d:
+        if not HAS_PIL or not self.can_3d or getattr(self, "_gif_saving", False):
             return
         plotter = self._plotter()
         if plotter is None:
@@ -1593,11 +1608,14 @@ class ModesDialog(PlotDialog):
             self.btn_play.setChecked(False)
         frames = spin_frames.value()
         images = []
+        self._gif_saving = True
         self.setCursor(Qt.CursorShape.WaitCursor)
         try:
             for n in range(frames):
                 self._draw(2 * math.pi * n / frames, False)
                 QApplication.processEvents()
+                if getattr(self, "_is_closing", False):
+                    return
                 plotter.render()
                 img = plotter.screenshot(
                     transparent_background=chk_trans.isChecked(), return_img=True
@@ -1618,8 +1636,10 @@ class ModesDialog(PlotDialog):
             logging.exception("Post-processing: saving the GIF %s failed", path)
             QMessageBox.critical(self, "Error", f"Failed to save GIF:\n{e}")
         finally:
-            self.setCursor(Qt.CursorShape.ArrowCursor)
-            self.show_static()
+            self._gif_saving = False
+            if not getattr(self, "_is_closing", False):
+                self.setCursor(Qt.CursorShape.ArrowCursor)
+                self.show_static()
 
     def reject(self):
         """Route Esc through close() so closeEvent cleanup always runs."""
@@ -1627,6 +1647,7 @@ class ModesDialog(PlotDialog):
         self.close()
 
     def closeEvent(self, event):  # pylint: disable=invalid-name
+        self._is_closing = True
         self.timer.stop()
         self.clear_arrows()
         # Not on File > New, which closes the windows of the old document.
