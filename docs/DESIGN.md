@@ -144,9 +144,11 @@ listed by its `pdos_tot`; an epsilon.x run by its `epsr_` file).
 - A file's Fermi level comes from its own run: `prefix_for` finds the pw.x
   prefix in the program's input beside it (same stem, or the input naming the
   file), and `fermi_for` reads it from that prefix's dos.x file, else its
-  pw.x output (nscf before scf). A file never borrows another run's level.
+  pw.x output (nscf, then scf, then a relaxation). A file never borrows another run's level.
 - Path labels reuse `klabels.py`: matdyn's `q_in_band_form` comments, the
-  cubic names from the force-constant file's ibrav, or the hub's run.
+  cubic names from the force-constant file's ibrav, or from the pw.x output
+  of the file's own prefix. The hub's run counts only when the file names no
+  prefix and both are in one folder.
 - Modes: ph.x's dyn file and matdyn's `flvec` hold displacements (already
   divided by sqrt(mass), the pattern normalized), not eigenvectors; the
   SiC optical mode's C/Si ratio equals the mass ratio. In 3D a cell at R moves

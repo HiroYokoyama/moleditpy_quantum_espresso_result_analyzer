@@ -4,6 +4,19 @@ Compiled from the git history; dates are those of the releases. Bugs that
 gave wrong results are marked **Wrong results**, with the versions they
 affected.
 
+## 1.3.2 — 2026-12-25
+
+- **Wrong results** (1.3.1 and earlier): the zero of PDOS, fat bands and bands.x plots could
+  be the Fermi level of a relaxation with the same prefix, not of the scf run they belong
+  to. The relaxation is now used only when there is no scf or nscf output (#35).
+- **Wrong results** (1.3.1 and earlier): the names of the path corners came from the lattice
+  of the output loaded in the analyzer, also for a file of another material. They now come
+  from the pw.x output of the file's own prefix; without one, coordinates are shown (#36).
+- **Wrong results** (1.3.1 and earlier): the phonon-modes window said that dynmat.x had
+  applied the acoustic sum rule and the LO-TO term when it had not (#37).
+- Closing the phonon-modes window, or File > New, while a GIF was being saved brought the
+  displaced structure back into the 3D view (#38).
+
 ## 1.3.1 — 2026-12-25
 
 - Trajectory window: the box shown for the point under the mouse was cut off at the right

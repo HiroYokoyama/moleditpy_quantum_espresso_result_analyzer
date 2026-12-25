@@ -1330,6 +1330,20 @@ def mode_frame(structure, mode, q, phase, amplitude, repeats=(1, 1, 1)):
     return elements, coords, big
 
 
+def dynmat_corrections(path, has_epsilon):
+    """What dynmat.x did to the modes of its output *path*, in words.
+
+    ``asr`` is 'no' by default, and without a direction for q or without the
+    dielectric tensor there is no LO-TO term.
+    """
+    text = _read(path)
+    done = "applied" if "Acoustic Sum Rule:" in text else "not applied"
+    words = f"acoustic sum rule {done}"
+    if "TO-LO splitting will be absent" in text:
+        return words + ", no LO-TO term"
+    return words + (", LO-TO term applied" if has_epsilon else "")
+
+
 def read_dynmat_out(path):
     """{"fildyn", "modes": [{"index", "cm1", "thz", "ir", "raman", "depol"}]} of dynmat.x."""
     text = _read(path)
@@ -1582,6 +1596,46 @@ def _output_of(input_path):
     return next((stem + e for e in _OUTPUT_EXT if os.path.isfile(stem + e)), None)
 
 
+def _pw_outputs(prefix, inputs, order):
+    """The pw.x outputs of *prefix* in {input path: text}, by ``calculation`` in *order*."""
+    runs = []
+    for path, text in inputs.items():
+        if "&control" not in text.lower() or _prefix_of(text) != prefix:
+            continue
+        calc = (_namelist_value(text, "calculation") or "scf").lower()
+        out = _output_of(path) if calc in order else None
+        if out:
+            runs.append((order.index(calc), out))
+    return [out for _order, out in sorted(runs)]
+
+
+_IBRAV = re.compile(r"bravais-lattice index\s*=\s*(-?\d+)")
+_AXIS = re.compile(r"^\s*a\([123]\) = \((.*)\)", re.MULTILINE)
+
+
+def pw_lattice(path):
+    """(ibrav, axes in alat) of the pw.x run that *path* belongs to, or (None, None).
+
+    From the pw.x output with the prefix and outdir of the file's own input,
+    of any outdir when none has that one.
+    """
+    directory = os.path.dirname(path)
+    prefix, outdir = run_for(path)
+    if not prefix:
+        return None, None
+    inputs = _inputs(directory)
+    same = {p: t for p, t in inputs.items() if _outdir_of(t, directory) == outdir}
+    order = ("bands", "nscf", "scf", "relax", "vc-relax")
+    for chosen in (same, inputs):
+        for out in _pw_outputs(prefix, chosen, order):
+            text = _read(out)
+            ibrav = _IBRAV.search(text)
+            axes = [_floats(row) for row in _AXIS.findall(text)[:3]]
+            if ibrav and len(axes) == 3 and all(a and len(a) == 3 for a in axes):
+                return int(ibrav.group(1)), axes
+    return None, None
+
+
 def _fermi_of_inputs(directory, prefix, inputs):
     """fermi_for over the given {input path: text} only."""
     for path, text in inputs.items():
@@ -1595,16 +1649,9 @@ def _fermi_of_inputs(directory, prefix, inputs):
                     fermi = None
                 if fermi is not None:
                     return fermi, candidate
-    runs = []
-    for path, text in inputs.items():
-        if "&control" not in text.lower() or _prefix_of(text) != prefix:
-            continue
-        calc = (_namelist_value(text, "calculation") or "scf").lower()
-        if calc in ("nscf", "scf", "relax", "vc-relax"):
-            out = _output_of(path)
-            if out:
-                runs.append((0 if calc == "nscf" else 1, out))
-    for _order, out in sorted(runs):
+    # A relaxation of the same prefix came before the scf run whose density and
+    # eigenvalues the post-processing programs read.
+    for out in _pw_outputs(prefix, inputs, ("nscf", "scf", "relax", "vc-relax")):
         text = _read(out)
         for pattern in _FERMI:
             found = pattern.findall(text)
