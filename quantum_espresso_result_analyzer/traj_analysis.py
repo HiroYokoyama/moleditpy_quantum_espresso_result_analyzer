@@ -46,6 +46,7 @@ from .gif_export import (
     gif_frame_indices,
     gif_stride,
 )
+from .graph_tooltip import place_tooltip, point_under_mouse
 from .md_analysis import MDPanel
 from .md_structure import structure_available
 from .md_structure_panel import StructurePanel
@@ -182,6 +183,7 @@ class TrajectoryResultDialog(QDialog):
         # Connect events
         self.canvas.mpl_connect("pick_event", self.on_pick)
         self.canvas.mpl_connect("motion_notify_event", self.on_hover)
+        self.canvas.mpl_connect("figure_leave_event", self.hide_tooltip)
         self.canvas.mpl_connect("scroll_event", self.on_scroll)
 
         # Tooltip annotation
@@ -793,42 +795,36 @@ class TrajectoryResultDialog(QDialog):
             idx = event.ind[0]  # Index of point
             self.slider.setValue(idx)
 
+    def hide_tooltip(self, _event=None):
+        """Hide the tooltip once the mouse is no longer on a point."""
+        if self.annot.get_visible():
+            self.annot.set_visible(False)
+            self.canvas.draw_idle()
+
     def on_hover(self, event):
-        """Show or hide the tooltip annotation as the mouse moves over a plotted point."""
+        """Show the tooltip of the point under the mouse, or hide it."""
         if not self.scatter:
             return
-        vis = self.annot.get_visible()
-        if event.inaxes == self.canvas.axes:
-            cont, ind = self.scatter.contains(event)
-            if cont:
-                idx = ind["ind"][0]
-                if (
-                    idx < 0
-                    or idx >= len(self.display_energies)
-                    or idx >= len(self.steps)
-                ):
-                    return
-                pos = self.scatter.get_offsets()[idx]
-                self.annot.xy = pos
-                val = self.display_energies[idx]
-                abs_h = self.steps[idx]["energy"]
-                cv = self.steps[idx].get("scan_coord", None)
-                if cv is None:
-                    cv = self.steps[idx].get("dist", None)
+        idx = point_under_mouse(self.canvas.axes, self.scatter, event)
+        if idx is None or not 0 <= idx < min(
+            len(self.display_energies), len(self.steps)
+        ):
+            self.hide_tooltip()
+            return
+        val = self.display_energies[idx]
+        abs_h = self.steps[idx]["energy"]
+        cv = self.steps[idx].get("scan_coord", None)
+        if cv is None:
+            cv = self.steps[idx].get("dist", None)
 
-                coord_txt = f"Coord: {cv:.6f}\n" if cv is not None else ""
+        coord_txt = f"Coord: {cv:.6f}\n" if cv is not None else ""
 
-                if self.show_relative:
-                    text = f"Step {idx + 1}\n{coord_txt}{val:.8f} {self.current_unit}\n(Abs: {abs_h:.10f} Eh)"
-                else:
-                    text = f"Step {idx + 1}\n{coord_txt}{val:.8f} {self.current_unit}"
-                self.annot.set_text(text)
-                self.annot.set_visible(True)
-                self.canvas.draw_idle()
-            else:
-                if vis:
-                    self.annot.set_visible(False)
-                    self.canvas.draw_idle()
+        if self.show_relative:
+            text = f"Step {idx + 1}\n{coord_txt}{val:.8f} {self.current_unit}\n(Abs: {abs_h:.10f} Eh)"
+        else:
+            text = f"Step {idx + 1}\n{coord_txt}{val:.8f} {self.current_unit}"
+        place_tooltip(self.annot, self.scatter.get_offsets()[idx], text)
+        self.canvas.draw_idle()
 
     def toggle_play(self):
         """Start or stop step-by-step playback of the trajectory."""
@@ -1127,7 +1123,9 @@ class TrajectoryResultDialog(QDialog):
 
         # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
         except Exception as e:  # pylint: disable=broad-exception-caught
-            logging.error("Trajectory: saving the GIF %s failed: %s", path, e, exc_info=True)
+            logging.error(
+                "Trajectory: saving the GIF %s failed: %s", path, e, exc_info=True
+            )
             if not self._is_closing:
                 QMessageBox.critical(self, "Error", f"Failed to save GIF:\n{e}")
         finally:
