@@ -86,7 +86,7 @@ key name where a window shows both.
 
 ## Windows
 
-pw.x output (0.0.4): six buttons. The Optimization / MD and Forces windows
+pw.x output: six result buttons, and Post-processing (below). The Optimization / MD and Forces windows
 are the Gaussian analyzer's, copied; the parser hands them Gaussian-shaped
 data, with forces kept in pw.x's Ry/Bohr.
 
