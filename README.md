@@ -1,18 +1,32 @@
-# Quantum ESPRESSO Result Analyzer for MoleditPy
+# MoleditPy Quantum ESPRESSO Result Analyzer Plugin
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25158909.svg)](https://doi.org/10.5281/zenodo.25158909)
 [![Tests](https://github.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/actions/workflows/tests.yml/badge.svg)](https://github.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/actions/workflows/tests.yml)
 [![MoleditPy](https://img.shields.io/badge/MoleditPy->=5.0.0-3577F7)](https://github.com/HiroYokoyama/python_molecular_editor)
 [![](https://img.shields.io/static/v1?label=Sponsor&message=%E2%9D%A4&logo=GitHub&color=%23fe8e86)](https://github.com/sponsors/HiroYokoyama)
 [![GitHub tag](https://img.shields.io/github/v/tag/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer?label=version)](https://github.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/tags)
 [![GitHub Downloads](https://img.shields.io/github/downloads/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/total)](https://github.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/releases)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25158909.svg)](https://doi.org/10.5281/zenodo.25158909)
 
 A [MoleditPy](https://github.com/HiroYokoyama/python_molecular_editor)
 plugin that reads Quantum ESPRESSO `pw.x` output (`.out`, `.log`, `.pwo`): one
 window that loads the result and puts the structure and its cell in
 MoleditPy's 3D view, and one window per kind of result.
 
+This plugin is an independent project and is not affiliated with or endorsed by the
+Quantum ESPRESSO developers. You need your own copy of Quantum ESPRESSO to produce
+the files it reads.
+
 ## Screenshots
+
+The analyzer works beside the MoleditPy window rather than inside a viewer of its
+own. Pick a phonon mode or a relaxation or MD step, and MoleditPy's 3D view follows:
+modes as arrows and animation, steps as geometries inside the unit cell.
+
+![Silicon's optical mode at X moving across a 2 x 2 x 2 supercell, with the phonon dispersion](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/modes_path.gif)
+
+| MD playback | Relaxation playback |
+|---|---|
+| ![Molecular dynamics of liquid silicon, energy against step](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/md.gif) | ![Silicon vc-relax, the cell following each step](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/optimization.gif) |
 
 **Main window**: the file, the run's status and the Quantum ESPRESSO
 version, one button per result (enabled when the output holds it),
@@ -62,7 +76,7 @@ the 3D view shows it across a supercell with arrows, or moving.
 |---|
 | ![Silicon DOS and integrated DOS from dos.x](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_quantum_espresso_result_analyzer/main/img/dosx.png) |
 
-All taken in MoleditPy 5.4 from the runs in `tests/sample_outputs`.
+All taken from the runs in `tests/sample_outputs`.
 
 ## Features
 
@@ -176,6 +190,11 @@ moleditpy -r quantum_espresso_result_analyzer xyz si_vcrelax.out --all -o trajec
    Extensions.
 
 No other plugin is needed.
+
+## Requirements
+
+- MoleditPy 5.0 or later
+- numpy, pyvista, matplotlib, Pillow, PySide6, rdkit (all provided by MoleditPy)
 
 ## Development
 
