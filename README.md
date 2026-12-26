@@ -216,6 +216,14 @@ for `si_vcrelax_damp_nstep.out`, a damped vc-relax from a = 10.30 bohr
 stopped at nstep) and cleaned with
 `tools/sanitize_qe_output.py`. The design is in [docs/DESIGN.md](docs/DESIGN.md).
 
+## Other result analyzers
+
+- [ORCA Result Analyzer](../../../moleditpy_orca_result_analyzer_plugin/): ORCA output
+- [Gaussian Result Analyzer](../../../moleditpy_gaussian_result_analyzer/): Gaussian output and formatted checkpoints
+- [GAMESS Result Analyzer](../../../moleditpy_gamess_result_analyzer/): GAMESS (US) output
+- [Molden Analyzer](../../../moleditpy_molden_analyzer/): Molden files from ORCA, Psi4, PySCF, Molpro, xtb and others
+- [VASP Result Analyzer](../../../moleditpy_vasp_result_analyzer/): `vasprun.xml`
+
 ## License & Disclaimer
 
 LGPL-3.0-or-later. See [LICENSING.md](LICENSING.md).
