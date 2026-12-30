@@ -214,14 +214,21 @@ class _LoadBusy(RuntimeError):
 
 
 class TestOpenerTellsTheHost(unittest.TestCase):
-    """A Quantum ESPRESSO file is never declined, so no other opener gets it."""
+    """With no document, as at its start, no other opener gets a Quantum ESPRESSO file.
+
+    A document that stays is covered in test_new_document.py.
+    """
 
     def setUp(self):
         self.ctx = StubContext()
         M.initialize(self.ctx)
         self.opener = self.ctx.openers[".out"][0]
         self.path = os.path.join(_SAMPLES, "au_scf.out")
-        self.ctx.get_main_window = MagicMock()
+        host = MagicMock()
+        host.init_manager.current_file_path = None
+        host.view_3d_manager.current_mol = None
+        host.state_manager.data.atoms = {}
+        self.ctx.get_main_window = MagicMock(return_value=host)
         self.ctx.get_window = MagicMock(return_value=None)
         self.ctx.register_window = MagicMock()
 
