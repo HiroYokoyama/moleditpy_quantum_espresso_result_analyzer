@@ -1,7 +1,7 @@
 """Plugin entry points and metadata for the Quantum ESPRESSO Result Analyzer plugin."""
 
 PLUGIN_NAME = "Quantum ESPRESSO Result Analyzer"
-PLUGIN_VERSION = "1.3.2"
+PLUGIN_VERSION = "1.3.3"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Analyzer for Quantum ESPRESSO pw.x output files "
@@ -38,7 +38,10 @@ _UTF16_BOMS = (b"\xff\xfe", b"\xfe\xff")
 
 
 def _open_qe_file(path, context):
-    """Parse and display a Quantum ESPRESSO output file; True once it is shown, else None."""
+    """Parse and display a Quantum ESPRESSO output file; True once it is shown.
+
+    False if the document that is open stays, else None.
+    """
     QApplication.processEvents()
     mw = context.get_main_window()
 
@@ -61,20 +64,33 @@ def _open_qe_file(path, context):
     if parser is None:  # cancelled by the user
         return None
 
+    from .document import (
+        clear_document,
+        confirm_new_document,
+        is_same_file,
+        start_history,
+    )
+
     existing = context.get_window("analyzer")
+    # Reading the file shown again is no new document.
+    new_document = not is_same_file(path, getattr(existing, "file_path", None))
+    if new_document and not confirm_new_document(mw):
+        return False
     if existing is not None:
         try:
             # The new file's structure is drawn next: not the old one once more.
             existing._suppress_restore = True
             if existing.close() is False:
                 existing._suppress_restore = False
-                return None
+                return False
         except (RuntimeError, AttributeError) as e:
             logging.warning("Could not close the previous analyzer window: %s", e)
 
     try:
         from .utils import sync_main_window_file
 
+        if new_document:
+            clear_document(mw)
         sync_main_window_file(mw, path, context)
 
         from .gui import QEResultAnalyzerDialog
@@ -87,7 +103,10 @@ def _open_qe_file(path, context):
         win.activateWindow()
 
         QApplication.processEvents()
-        if not win.load_structure_3d(fit_camera=True):
+        drawn = win.load_structure_3d(fit_camera=True)
+        if new_document:
+            start_history(mw)
+        if not drawn:
             win.warn_not_drawn()
         QApplication.processEvents()
     # Plugin boundary, as above
@@ -128,7 +147,8 @@ def _open_qe_analyzer_empty(context):
 def _on_document_reset(context):
     """Close the analyzer window on File->New, so it no longer shows the old file."""
     win = context.get_window("analyzer")
-    if win is not None:
+    # Not while that window clears the document for the file it is opening.
+    if win is not None and getattr(win, "opening", False) is not True:
         try:
             win._suppress_restore = True
             win.close()
@@ -167,6 +187,23 @@ def _can_decline(context):
         return False
 
 
+def _open_for_host(path, context):
+    """Open *path* for MoleditPy, which names its document after any opened file.
+
+    A file that was not opened must not rename a document that stays. With no document,
+    None counts as handled: at its start, MoleditPy would hand a declined file to the
+    next opener, and the ORCA analyzer takes any .out without looking.
+    """
+    from .document import has_document
+
+    opened = _open_qe_file(path, context)
+    if opened or not has_document(context.get_main_window()):
+        return None if opened is False else opened
+    if _can_decline(context):
+        return False
+    raise ValueError(f"{path} was not opened: the open document stays")
+
+
 def initialize(context):
     """Initialize the Quantum ESPRESSO Result Analyzer plugin.
 
@@ -182,9 +219,7 @@ def initialize(context):
             if _can_decline(context):
                 return False
             raise ValueError(f"{path} is not Quantum ESPRESSO output")
-        # Never False for our own file: MoleditPy would hand it to the next
-        # opener, and the ORCA analyzer takes any .out without looking.
-        return _open_qe_file(path, context)
+        return _open_for_host(path, context)
 
     def handle_drop(path):
         if path.lower().endswith(OUTPUT_EXTENSIONS):
